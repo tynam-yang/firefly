@@ -2,6 +2,7 @@
 # Firefly 后台启动脚本（关闭终端后服务继续运行）
 # 用法：
 #   ./scripts/server.sh start [dev|prod] [http|https|alt]   默认 prod https
+#   ./scripts/server.sh restart [dev|prod] [http|https|alt] 默认 prod https
 #   ./scripts/server.sh stop
 #   ./scripts/server.sh status
 #
@@ -16,8 +17,10 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
+APP_DIR="$(pwd)"
 
-PID_FILE=".next/server.pid"
+# PID 文件放在项目根目录，避免 npm run build 清空 .next 后无法停止服务
+PID_FILE=".server.pid"
 LOG_FILE=".next/server.log"
 mkdir -p .next
 
@@ -25,15 +28,34 @@ mkdir -p .next
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; NC='\033[0m'
 
 # ---------- 参数解析 ----------
-ACTION="${1:-start}"        # start | stop | status
+ACTION="${1:-start}"        # start | restart | stop | status
 case "$ACTION" in
-  start|stop|status) shift ;;
+  start|restart|stop|status) shift ;;
   *) ACTION="start" ;;
 esac
 
 # ---------- 进程工具 ----------
 get_pid()  { [ -f "$PID_FILE" ] && cat "$PID_FILE" 2>/dev/null || true; }
-is_alive() { local p; p=$(get_pid); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+
+# PID 文件丢失时（如重新 build 清空过 .next），按进程工作目录兜底查找本项目服务
+find_pids_by_cwd() {
+  local pid cwd
+  while IFS= read -r pid; do
+    [ -n "$pid" ] || continue
+    cwd=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+    [ "$cwd" = "$APP_DIR" ] && echo "$pid"
+  done < <(ps -eo pid=,args= 2>/dev/null | grep -E 'node .*(server\.js|next)' | grep -v grep | awk '{print $1}')
+}
+
+get_pids() {
+  local pids=""
+  local p; p=$(get_pid)
+  if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then pids="$p"; fi
+  pids="$pids $(find_pids_by_cwd | tr '\n' ' ')"
+  echo $pids | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' '
+}
+
+is_alive() { [ -n "$(get_pids)" ]; }
 
 # 停止：先礼貌 TERM，后强制 KILL，处理整个进程组
 do_kill() {
@@ -46,23 +68,27 @@ do_kill() {
 
 # ---------- stop / status ----------
 do_stop() {
-  if ! is_alive; then
+  local pids; pids=$(get_pids)
+  if [ -z "$pids" ]; then
     echo -e "${YELLOW}● 没有运行中的服务${NC}"
     rm -f "$PID_FILE"
     return 0
   fi
-  local p; p=$(get_pid)
-  echo -n "正在停止 PID=$p ... "
-  do_kill "$p"
+  for p in $pids; do
+    echo -n "正在停止 PID=$p ... "
+    do_kill "$p"
+    echo -e "${GREEN}已停止${NC}"
+  done
   rm -f "$PID_FILE"
-  echo -e "${GREEN}已停止${NC}"
 }
 
 do_status() {
-  if is_alive; then
-    local p; p=$(get_pid)
-    echo -e "${GREEN}● 运行中${NC} PID=$p"
-    ps -o pid,ppid,pgid,command -p "$p" 2>/dev/null | sed '1s/^/  /;2s/^/  /'
+  local pids; pids=$(get_pids)
+  if [ -n "$pids" ]; then
+    for p in $pids; do
+      echo -e "${GREEN}● 运行中${NC} PID=$p"
+      ps -o pid,ppid,pgid,command -p "$p" 2>/dev/null | sed '1s/^/  /;2s/^/  /'
+    done
     echo "  日志: tail -f $LOG_FILE"
     echo "  停止: $0 stop"
   else
@@ -161,6 +187,11 @@ do_start() {
 # ---------- 入口 ----------
 case "$ACTION" in
   start)  do_start "${1:-prod}" "${2:-https}" ;;
+  # 重启：先停掉旧进程，再按同样参数启动（do_start 内部也会清理残留）
+  restart)
+    do_stop
+    do_start "${1:-prod}" "${2:-https}"
+    ;;
   stop)   do_stop   ;;
   status) do_status ;;
   *) echo "未知操作: $ACTION"; exit 1 ;;

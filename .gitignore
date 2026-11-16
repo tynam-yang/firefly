@@ -51,3 +51,6 @@ next-env.d.ts
 # local sqlite database
 prisma/*.db
 prisma/*.db-journal
+
+# 后台服务 PID 文件
+.server.pid

@@ -12,6 +12,7 @@
     "start:http": "next start -H 0.0.0.0 -p 80",
     "start:alt": "NODE_ENV=production PORT=3000 HTTPS_PORT=3443 node server.js",
     "start:daemon": "bash scripts/server.sh start prod alt",
+    "restart": "bash scripts/server.sh restart",
     "stop": "bash scripts/server.sh stop",
     "status": "bash scripts/server.sh status",
     "lint": "eslint"
