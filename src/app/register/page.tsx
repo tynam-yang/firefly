@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
@@ -14,10 +14,15 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState('');
   const [realName, setRealName] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState(() => generateRandomName());
+  const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
+
+  // 随机昵称放到挂载后生成，避免预渲染阶段读取 Math.random() 导致构建报错
+  useEffect(() => {
+    setName(generateRandomName());
+  }, []);
 
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
