@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import PasswordInput from '@/components/PasswordInput';
 import IcpFooter from '@/components/IcpFooter';
+import { validatePhone, validatePassword } from '@/lib/validate';
 
 export default function ForgotPage() {
   const [phone, setPhone] = useState('');
@@ -18,13 +19,27 @@ export default function ForgotPage() {
   async function handleReset(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
-    setError('');
 
+    const phoneError = validatePhone(phone);
+    if (phoneError) {
+      setError(phoneError);
+      return;
+    }
+    if (!realName.trim()) {
+      setError('请输入真实姓名');
+      return;
+    }
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
     if (password !== confirm) {
       setError('两次输入的密码不一致');
       return;
     }
 
+    setError('');
     submittingRef.current = true;
     setLoading(true);
     try {
@@ -33,13 +48,15 @@ export default function ForgotPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, realName, password }),
       });
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setDone(true);
       } else {
-        const data = await res.json();
-        setError(data.error ?? '重置失败');
+        setError(data.error ?? '重置失败，请稍后重试');
       }
+    } catch {
+      setError('网络异常，请检查网络后重试');
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -86,7 +103,7 @@ export default function ForgotPage() {
               </Link>
             </div>
           ) : (
-            <form onSubmit={handleReset} className="space-y-4">
+            <form onSubmit={handleReset} noValidate className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">手机号</label>
                 <input

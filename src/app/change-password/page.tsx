@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import PasswordInput from '@/components/PasswordInput';
 import IcpFooter from '@/components/IcpFooter';
+import { validatePassword } from '@/lib/validate';
 
 export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -15,26 +16,41 @@ export default function ChangePasswordPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError('');
+    if (loading) return;
 
+    if (!currentPassword) {
+      setError('请输入当前密码');
+      return;
+    }
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
     if (password !== confirm) {
       setError('两次输入的新密码不一致');
       return;
     }
 
+    setError('');
     setLoading(true);
-    const res = await fetch('/api/auth/profile', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ currentPassword, newPassword: password }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setLoading(false);
+    try {
+      const res = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword: password }),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    if (res.ok) {
-      setDone(true);
-    } else {
-      setError(data.error ?? '修改失败');
+      if (res.ok) {
+        setDone(true);
+      } else {
+        setError(data.error ?? '修改失败，请稍后重试');
+      }
+    } catch {
+      setError('网络异常，请检查网络后重试');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -78,7 +94,7 @@ export default function ChangePasswordPage() {
               </Link>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">当前密码</label>
                 <PasswordInput

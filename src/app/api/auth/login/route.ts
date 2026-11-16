@@ -1,18 +1,29 @@
 import { prisma } from '@/lib/prisma';
 import { createSession, clearSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
+import { validatePhone, validatePassword } from '@/lib/validate';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 
 // 登录（手机号 + 密码）
 export async function POST(req: NextRequest) {
-  const { phone, password, screen, language, timezone, platform } = await req.json();
-  const tel = typeof phone === 'string' ? phone.trim() : '';
-
-  if (!tel || !password) {
-    return NextResponse.json({ error: '请输入手机号和密码' }, { status: 400 });
+  const body = await req.json().catch(() => null);
+  if (!body) {
+    return NextResponse.json({ error: '请求参数格式错误' }, { status: 400 });
   }
 
+  const { phone, password, screen, language, timezone, platform } = body;
+
+  const phoneError = validatePhone(phone);
+  if (phoneError) {
+    return NextResponse.json({ error: phoneError }, { status: 400 });
+  }
+  const passwordError = validatePassword(password);
+  if (passwordError) {
+    return NextResponse.json({ error: passwordError }, { status: 400 });
+  }
+
+  const tel = String(phone).trim();
   const user = await prisma.user.findUnique({ where: { phone: tel } });
 
   if (!user || !user.passwordHash) {
@@ -25,7 +36,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (user.banned) {
-    return NextResponse.json({ error: '账号已被封禁' }, { status: 403 });
+    return NextResponse.json({ error: '账号已被封禁，请联系管理员' }, { status: 403 });
   }
 
   await createSession(user.id, true);

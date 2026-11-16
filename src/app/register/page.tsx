@@ -8,6 +8,7 @@ import PasswordInput from '@/components/PasswordInput';
 import IcpFooter from '@/components/IcpFooter';
 import { generateRandomName } from '@/lib/guest';
 import { getClientInfo } from '@/lib/client-info';
+import { validatePhone, validatePassword } from '@/lib/validate';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -27,6 +28,22 @@ export default function RegisterPage() {
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
+
+    const phoneError = validatePhone(phone);
+    if (phoneError) {
+      setError(phoneError);
+      return;
+    }
+    if (!realName.trim()) {
+      setError('请输入真实姓名');
+      return;
+    }
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
+
     submittingRef.current = true;
     setError('');
     setLoading(true);
@@ -37,13 +54,15 @@ export default function RegisterPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, realName, password, name, ...getClientInfo() }),
       });
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         router.push('/chat');
       } else {
-        const data = await res.json();
-        setError(data.error ?? '注册失败');
+        setError(data.error ?? '注册失败，请稍后重试');
       }
+    } catch {
+      setError('网络异常，请检查网络后重试');
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -79,7 +98,7 @@ export default function RegisterPage() {
             <p className="text-gray-500 text-sm mt-1">注册后你的身份将被保存</p>
           </div>
 
-          <form onSubmit={handleRegister} className="space-y-4">
+          <form onSubmit={handleRegister} noValidate className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">手机号</label>
               <input

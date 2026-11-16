@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import PasswordInput from '@/components/PasswordInput';
 import IcpFooter from '@/components/IcpFooter';
 import { getClientInfo } from '@/lib/client-info';
+import { validatePhone, validatePassword } from '@/lib/validate';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -18,6 +19,18 @@ export default function LoginPage() {
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
+
+    const phoneError = validatePhone(phone);
+    if (phoneError) {
+      setError(phoneError);
+      return;
+    }
+    const passwordError = validatePassword(password);
+    if (passwordError) {
+      setError(passwordError);
+      return;
+    }
+
     submittingRef.current = true;
     setError('');
     setLoading(true);
@@ -28,13 +41,15 @@ export default function LoginPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, password, ...getClientInfo() }),
       });
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         router.push('/chat');
       } else {
-        const data = await res.json();
-        setError(data.error ?? '登录失败');
+        setError(data.error ?? '登录失败，请稍后重试');
       }
+    } catch {
+      setError('网络异常，请检查网络后重试');
     } finally {
       submittingRef.current = false;
       setLoading(false);
@@ -53,7 +68,7 @@ export default function LoginPage() {
           <p className="text-gray-500 text-sm mt-1">登录你的萤火虫账号</p>
         </div>
 
-        <form onSubmit={handleLogin} className="space-y-4">
+        <form onSubmit={handleLogin} noValidate className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">手机号</label>
             <input
