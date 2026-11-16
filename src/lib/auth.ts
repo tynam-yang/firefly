@@ -4,6 +4,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { cookies, headers } from 'next/headers';
 import { prisma } from './prisma';
 import { generateGuestIdentity } from './guest';
+import { pickUniqueGuestName } from './guest-name';
 import { recordLogin } from './login-log';
 
 const COOKIE_NAME = 'firefly-session';
@@ -90,8 +91,8 @@ export async function getCurrentUser(): Promise<AuthUser> {
   const sessionUser = await getSessionUser();
   if (sessionUser) return sessionUser;
 
-  // 创建新游客
-  const identity = generateGuestIdentity();
+  // 创建新游客（昵称避开 30 天内已用过的，避免重名）
+  const identity = generateGuestIdentity(await pickUniqueGuestName());
   const user = await prisma.user.create({
     data: {
       name: identity.name,

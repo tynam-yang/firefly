@@ -20,24 +20,45 @@ const AVATAR_COLORS = [
 const ROLES = ['employee', 'client', 'colleague'] as const;
 export type DisguiseRole = (typeof ROLES)[number];
 
-/**
- * 生成随机昵称（形容词+的+名词，如「佛系的打工人」）
- */
-export function generateRandomName(): string {
-  const adj = ADJECTIVES[Math.floor(Math.random() * ADJECTIVES.length)];
-  const noun = FIRST_NAMES[Math.floor(Math.random() * FIRST_NAMES.length)];
-  return `${adj}的${noun}`;
+function pick<T>(list: readonly T[]): T {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+/** 形容词 × 名词的全部昵称组合（16 × 16 = 256 种） */
+function allNames(): string[] {
+  const names: string[] = [];
+  for (const adj of ADJECTIVES) {
+    for (const noun of FIRST_NAMES) names.push(`${adj}的${noun}`);
+  }
+  return names;
 }
 
 /**
- * 生成随机游客身份
+ * 生成随机昵称（形容词+的+名词，如「佛系的打工人」）
+ * 传入 exclude 时优先避开这些已用昵称；组合用尽后追加序号保证不重复
  */
-export function generateGuestIdentity() {
-  const name = generateRandomName();
-  const color = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
-  const role = ROLES[Math.floor(Math.random() * ROLES.length)];
+export function generateRandomName(exclude?: Set<string>): string {
+  const all = allNames();
+  const used = exclude ?? new Set<string>();
+  const pool = used.size > 0 ? all.filter((n) => !used.has(n)) : all;
+  if (pool.length > 0) return pick(pool);
 
-  return { name, color, role };
+  const base = pick(all);
+  for (let i = 2; ; i += 1) {
+    const name = `${base}${i}`;
+    if (!used.has(name)) return name;
+  }
+}
+
+/**
+ * 生成随机游客身份；name 由调用方（结合近期已用昵称）决定
+ */
+export function generateGuestIdentity(name?: string) {
+  return {
+    name: name ?? generateRandomName(),
+    color: pick(AVATAR_COLORS),
+    role: pick(ROLES),
+  };
 }
 
 /**

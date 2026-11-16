@@ -21,26 +21,108 @@ const WORD_LEVELS: { level: RiskLevel; words: string[] }[] = [
       '高利贷',
       '约炮',
       '裸聊',
+      '强奸',
+      '轮奸',
+      '迷药',
       '黄色网站',
       '杀了你',
       '砍死你',
+      '死全家',
+      '全家死光',
+      '想上你',
     ],
   },
   {
-    // 危险：辱骂 / 脏话
+    // 危险：辱骂 / 脏话（长词在前，避免被短词先拆开）
     level: 'danger',
     words: [
+      '操你妈的',
+      '操你全家',
+      '妈了个逼',
+      '马勒戈壁',
+      '婊子养的',
+      '狗娘养的',
+      '狗狼养的',
+      '干你老母',
+      '干你娘',
+      '干你妈',
+      '干死你',
+      '日你老母',
+      '日你老娘',
+      '日你娘',
+      '日你妈',
+      '操你妈',
+      '草你妈',
+      '草泥马',
+      '你妈逼',
+      '妈卖批',
+      '滚你妈',
+      '你奶奶的',
+      '他奶奶的',
+      '他奶娘的',
+      '你他妈的',
+      '你他马的',
+      '你它妈的',
+      '她妈的',
+      '她马的',
+      '它妈的',
+      '它马地',
+      '他妈地',
+      '你马的',
+      '你老母',
+      '你老味',
+      '你娘的',
+      '你娘',
+      '你妈的',
+      '你妈',
+      '他娘的',
+      '操你',
+      '我操',
       '傻逼',
+      '傻比',
       '傻b',
       '煞笔',
       '沙比',
-      '操你妈',
-      '草你妈',
-      '日你妈',
+      '傻缺',
+      '傻叉',
+      '傻狗',
+      '二逼',
+      '二B',
+      '憨批',
       '婊子',
       '贱人',
+      '贱货',
+      '贱B',
+      '烂货',
+      '烂逼',
+      '骚货',
+      '骚逼',
+      '骚比',
+      '王八蛋',
+      '龟儿子',
+      '杂种',
+      '畜生',
+      '禽兽',
       '狗日的',
+      '狗东西',
+      '狗屁',
+      '智障',
+      '弱智',
+      '尼玛',
+      '吃屎',
+      '靠北',
+      '靠腰',
+      '扑街',
+      '仆街',
+      '屎忽',
+      '冚家铲',
+      '咸家铲',
       '去死吧',
+      '去死',
+      'cnm',
+      'nmsl',
+      'tmd',
+      'nmd',
       'fuck',
       'shit',
       'bitch',
@@ -49,7 +131,25 @@ const WORD_LEVELS: { level: RiskLevel; words: string[] }[] = [
   {
     // 一般：轻度不文明用语
     level: 'normal',
-    words: ['你妈的', '他妈的'],
+    words: [
+      '他妈的',
+      '妈的',
+      '卧槽',
+      '尼妹',
+      '你妹的',
+      '滚蛋',
+      '滚犊子',
+      '该死',
+      '笨蛋',
+      '白痴',
+      '白癡',
+      '瘪三',
+      '十三点',
+      '瓜娃子',
+      '瓜婆娘',
+      '二货',
+      '放屁',
+    ],
   },
 ];
 
@@ -142,6 +242,17 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// 某些词后面接特定字时属于正常表达，不做屏蔽（如「你妈妈」不是脏话）
+const SAFE_NEXT_CHARS: Record<string, string[]> = {
+  你妈: ['妈'],
+  你娘: ['家'],
+};
+
+// 某些词前面是特定字时属于正常表达（如「妈妈的」不是脏话）
+const SAFE_PREV_CHARS: Record<string, string[]> = {
+  妈的: ['妈'],
+};
+
 /**
  * 将文本中的敏感词替换为等长的 *，并返回命中的最高风险等级
  */
@@ -156,7 +267,11 @@ export function moderateText(input: string): {
 
   for (const group of WORD_LEVELS) {
     for (const word of group.words) {
-      const re = new RegExp(escapeRegExp(word), 'gi');
+      const safeNext = SAFE_NEXT_CHARS[word];
+      const safePrev = SAFE_PREV_CHARS[word];
+      const prefix = safePrev ? `(?<!${safePrev.map(escapeRegExp).join('|')})` : '';
+      const suffix = safeNext ? `(?!${safeNext.map(escapeRegExp).join('|')})` : '';
+      const re = new RegExp(prefix + escapeRegExp(word) + suffix, 'gi');
       const replaced = text.replace(re, () => '*'.repeat(word.length));
       if (replaced !== text) {
         hit = true;

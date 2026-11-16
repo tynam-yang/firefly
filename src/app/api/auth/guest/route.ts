@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { generateGuestIdentity } from '@/lib/guest';
+import { pickUniqueGuestName } from '@/lib/guest-name';
 import { createSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
 import { blockIfIpBanned } from '@/lib/ip-ban';
@@ -11,7 +12,7 @@ export async function POST(req: NextRequest) {
   const ipBlocked = await blockIfIpBanned(req.headers);
   if (ipBlocked) return ipBlocked;
 
-  const identity = generateGuestIdentity();
+  const identity = generateGuestIdentity(await pickUniqueGuestName());
 
   const user = await prisma.user.create({
     data: {

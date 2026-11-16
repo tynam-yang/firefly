@@ -2,6 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  ArrowDown,
   Send,
   MessageSquarePlus,
   Users,
@@ -240,6 +241,8 @@ const BOTTOM_THRESHOLD = 80;
 const MESSAGE_PAGE_SIZE = 50;
 // 距离顶部多少像素时自动加载更早的消息
 const TOP_LOAD_THRESHOLD = 60;
+// 上翻超过这个距离，显示“回到最新消息”按钮
+const JUMP_LATEST_THRESHOLD = 400;
 
 // 合并新旧消息（按 id 去重 + 时间升序），避免轮询把已加载的历史消息冲掉
 function mergeMessages(prev: MessageWithSender[], incoming: MessageWithSender[]) {
@@ -299,6 +302,8 @@ export default function ChatPage() {
   const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
+  // 上翻较远时显示“回到最新消息”按钮
+  const [showJumpLatest, setShowJumpLatest] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // @ 提及联想
   const [members, setMembers] = useState<MentionMember[]>([]);
@@ -463,6 +468,14 @@ export default function ChatPage() {
     suppressBottomTrackingUntilRef.current = performance.now() + 300;
   }
 
+  // 一键回到最新消息，并恢复自动跟随
+  function jumpToLatest() {
+    isAtBottomRef.current = true;
+    markProgrammaticUpdate();
+    scrollMessagesToBottom();
+    setShowJumpLatest(false);
+  }
+
   // 向上加载更早的消息，并保持当前阅读位置不跳动
   async function loadOlderMessages() {
     if (loadingOlderRef.current || !activeConv || !hasMore || messages.length === 0) return;
@@ -504,15 +517,21 @@ export default function ChatPage() {
   // 切换会话时回到最新消息位置
   useEffect(() => {
     isAtBottomRef.current = true;
+    setShowJumpLatest(false);
   }, [activeConv?.id]);
 
   // 仅在用户位于底部时自动滚动，查看历史记录时保持当前位置
   useEffect(() => {
-    if (!isAtBottomRef.current) return;
-    scrollMessagesToBottom();
-    // 图片等资源加载会延后改变高度，下一帧再补一次
-    const raf = window.requestAnimationFrame(scrollMessagesToBottom);
-    return () => window.cancelAnimationFrame(raf);
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    if (isAtBottomRef.current) {
+      scrollMessagesToBottom();
+      // 图片等资源加载会延后改变高度，下一帧再补一次
+      const raf = window.requestAnimationFrame(scrollMessagesToBottom);
+      return () => window.cancelAnimationFrame(raf);
+    }
+    // 停留在历史位置时，翻得足够远才给出“回到最新”入口
+    setShowJumpLatest(el.scrollHeight - el.scrollTop - el.clientHeight > JUMP_LATEST_THRESHOLD);
   }, [messages]);
 
   // 内容高度变化（图片加载完成等）时，若仍贴底则继续跟随
@@ -538,6 +557,7 @@ export default function ChatPage() {
         // 只有在非程序性更新期间，才把“离开底部”判定为用户主动上翻
         isAtBottomRef.current = false;
       }
+      setShowJumpLatest(gap > JUMP_LATEST_THRESHOLD);
       // 滚到顶附近时自动加载更早的消息
       if (el.scrollTop <= TOP_LOAD_THRESHOLD) void loadOlderMessages();
     }
@@ -962,7 +982,7 @@ export default function ChatPage() {
           <div className="text-indigo-200 mb-6">{disabledText}</div>
           <div className="text-indigo-300 text-sm max-w-md text-center leading-relaxed">
             工具仅限上班时间（8:30-17:30）可用<br />
-            这段时间请好好工作，加油打工人！
+            现在是下班时间，请好好陪陪家人~
           </div>
         </div>
       )}
@@ -1391,6 +1411,7 @@ export default function ChatPage() {
         </header>
 
         {/* 消息区 */}
+        <div className="relative flex-1 min-h-0 flex flex-col">
         <div
           ref={messagesContainerRef}
           onScroll={handleMessagesScroll}
@@ -1531,6 +1552,19 @@ export default function ChatPage() {
           })}
             <div ref={messagesEndRef} />
           </div>
+        </div>
+          {/* 上翻较远时：一键回到最新消息 */}
+          {showJumpLatest && (
+            <button
+              type="button"
+              onClick={jumpToLatest}
+              title="回到最新消息"
+              aria-label="回到最新消息"
+              className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-white/95 border border-gray-200 text-gray-500 shadow-md hover:text-gray-700 hover:border-gray-300 transition"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* 输入区 */}
