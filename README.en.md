@@ -108,8 +108,8 @@ npm run dev
 
 Access URLs:
 
-- User app: http://localhost:3000
-- Admin dashboard: http://localhost:3000/admin/login
+- User app: http://localhost:80
+- Admin dashboard: http://localhost:80/admin/login
 
 ### 5. Production build
 

@@ -9,11 +9,11 @@ os.makedirs(OUT, exist_ok=True)
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 PAGES = [
-    ('http://localhost:3000/', '01-home', 2500),
-    ('http://localhost:3000/login', '02-login', 2000),
-    ('http://localhost:3000/register', '03-register', 2000),
-    ('http://localhost:3000/forgot', '04-forgot', 2000),
-    ('http://localhost:3000/admin/login', '06-admin-login', 2000),
+    ('http://localhost:80/', '01-home', 2500),
+    ('http://localhost:80/login', '02-login', 2000),
+    ('http://localhost:80/register', '03-register', 2000),
+    ('http://localhost:80/forgot', '04-forgot', 2000),
+    ('http://localhost:80/admin/login', '06-admin-login', 2000),
 ]
 
 with sync_playwright() as p:
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     # Chat page — guest enter first
     print('📸  chat (guest enter)')
     try:
-        page.goto('http://localhost:3000/', wait_until='networkidle', timeout=15000)
+        page.goto('http://localhost:80/', wait_until='networkidle', timeout=15000)
         time.sleep(1.5)
         btn = page.get_by_role('button', name='游客进入')
         if btn.count() > 0:

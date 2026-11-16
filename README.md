@@ -108,8 +108,8 @@ npm run dev
 
 访问地址：
 
-- 用户端：http://localhost:3000
-- 管理后台：http://localhost:3000/admin/login
+- 用户端：http://localhost:80
+- 管理后台：http://localhost:80/admin/login
 
 ### 5. 生产构建
 
