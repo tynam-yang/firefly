@@ -1,0 +1,46 @@
+import { prisma } from '@/lib/prisma';
+import { getCurrentUser } from '@/lib/auth';
+import { NextResponse } from 'next/server';
+
+// 获取群成员（用于 @ 提及联想）
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const user = await getCurrentUser();
+
+  const conv = await prisma.conversation.findUnique({ where: { id } });
+  if (!conv) return NextResponse.json({ error: '会话不存在' }, { status: 404 });
+
+  const member = await prisma.groupMember.findUnique({
+    where: { conversationId_userId: { conversationId: id, userId: user.id } },
+  });
+
+  if (!member) {
+    // 只有两个人的群视为私聊，其他人不可查看或加入
+    const memberCount = await prisma.groupMember.count({
+      where: { conversationId: id },
+    });
+    if (memberCount === 2) {
+      return NextResponse.json({ error: '这是私聊，无权访问' }, { status: 403 });
+    }
+    // 公开群自动加入，其余拒绝
+    if (conv.type === 'group' && conv.isPublic && !conv.requireApprove) {
+      await prisma.groupMember.create({
+        data: { conversationId: id, userId: user.id, role: 'member' },
+      });
+    } else {
+      return NextResponse.json({ error: '无权访问' }, { status: 403 });
+    }
+  }
+
+  const members = await prisma.groupMember.findMany({
+    where: { conversationId: id },
+    include: { user: { select: { id: true, name: true, avatar: true } } },
+    orderBy: { joinedAt: 'asc' },
+    take: 200,
+  });
+
+  return NextResponse.json(members.map((m) => m.user));
+}

@@ -1,0 +1,212 @@
+// Firefly - 萤火虫 数据库模型
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 用户表（注册用户 + 临时游客）
+model User {
+  id               String    @id @default(cuid())
+  email            String?   @unique
+  phone            String?   @unique
+  realName         String?
+  name             String
+  avatar           String?
+  role             String    @default("employee") // employee, manager, client（伪装角色）
+  isGuest          Boolean   @default(true)
+  banned           Boolean   @default(false)
+  guestToken       String?   @unique
+  passwordHash     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // 关联
+  messages         Message[]
+  groupMembers     GroupMember[]
+  ownedConversations Conversation[] @relation("Owner")
+  groupInvites     GroupInvite[] @relation("Inviter")
+  groupJoins       GroupInvite[] @relation("Joiner")
+  sentPrivate      PrivateMessage[] @relation("Sender")
+  receivedPrivate  PrivateMessage[] @relation("Receiver")
+  loginLogs        LoginLog[]
+  feedbacks        Feedback[]
+
+  @@index([guestToken])
+}
+
+// 登录日志：记录每次登录的浏览器、设备、IP 等信息
+model LoginLog {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phone          String?
+  method         String   @default("password") // password, register
+  success        Boolean  @default(true)
+  ip             String?
+  userAgent      String?
+  browser        String?
+  os             String?
+  device         String?
+  screen         String?
+  language       String?
+  timezone       String?
+  platform       String?
+  referer        String?
+  acceptLanguage String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// 聊天会话（群聊 + 私聊都在这里）
+model Conversation {
+  id               String    @id @default(cuid())
+  type             String    // group, private
+  name             String?
+  description      String?
+  icon             String?
+  isPublic         Boolean   @default(true)
+  requireApprove   Boolean   @default(false)
+  ownerId          String?
+  owner            User?     @relation("Owner", fields: [ownerId], references: [id])
+  privatePair      String?   @unique
+  banned           Boolean   @default(false) // 后台封禁
+  bannedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  deletedAt        DateTime?
+
+  members          GroupMember[]
+  messages         Message[]
+  invitations      GroupInvite[]
+  privateMessages  PrivateMessage[]
+
+  @@index([type])
+}
+
+// 群聊成员
+model GroupMember {
+  id              String    @id @default(cuid())
+  conversationId  String
+  userId          String
+  role            String    @default("member") // owner, admin, member
+  joinedAt        DateTime  @default(now())
+  lastReadAt      DateTime?
+  pinnedAt        DateTime? // 会话置顶时间
+  hiddenAt        DateTime? // 用户从会话列表移除的时间
+
+  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  user            User         @relation(fields: [userId], references: [id])
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+// 群聊邀请/申请
+model GroupInvite {
+  id              String    @id @default(cuid())
+  conversationId  String
+  inviterId       String
+  joinerId        String
+  status          String    @default("pending") // pending, approved, rejected
+  message         String?
+  createdAt       DateTime  @default(now())
+  processedAt     DateTime?
+
+  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  inviter         User         @relation("Inviter", fields: [inviterId], references: [id])
+  joiner          User         @relation("Joiner", fields: [joinerId], references: [id])
+
+  @@index([conversationId])
+  @@index([joinerId])
+}
+
+// 风险言论预警（供后台查看）
+model ModerationAlert {
+  id               String    @id @default(cuid())
+  conversationId   String
+  conversationName String?
+  senderId         String
+  senderName       String
+  content          String
+  severity         String // normal, danger, extreme
+  createdAt        DateTime  @default(now())
+  handledAt        DateTime?
+
+  @@index([createdAt])
+}
+
+// 群聊消息
+model Message {
+  id              String    @id @default(cuid())
+  conversationId  String
+  senderId        String
+  content         String
+  imageUrl        String?
+  replyToId       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  conversation    Conversation @relation(fields: [conversationId], references: [id])
+  sender          User         @relation(fields: [senderId], references: [id])
+  replyTo         Message?     @relation("Replies", fields: [replyToId], references: [id])
+  replies         Message[]    @relation("Replies")
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+// 私聊消息
+model PrivateMessage {
+  id              String    @id @default(cuid())
+  senderId        String
+  receiverId      String
+  conversationId  String?
+  content         String
+  imageUrl        String?
+  replyToId       String?
+  isRead          Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+
+  sender          User           @relation("Sender", fields: [senderId], references: [id])
+  receiver        User           @relation("Receiver", fields: [receiverId], references: [id])
+  conversation    Conversation?  @relation(fields: [conversationId], references: [id])
+  replyTo         PrivateMessage? @relation("PrivateReplies", fields: [replyToId], references: [id])
+  replies         PrivateMessage[] @relation("PrivateReplies")
+
+  @@index([senderId, receiverId])
+  @@index([createdAt])
+}
+
+// 系统配置（上班时间等）
+model SystemConfig {
+  id        String   @id @default("work-hours")
+  workStart Int      @default(9)
+  workEnd   Int      @default(18)
+  workDays  String   @default("1,2,3,4,5")
+  updatedAt DateTime @updatedAt
+}
+
+// 问题反馈 / 举报：用户提交，后台回复
+model Feedback {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String    @default("feedback") // feedback 问题反馈, report 举报
+  title     String
+  content   String
+  imageUrl  String?
+  status    String    @default("pending") // pending 待回复, replied 已回复
+  reply     String?
+  replyAt   DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status, createdAt])
+}

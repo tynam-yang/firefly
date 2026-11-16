@@ -1,0 +1,35 @@
+export type ConversationItem = {
+  id: string;
+  type: string; // group, private
+  name: string;
+  description?: string | null;
+  isPublic: boolean;
+  requireApprove: boolean;
+  memberCount: number;
+  lastActivity?: string;
+};
+
+export type SenderUser = {
+  id: string;
+  name: string;
+  role: string;
+  isGuest: boolean;
+  avatar?: string | null;
+};
+
+export type MessageWithSender = {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  content: string;
+  imageUrl?: string | null;
+  replyToId?: string | null;
+  createdAt: string;
+  sender: SenderUser;
+  replyTo?: {
+    id: string;
+    content: string;
+    imageUrl?: string | null;
+    sender: SenderUser;
+  } | null;
+};

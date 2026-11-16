@@ -1,0 +1,236 @@
+import { prisma } from '@/lib/prisma';
+import { getCurrentUser } from '@/lib/auth';
+import { isWorkingHours } from '@/lib/work-hours';
+import { moderateText } from '@/lib/moderation';
+import { NextRequest, NextResponse } from 'next/server';
+
+// 获取群聊消息
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const user = await getCurrentUser();
+  const { searchParams } = new URL(req.url);
+  const cursor = searchParams.get('cursor');
+  const limit = parseInt(searchParams.get('limit') ?? '50', 10);
+
+  const conv = await prisma.conversation.findUnique({ where: { id } });
+  if (!conv) return NextResponse.json({ error: '会话不存在' }, { status: 404 });
+
+  // 检查成员权限
+  const isMember = await prisma.groupMember.findFirst({
+    where: { conversationId: id, userId: user.id },
+  });
+
+  if (!isMember && conv.type === 'group' && id !== 'public-firefly') {
+    // 只有两个人的群视为私聊，其他人不能查看或加入
+    const memberCount = await prisma.groupMember.count({
+      where: { conversationId: id },
+    });
+    if (memberCount === 2) {
+      return NextResponse.json({ error: '这是私聊，无权访问' }, { status: 403 });
+    }
+    // 自动加入公开群
+    if (conv.isPublic && !conv.requireApprove) {
+      await prisma.groupMember.create({
+        data: { conversationId: id, userId: user.id, role: 'member' },
+      });
+    } else {
+      return NextResponse.json({ error: '无权访问' }, { status: 403 });
+    }
+  }
+
+  // 私聊消息仅限参与者读取
+  if (conv.type === 'private' && !isMember) {
+    return NextResponse.json({ error: '无权访问' }, { status: 403 });
+  }
+
+  // 私聊消息
+  if (conv.type === 'private') {
+    const messages = await prisma.privateMessage.findMany({
+      where: {
+        conversationId: id,
+      },
+      include: {
+        sender: true,
+        replyTo: { include: { sender: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      cursor: cursor ? { id: cursor } : undefined,
+      take: Math.min(limit, 100),
+    });
+    return NextResponse.json(messages.reverse());
+  }
+
+  // 群聊消息
+  const messages = await prisma.message.findMany({
+    where: { conversationId: id },
+    include: {
+      sender: true,
+      replyTo: { include: { sender: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+    cursor: cursor ? { id: cursor } : undefined,
+    take: Math.min(limit, 100),
+  });
+
+  return NextResponse.json(messages.reverse());
+}
+
+// 发送群聊消息
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getCurrentUser();
+  if (user.banned) {
+    return NextResponse.json({ error: '账号已被封禁' }, { status: 403 });
+  }
+
+  if (!isWorkingHours()) {
+    return NextResponse.json(
+      { error: '下班了，萤火虫已归林 🕯️' },
+      { status: 403 },
+    );
+  }
+
+  const { id } = await params;
+  const { content, imageUrl, replyToId } = await req.json();
+
+  const text = typeof content === 'string' ? content.trim() : '';
+  // 仅允许站内上传的图片路径，避免外部链接注入
+  const image =
+    typeof imageUrl === 'string' && /^\/uploads\/[\w.-]+$/.test(imageUrl)
+      ? imageUrl
+      : null;
+
+  if (text.length === 0 && !image) {
+    return NextResponse.json({ error: '消息不能为空' }, { status: 400 });
+  }
+
+  // 敏感词屏蔽（纯图片消息无需过滤）
+  const moderated = moderateText(text);
+  // 图片消息用占位文案，便于会话列表预览与引用展示
+  const finalContent = moderated.text || (image ? '[图片]' : '');
+
+  const conv = await prisma.conversation.findUnique({ where: { id } });
+  if (!conv) return NextResponse.json({ error: '会话不存在' }, { status: 404 });
+
+  // 已被后台封禁的群聊禁止发言
+  if (conv.type === 'group' && conv.banned) {
+    return NextResponse.json({ error: '该群聊已被封禁，无法发送消息' }, { status: 403 });
+  }
+
+  // 确保用户是成员
+  let isMember = await prisma.groupMember.findFirst({
+    where: { conversationId: id, userId: user.id },
+  });
+
+  // 自动加入公开群
+  if (!isMember && conv.isPublic && !conv.requireApprove) {
+    // 只有两个人的群视为私聊，其他人不能加入发言
+    const memberCount = await prisma.groupMember.count({
+      where: { conversationId: id },
+    });
+    if (memberCount === 2) {
+      return NextResponse.json({ error: '这是私聊，无法加入' }, { status: 403 });
+    }
+    await prisma.groupMember.create({
+      data: { conversationId: id, userId: user.id, role: 'member' },
+    });
+    isMember = { conversationId: id, userId: user.id, role: 'member' } as any;
+  }
+
+  if (!isMember) {
+    return NextResponse.json({ error: '无权发言，请先加入群聊' }, { status: 403 });
+  }
+
+  // 私聊
+  if (conv.type === 'private') {
+    const otherMember = await prisma.groupMember.findFirst({
+      where: { conversationId: id, NOT: { userId: user.id } },
+      select: { userId: true },
+    });
+    const pm = await prisma.privateMessage.create({
+      data: {
+        senderId: user.id,
+        receiverId: otherMember?.userId ?? user.id,
+        content: finalContent,
+        imageUrl: image,
+        replyToId: replyToId ?? null,
+        conversationId: id,
+      },
+      include: {
+        sender: true,
+        replyTo: { include: { sender: true } },
+      },
+    });
+    await prisma.conversation.update({
+      where: { id },
+      data: { updatedAt: new Date() },
+    });
+    // 发送者自己的消息不应计入未读：同步更新 lastReadAt；新消息让双方会话重新出现在列表中
+    await prisma.groupMember.update({
+      where: { conversationId_userId: { conversationId: id, userId: user.id } },
+      data: { lastReadAt: new Date(), hiddenAt: null },
+    });
+    if (otherMember) {
+      await prisma.groupMember.updateMany({
+        where: { conversationId: id, userId: otherMember.userId },
+        data: { hiddenAt: null },
+      });
+    }
+    return NextResponse.json({ ...pm, moderated: moderated.hit });
+  }
+
+  // 群聊
+  const message = await prisma.message.create({
+    data: {
+      conversationId: id,
+      senderId: user.id,
+      content: finalContent,
+      imageUrl: image,
+      replyToId: replyToId ?? null,
+    },
+    include: {
+      sender: true,
+      replyTo: { include: { sender: true } },
+    },
+  });
+
+  await prisma.conversation.update({
+    where: { id },
+    data: { updatedAt: new Date() },
+  });
+
+  // 仅违法乱纪类（极度危险）内容才生成后台预警，并保留该群会话用于取证
+  if (moderated.hit && moderated.severity === 'extreme') {
+    await prisma.moderationAlert
+      .create({
+        data: {
+          conversationId: id,
+          conversationName: conv.name,
+          senderId: user.id,
+          senderName: user.name,
+          content: finalContent,
+          severity: moderated.severity ?? 'normal',
+        },
+      })
+      .catch(() => {});
+  }
+
+  // 发送者自己的消息不应计入未读：同步更新 lastReadAt
+  await prisma.groupMember.update({
+    where: { conversationId_userId: { conversationId: id, userId: user.id } },
+    data: { lastReadAt: new Date(), hiddenAt: null },
+  });
+
+  // 新消息让已删除该会话的成员重新看到会话
+  await prisma.groupMember.updateMany({
+    where: { conversationId: id, hiddenAt: { not: null } },
+    data: { hiddenAt: null },
+  });
+
+  return NextResponse.json({ ...message, moderated: moderated.hit });
+}

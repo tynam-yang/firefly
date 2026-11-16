@@ -1,0 +1,111 @@
+// 简易认证 —— Cookie 存储用户身份，JWT 签名
+
+import { SignJWT, jwtVerify } from 'jose';
+import { cookies, headers } from 'next/headers';
+import { prisma } from './prisma';
+import { generateGuestIdentity } from './guest';
+import { recordLogin } from './login-log';
+
+const COOKIE_NAME = 'firefly-session';
+const SECRET = new TextEncoder().encode(
+  process.env.AUTH_SECRET ?? 'firefly-dev-secret-change-in-production',
+);
+
+export type AuthUser = {
+  id: string;
+  name: string;
+  role: 'employee' | 'client' | 'colleague';
+  isGuest: boolean;
+  banned: boolean;
+  avatar?: string;
+  email?: string;
+  phone?: string;
+  realName?: string;
+};
+
+export async function createSession(userId: string, remember = false) {
+  const token = await new SignJWT({ uid: userId })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime('7d')
+    .sign(SECRET);
+
+  const cookieStore = await cookies();
+  cookieStore.set(COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    // 注册用户记住 7 天；游客使用会话级 Cookie，重新打开浏览器即换新身份
+    ...(remember ? { maxAge: 60 * 60 * 24 * 7 } : {}),
+  });
+}
+
+export async function clearSession() {
+  const cookieStore = await cookies();
+  cookieStore.delete(COOKIE_NAME);
+}
+
+/**
+ * 只读取当前会话对应的用户，不存在时不创建游客（用于首页静默判断登录状态）
+ */
+export async function getSessionUser(): Promise<AuthUser | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  if (!token) return null;
+
+  try {
+    const { payload } = await jwtVerify(token, SECRET);
+    const uid = payload.uid as string;
+    const user = await prisma.user.findUnique({ where: { id: uid } });
+    if (!user) return null;
+    return {
+      id: user.id,
+      name: user.name,
+      role: (user.role as AuthUser['role']) ?? 'employee',
+      isGuest: user.isGuest,
+      banned: user.banned,
+      avatar: user.avatar ?? undefined,
+      email: user.email ?? undefined,
+      phone: user.phone ?? undefined,
+      realName: user.realName ?? undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 获取当前用户，如果没有则自动创建游客
+ */
+export async function getCurrentUser(): Promise<AuthUser> {
+  const sessionUser = await getSessionUser();
+  if (sessionUser) return sessionUser;
+
+  // 创建新游客
+  const identity = generateGuestIdentity();
+  const user = await prisma.user.create({
+    data: {
+      name: identity.name,
+      role: identity.role,
+      isGuest: true,
+      avatar: identity.color,
+    },
+  });
+
+  await createSession(user.id);
+
+  // 游客首次注册即视为一次登录，记录登录日志供管理后台查看
+  await recordLogin({
+    userId: user.id,
+    method: 'guest',
+    headers: await headers(),
+  });
+
+  return {
+    id: user.id,
+    name: user.name,
+    role: user.role as AuthUser['role'],
+    isGuest: true,
+    banned: user.banned,
+    avatar: user.avatar ?? undefined,
+  };
+}

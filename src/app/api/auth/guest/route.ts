@@ -1,0 +1,35 @@
+import { prisma } from '@/lib/prisma';
+import { generateGuestIdentity } from '@/lib/guest';
+import { createSession } from '@/lib/auth';
+import { recordLogin } from '@/lib/login-log';
+import { NextRequest, NextResponse } from 'next/server';
+
+// 换一个游客身份（保留游客，重新随机）
+export async function POST(req: NextRequest) {
+  const identity = generateGuestIdentity();
+
+  const user = await prisma.user.create({
+    data: {
+      name: identity.name,
+      role: identity.role,
+      avatar: identity.color,
+      isGuest: true,
+    },
+  });
+
+  await createSession(user.id, false);
+
+  // 游客注册即视为一次登录，记录登录日志供管理后台查看
+  await recordLogin({
+    userId: user.id,
+    method: 'guest',
+    headers: req.headers,
+  });
+
+  return NextResponse.json({
+    id: user.id,
+    name: user.name,
+    isGuest: true,
+    avatar: user.avatar,
+  });
+}
