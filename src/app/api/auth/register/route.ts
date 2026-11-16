@@ -2,12 +2,17 @@ import { prisma } from '@/lib/prisma';
 import { createSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
 import { validatePhone, validatePassword } from '@/lib/validate';
+import { blockIfIpBanned } from '@/lib/ip-ban';
 import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 
 // 注册（手机号 + 真实姓名，用于找回密码）
 export async function POST(req: NextRequest) {
+  // 关联被封禁用户的 IP 在封禁期内不允许注册新账号
+  const ipBlocked = await blockIfIpBanned(req.headers);
+  if (ipBlocked) return ipBlocked;
+
   const body = await req.json().catch(() => null);
   if (!body) {
     return NextResponse.json({ error: '请求参数格式错误' }, { status: 400 });

@@ -57,6 +57,16 @@ export async function getSessionUser(): Promise<AuthUser | null> {
     const uid = payload.uid as string;
     const user = await prisma.user.findUnique({ where: { id: uid } });
     if (!user) return null;
+
+    // 临时封禁到期后自动恢复
+    if (user.banned && user.bannedUntil && user.bannedUntil.getTime() <= Date.now()) {
+      await prisma.user
+        .update({ where: { id: user.id }, data: { banned: false, bannedUntil: null } })
+        .catch(() => {});
+      user.banned = false;
+      user.bannedUntil = null;
+    }
+
     return {
       id: user.id,
       name: user.name,

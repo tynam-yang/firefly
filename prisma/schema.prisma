@@ -19,6 +19,7 @@ model User {
   role             String    @default("employee") // employee, manager, client（伪装角色）
   isGuest          Boolean   @default(true)
   banned           Boolean   @default(false)
+  bannedUntil      DateTime? // 临时封禁到期时间；为空表示永久封禁或未封禁
   guestToken       String?   @unique
   passwordHash     String?
   createdAt        DateTime  @default(now())
@@ -61,6 +62,18 @@ model LoginLog {
 
   @@index([userId])
   @@index([createdAt])
+}
+
+// IP 封禁：管理员封禁用户时同步封禁其最近使用的 IP，到期自动失效
+model IpBan {
+  id        String   @id @default(cuid())
+  ip        String   @unique
+  userId    String? // 触发封禁的用户
+  reason    String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 
 // 聊天会话（群聊 + 私聊都在这里）

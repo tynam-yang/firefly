@@ -2,10 +2,15 @@ import { prisma } from '@/lib/prisma';
 import { generateGuestIdentity } from '@/lib/guest';
 import { createSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
+import { blockIfIpBanned } from '@/lib/ip-ban';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 换一个游客身份（保留游客，重新随机）
 export async function POST(req: NextRequest) {
+  // 关联被封禁用户的 IP 在封禁期内不允许换游客身份
+  const ipBlocked = await blockIfIpBanned(req.headers);
+  if (ipBlocked) return ipBlocked;
+
   const identity = generateGuestIdentity();
 
   const user = await prisma.user.create({

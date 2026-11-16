@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { isAdmin } from '@/lib/admin';
+import { banIpsOfUser, liftIpsOfUser, IP_BAN_DAYS } from '@/lib/ip-ban';
 
 const PAGE_SIZE = 20;
 
@@ -65,7 +66,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ total, page, users });
 }
 
-// 封禁 / 解封
+// 封禁 / 解封（封禁时同步限制该用户最近使用的 IP）
 export async function PATCH(req: NextRequest) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: '未登录' }, { status: 401 });
@@ -76,8 +77,20 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '参数错误' }, { status: 400 });
   }
 
-  await prisma.user.update({ where: { id }, data: { banned } });
-  return NextResponse.json({ ok: true });
+  // 后台手动封禁按永久处理，清掉可能存在的临时封禁到期时间
+  await prisma.user.update({
+    where: { id },
+    data: { banned, ...(banned ? { bannedUntil: null } : {}) },
+  });
+
+  // 封禁：把该用户最近登录用过的 IP 一并封禁 3 天；解封：撤销对应的 IP 封禁
+  if (banned) {
+    const bannedIps = await banIpsOfUser(id);
+    return NextResponse.json({ ok: true, bannedIps, days: IP_BAN_DAYS });
+  }
+
+  await liftIpsOfUser(id);
+  return NextResponse.json({ ok: true, bannedIps: [] });
 }
 
 // 删除用户（先清理所有关联数据）

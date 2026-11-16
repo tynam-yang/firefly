@@ -1,8 +1,15 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { isWorkingHours } from '@/lib/work-hours';
-import { moderateText } from '@/lib/moderation';
+import { moderateText, checkPolitical } from '@/lib/moderation';
+import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban';
 import { NextRequest, NextResponse } from 'next/server';
+
+// 防刷屏：同一用户连续发送同一条消息达到该数量即拦截
+const SPAM_REPEAT_LIMIT = 3;
+// 涉政敏感言论：同一天累计达到该次数即封禁账号与 IP
+const POLITICAL_BAN_THRESHOLD = 3;
+const POLITICAL_BAN_DAYS = 3;
 
 // 获取群聊消息
 export async function GET(
@@ -58,6 +65,7 @@ export async function GET(
       },
       orderBy: { createdAt: 'desc' },
       cursor: cursor ? { id: cursor } : undefined,
+      skip: cursor ? 1 : 0, // cursor 本身会被包含，向后翻页时跳过
       take: Math.min(limit, 100),
     });
     return NextResponse.json(messages.reverse());
@@ -72,6 +80,7 @@ export async function GET(
     },
     orderBy: { createdAt: 'desc' },
     cursor: cursor ? { id: cursor } : undefined,
+    skip: cursor ? 1 : 0, // cursor 本身会被包含，向后翻页时跳过
     take: Math.min(limit, 100),
   });
 
@@ -83,6 +92,10 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  // 关联被封禁用户的 IP 在封禁期内不允许发言
+  const ipBlocked = await blockIfIpBanned(req.headers);
+  if (ipBlocked) return ipBlocked;
+
   const user = await getCurrentUser();
   if (user.banned) {
     return NextResponse.json({ error: '账号已被封禁' }, { status: 403 });
@@ -122,6 +135,56 @@ export async function POST(
     return NextResponse.json({ error: '该群聊已被封禁，无法发送消息' }, { status: 403 });
   }
 
+  // 涉政敏感言论：整条拦截并记一次违规，当天累计 3 次封禁账号与 IP 3 天
+  const political = checkPolitical(text);
+  if (political.hit) {
+    await prisma.moderationAlert
+      .create({
+        data: {
+          conversationId: id,
+          conversationName: conv.name ?? (conv.type === 'private' ? '私聊' : null),
+          senderId: user.id,
+          senderName: user.name,
+          content: text,
+          severity: 'political',
+        },
+      })
+      .catch(() => {});
+
+    const dayStart = new Date();
+    dayStart.setHours(0, 0, 0, 0);
+    const todayCount = await prisma.moderationAlert.count({
+      where: { senderId: user.id, severity: 'political', createdAt: { gte: dayStart } },
+    });
+
+    if (todayCount >= POLITICAL_BAN_THRESHOLD) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          banned: true,
+          bannedUntil: new Date(Date.now() + POLITICAL_BAN_DAYS * 24 * 3600_000),
+        },
+      });
+      await banIpsOfUser(user.id);
+      const ip = getClientIp(req.headers);
+      if (ip) await banIp(ip, user.id, '发布涉政敏感言论');
+
+      return NextResponse.json(
+        {
+          error: `今日多次发布涉政敏感言论，账号与当前 IP 已被封禁 ${POLITICAL_BAN_DAYS} 天`,
+        },
+        { status: 403 },
+      );
+    }
+
+    return NextResponse.json(
+      {
+        error: `该内容涉及敏感话题，已被拦截（今日第 ${todayCount} 次，累计 ${POLITICAL_BAN_THRESHOLD} 次将封禁账号）`,
+      },
+      { status: 403 },
+    );
+  }
+
   // 确保用户是成员
   let isMember = await prisma.groupMember.findFirst({
     where: { conversationId: id, userId: user.id },
@@ -144,6 +207,34 @@ export async function POST(
 
   if (!isMember) {
     return NextResponse.json({ error: '无权发言，请先加入群聊' }, { status: 403 });
+  }
+
+  // 防刷屏：该用户最近连续发送的消息完全相同时，拦截本次发送
+  const recent = conv.type === 'private'
+    ? await prisma.privateMessage.findMany({
+        where: { conversationId: id, senderId: user.id },
+        orderBy: { createdAt: 'desc' },
+        take: SPAM_REPEAT_LIMIT - 1,
+        select: { content: true, imageUrl: true },
+      })
+    : await prisma.message.findMany({
+        where: { conversationId: id, senderId: user.id },
+        orderBy: { createdAt: 'desc' },
+        take: SPAM_REPEAT_LIMIT - 1,
+        select: { content: true, imageUrl: true },
+      });
+
+  const repeated =
+    recent.length === SPAM_REPEAT_LIMIT - 1 &&
+    recent.every(
+      (m) => m.content === finalContent && (m.imageUrl ?? null) === (image ?? null),
+    );
+
+  if (repeated) {
+    return NextResponse.json(
+      { error: `请勿刷屏：同一条消息连续发送 ${SPAM_REPEAT_LIMIT} 次已被拦截` },
+      { status: 429 },
+    );
   }
 
   // 私聊

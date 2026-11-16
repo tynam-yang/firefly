@@ -28,7 +28,8 @@
 # *.pem
 # *.key
 
-# 聊天图片上传目录
+# 聊天图片上传目录（放在 public 之外，由路由读盘返回）
+/uploads
 /public/uploads
 
 # debug

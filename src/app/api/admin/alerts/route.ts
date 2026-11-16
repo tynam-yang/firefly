@@ -8,7 +8,7 @@ export async function GET() {
     return NextResponse.json({ error: '未登录' }, { status: 401 });
   }
 
-  const [alerts, normal, danger, extreme] = await Promise.all([
+  const [alerts, normal, danger, extreme, political] = await Promise.all([
     prisma.moderationAlert.findMany({
       where: { handledAt: null },
       orderBy: { createdAt: 'desc' },
@@ -17,6 +17,7 @@ export async function GET() {
     prisma.moderationAlert.count({ where: { handledAt: null, severity: 'normal' } }),
     prisma.moderationAlert.count({ where: { handledAt: null, severity: 'danger' } }),
     prisma.moderationAlert.count({ where: { handledAt: null, severity: 'extreme' } }),
+    prisma.moderationAlert.count({ where: { handledAt: null, severity: 'political' } }),
   ]);
 
   const convs = await prisma.conversation.findMany({
@@ -27,8 +28,8 @@ export async function GET() {
 
   return NextResponse.json({
     alerts: alerts.map((a) => ({ ...a, banned: bannedMap.get(a.conversationId) ?? false })),
-    total: normal + danger + extreme,
-    counts: { normal, danger, extreme },
+    total: normal + danger + extreme + political,
+    counts: { normal, danger, extreme, political },
   });
 }
 

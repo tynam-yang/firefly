@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '图片不能超过 5MB' }, { status: 400 });
   }
 
-  const dir = path.join(process.cwd(), 'public', 'uploads');
+  const dir = path.join(process.cwd(), 'uploads');
   await mkdir(dir, { recursive: true });
 
   const name = `fb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;

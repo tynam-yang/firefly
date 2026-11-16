@@ -21,6 +21,7 @@ import {
   LifeBuoy,
   Flag,
 } from 'lucide-react';
+import { maskPhone } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
 
@@ -70,7 +71,7 @@ type LoginLog = {
 type ConvAlert = {
   id: string;
   content: string;
-  severity: 'normal' | 'danger' | 'extreme';
+  severity: 'normal' | 'danger' | 'extreme' | 'political';
   senderName: string;
   createdAt: string;
 };
@@ -102,7 +103,7 @@ type AlertItem = {
   conversationName: string | null;
   senderName: string;
   content: string;
-  severity: 'normal' | 'danger' | 'extreme';
+  severity: 'normal' | 'danger' | 'extreme' | 'political';
   createdAt: string;
   banned: boolean;
 };
@@ -127,6 +128,7 @@ const SEVERITY_META: Record<
   normal: { label: '一般', badge: 'bg-amber-50 text-amber-700', dot: 'bg-amber-400' },
   danger: { label: '危险', badge: 'bg-rose-50 text-rose-600', dot: 'bg-rose-500' },
   extreme: { label: '极度危险', badge: 'bg-red-50 text-red-600', dot: 'bg-red-600' },
+  political: { label: '涉政敏感', badge: 'bg-purple-50 text-purple-700', dot: 'bg-purple-500' },
 };
 
 function formatTime(value: string) {
@@ -171,7 +173,7 @@ export default function AdminPage() {
   // 封禁群二次确认：确认后才真正调用封禁接口
   const [banConfirm, setBanConfirm] = useState<{ id: string; name: string } | null>(null);
   const [banSubmitting, setBanSubmitting] = useState(false);
-  const [alertCounts, setAlertCounts] = useState({ normal: 0, danger: 0, extreme: 0 });
+  const [alertCounts, setAlertCounts] = useState({ normal: 0, danger: 0, extreme: 0, political: 0 });
 
   // 反馈举报
   const [fbPage, setFbPage] = useState(1);
@@ -329,7 +331,18 @@ export default function AdminPage() {
     });
     if (handleUnauthorized(res)) return;
     if (res.ok) {
-      flash('success', user.banned ? '已解封用户' : '已封禁用户');
+      const data = await res.json().catch(() => ({}));
+      if (!user.banned) {
+        const ips: string[] = Array.isArray(data.bannedIps) ? data.bannedIps : [];
+        flash(
+          'success',
+          ips.length > 0
+            ? `已封禁用户，并同步封禁其 IP ${data.days ?? 3} 天（${ips.join('、')}）`
+            : '已封禁用户（该用户暂无登录 IP 记录，未封禁 IP）',
+        );
+      } else {
+        flash('success', '已解封用户，同时解除其 IP 封禁');
+      }
       await Promise.all([loadUsers(userPage, userQ), loadStats()]);
     } else {
       const data = await res.json().catch(() => ({}));
@@ -359,7 +372,7 @@ export default function AdminPage() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return;
     setAlerts(data.alerts ?? []);
-    setAlertCounts(data.counts ?? { normal: 0, danger: 0, extreme: 0 });
+    setAlertCounts(data.counts ?? { normal: 0, danger: 0, extreme: 0, political: 0 });
   }
 
   async function dismissAlert(alert: AlertItem) {
@@ -579,6 +592,9 @@ export default function AdminPage() {
                 <span className="px-2 py-0.5 rounded bg-red-50 text-red-600">
                   极度危险 {alertCounts.extreme}
                 </span>
+                <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700">
+                  涉政敏感 {alertCounts.political}
+                </span>
                 <button
                   onClick={loadAlerts}
                   className="px-2 py-1 rounded-lg text-gray-500 hover:bg-gray-100 transition"
@@ -757,7 +773,7 @@ export default function AdminPage() {
                     users.map((user) => (
                       <tr key={user.id} className="hover:bg-gray-50/70">
                         <td className="px-4 py-3 font-medium text-gray-900">{user.name}</td>
-                        <td className="px-4 py-3 text-gray-600">{user.phone ?? '—'}</td>
+                        <td className="px-4 py-3 text-gray-600">{maskPhone(user.phone) ?? '—'}</td>
                         <td className="px-4 py-3 text-gray-600">{user.realName ?? '—'}</td>
                         <td className="px-4 py-3">
                           <span
@@ -892,7 +908,7 @@ export default function AdminPage() {
                   {logUser.name} 的登录日志
                 </div>
                 <div className="text-xs text-gray-400 mt-0.5">
-                  {logUser.phone ?? (logUser.isGuest ? '游客' : '—')} · 共 {logTotal} 条
+                  {maskPhone(logUser.phone) ?? (logUser.isGuest ? '游客' : '—')} · 共 {logTotal} 条
                 </div>
               </div>
               <button

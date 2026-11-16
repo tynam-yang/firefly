@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Send,
   MessageSquarePlus,
@@ -234,12 +234,30 @@ function GroupAvatar({
 const SIDEBAR_MIN_WIDTH = 224;
 const SIDEBAR_MAX_WIDTH = 420;
 const SIDEBAR_WIDTH_KEY = 'firefly-sidebar-width';
+// 距离底部多少像素以内算“贴底”，此范围内新消息会自动跟随
+const BOTTOM_THRESHOLD = 80;
+// 每次拉取的消息条数（向上翻页用）
+const MESSAGE_PAGE_SIZE = 50;
+// 距离顶部多少像素时自动加载更早的消息
+const TOP_LOAD_THRESHOLD = 60;
+
+// 合并新旧消息（按 id 去重 + 时间升序），避免轮询把已加载的历史消息冲掉
+function mergeMessages(prev: MessageWithSender[], incoming: MessageWithSender[]) {
+  const map = new Map(prev.map((m) => [m.id, m]));
+  for (const m of incoming) map.set(m.id, m);
+  return Array.from(map.values()).sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
+}
 
 export default function ChatPage() {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [activeConv, setActiveConv] = useState<ConversationItem | null>(null);
   const [messages, setMessages] = useState<MessageWithSender[]>([]);
+  // 是否还有更早的消息可加载
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [input, setInput] = useState('');
   const [replyTo, setReplyTo] = useState<MessageWithSender | null>(null);
   const [disabled, setDisabled] = useState(false);
@@ -271,7 +289,14 @@ export default function ChatPage() {
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const messagesContentRef = useRef<HTMLDivElement>(null);
   const isAtBottomRef = useRef(true);
+  const loadingOlderRef = useRef(false);
+  // 内容被程序性替换（切会话/轮询/翻页）后，浏览器滚动锚定会派发 scroll 事件，
+  // 这段时间内的滚动不应被当成“用户上翻”，否则自动贴底会失效
+  const suppressBottomTrackingUntilRef = useRef(0);
+  // 向上翻页前记录的高度/位置，插入历史消息后据此校正，保持阅读位置不动
+  const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -395,15 +420,17 @@ export default function ChatPage() {
     return () => clearInterval(timer);
   }, []);
 
-  // 加载当前会话消息
+  // 加载当前会话消息（只取最新一页，更早的向上翻页加载）
   useEffect(() => {
     if (!activeConv) return;
     const convId = activeConv.id;
     async function loadMessages() {
-      const res = await fetch(`/api/conversations/${convId}/messages`);
+      const res = await fetch(`/api/conversations/${convId}/messages?limit=${MESSAGE_PAGE_SIZE}`);
       if (res.ok) {
-        const data = await res.json();
+        const data: MessageWithSender[] = await res.json();
+        markProgrammaticUpdate();
         setMessages(data);
+        setHasMore(data.length >= MESSAGE_PAGE_SIZE);
       }
     }
     loadMessages();
@@ -424,6 +451,56 @@ export default function ChatPage() {
       .catch(() => setMembers([]));
   }, [activeConv?.id, activeConv?.type]);
 
+  // 直接设置容器的 scrollTop，避免 scrollIntoView 连带滚动外层页面
+  function scrollMessagesToBottom() {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // 标记一次程序性内容更新，随后的滚动事件不作为“用户上翻”判定
+  function markProgrammaticUpdate() {
+    suppressBottomTrackingUntilRef.current = performance.now() + 300;
+  }
+
+  // 向上加载更早的消息，并保持当前阅读位置不跳动
+  async function loadOlderMessages() {
+    if (loadingOlderRef.current || !activeConv || !hasMore || messages.length === 0) return;
+    const box = messagesContainerRef.current;
+    const prevHeight = box?.scrollHeight ?? 0;
+    const prevTop = box?.scrollTop ?? 0;
+    // 加载更早的消息说明用户正在看历史，此时不应再自动贴底
+    isAtBottomRef.current = false;
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const res = await fetch(
+        `/api/conversations/${activeConv.id}/messages?cursor=${messages[0].id}&limit=${MESSAGE_PAGE_SIZE}`,
+      );
+      if (!res.ok) return;
+      const older: MessageWithSender[] = await res.json();
+      if (older.length === 0) {
+        setHasMore(false);
+        return;
+      }
+      setHasMore(older.length >= MESSAGE_PAGE_SIZE);
+      prependAnchorRef.current = { height: prevHeight, top: prevTop };
+      setMessages((prev) => mergeMessages(prev, older));
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }
+
+  // 历史消息插入后校正滚动位置：内容从顶部插入，视觉上停在原来那条消息
+  useLayoutEffect(() => {
+    const anchor = prependAnchorRef.current;
+    if (!anchor) return;
+    prependAnchorRef.current = null;
+    const el = messagesContainerRef.current;
+    if (el) el.scrollTop = el.scrollHeight - anchor.height + anchor.top;
+  }, [messages]);
+
   // 切换会话时回到最新消息位置
   useEffect(() => {
     isAtBottomRef.current = true;
@@ -432,18 +509,46 @@ export default function ChatPage() {
   // 仅在用户位于底部时自动滚动，查看历史记录时保持当前位置
   useEffect(() => {
     if (!isAtBottomRef.current) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    scrollMessagesToBottom();
+    // 图片等资源加载会延后改变高度，下一帧再补一次
+    const raf = window.requestAnimationFrame(scrollMessagesToBottom);
+    return () => window.cancelAnimationFrame(raf);
   }, [messages]);
+
+  // 内容高度变化（图片加载完成等）时，若仍贴底则继续跟随
+  useEffect(() => {
+    const content = messagesContentRef.current;
+    const el = messagesContainerRef.current;
+    if (!content || !el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (isAtBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [activeConv?.id]);
 
   // 滚动监听：记录是否在底部，并控制滚动条短暂显示
   function handleMessagesScroll() {
     const el = messagesContainerRef.current;
     if (el) {
-      isAtBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (gap <= BOTTOM_THRESHOLD) {
+        isAtBottomRef.current = true;
+      } else if (performance.now() > suppressBottomTrackingUntilRef.current) {
+        // 只有在非程序性更新期间，才把“离开底部”判定为用户主动上翻
+        isAtBottomRef.current = false;
+      }
+      // 滚到顶附近时自动加载更早的消息
+      if (el.scrollTop <= TOP_LOAD_THRESHOLD) void loadOlderMessages();
     }
     setIsScrolling(true);
     if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = window.setTimeout(() => setIsScrolling(false), 800);
+  }
+
+  // 用户主动滚动（滚轮/触摸）时立即解除抑制，保证上翻查看历史能马上生效
+  function handleUserScrollIntent() {
+    suppressBottomTrackingUntilRef.current = 0;
   }
 
   // 读取本地保存的侧栏宽度
@@ -498,7 +603,12 @@ export default function ChatPage() {
         fetch(`/api/conversations/${convId}/messages`),
         fetch('/api/conversations'),
       ]);
-      if (msgRes.ok) setMessages(await msgRes.json());
+      if (msgRes.ok) {
+        const latest: MessageWithSender[] = await msgRes.json();
+        // 与已加载的历史消息合并，避免轮询把向上翻页的内容冲掉
+        markProgrammaticUpdate();
+        setMessages((prev) => mergeMessages(prev, latest));
+      }
       if (convRes.ok) {
         const list: ConversationItem[] = await convRes.json();
         // 正在查看的会话直接清零未读，避免自己发送/已见消息仍显示未读
@@ -608,9 +718,11 @@ export default function ChatPage() {
         // 自己发送消息后回到最新位置
         isAtBottomRef.current = true;
         // 重新加载消息
-        const msgRes = await fetch(`/api/conversations/${convId}/messages`);
+        const msgRes = await fetch(`/api/conversations/${convId}/messages?limit=${MESSAGE_PAGE_SIZE}`);
         if (msgRes.ok) {
-          setMessages(await msgRes.json());
+          const latest: MessageWithSender[] = await msgRes.json();
+          markProgrammaticUpdate();
+          setMessages((prev) => mergeMessages(prev, latest));
         }
         // 更新会话列表顺序
         const convRes = await fetch('/api/conversations');
@@ -1282,7 +1394,9 @@ export default function ChatPage() {
         <div
           ref={messagesContainerRef}
           onScroll={handleMessagesScroll}
-          className={`msg-scroll flex-1 overflow-y-auto p-3 md:p-6 space-y-3 md:space-y-4 bg-gray-50 ${
+          onWheel={handleUserScrollIntent}
+          onTouchMove={handleUserScrollIntent}
+          className={`msg-scroll flex-1 overflow-y-auto p-3 md:p-6 bg-gray-50 ${
             isScrolling ? 'is-scrolling' : ''
           }`}
         >
@@ -1290,6 +1404,19 @@ export default function ChatPage() {
             <div className="h-full flex flex-col items-center justify-center text-gray-400">
               <div className="text-5xl mb-3">🦋</div>
               <div className="text-sm">还没有人发言，打个招呼吧~</div>
+            </div>
+          )}
+          <div ref={messagesContentRef} className="space-y-3 md:space-y-4">
+          {hasMore && (
+            <div className="flex justify-center py-1">
+              <button
+                type="button"
+                onClick={() => void loadOlderMessages()}
+                disabled={loadingOlder}
+                className="px-3 py-1 text-[11px] text-gray-500 bg-white border border-gray-200 rounded-full hover:bg-gray-50 disabled:opacity-60 transition"
+              >
+                {loadingOlder ? '加载中…' : '加载更早的消息'}
+              </button>
             </div>
           )}
           {messages.map((msg, idx) => {
@@ -1402,7 +1529,8 @@ export default function ChatPage() {
               </React.Fragment>
             );
           })}
-          <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} />
+          </div>
         </div>
 
         {/* 输入区 */}
