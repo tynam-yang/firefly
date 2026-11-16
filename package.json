@@ -6,10 +6,14 @@
     "dev": "NODE_ENV=development PORT=80 HTTPS_PORT=443 node server.js",
     "dev:http": "next dev -H 0.0.0.0 -p 3000",
     "dev:alt": "NODE_ENV=development PORT=3000 HTTPS_PORT=3443 node server.js",
+    "dev:daemon": "bash scripts/server.sh start dev alt",
     "build": "next build",
     "start": "NODE_ENV=production PORT=80 HTTPS_PORT=443 node server.js",
     "start:http": "next start -H 0.0.0.0 -p 80",
     "start:alt": "NODE_ENV=production PORT=3000 HTTPS_PORT=3443 node server.js",
+    "start:daemon": "bash scripts/server.sh start prod alt",
+    "stop": "bash scripts/server.sh stop",
+    "status": "bash scripts/server.sh status",
     "lint": "eslint"
   },
   "dependencies": {
