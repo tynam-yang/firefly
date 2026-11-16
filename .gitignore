@@ -22,7 +22,11 @@
 
 # misc
 .DS_Store
+
+# 证书与私钥（绝对不要提交到仓库）
+ssl/
 *.pem
+*.key
 
 # 聊天图片上传目录
 /public/uploads

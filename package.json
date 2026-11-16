@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 0.0.0.0 -p 80",
+    "dev": "NODE_ENV=development PORT=80 HTTPS_PORT=443 node server.js",
+    "dev:http": "next dev -H 0.0.0.0 -p 3000",
+    "dev:alt": "NODE_ENV=development PORT=3000 HTTPS_PORT=3443 node server.js",
     "build": "next build",
-    "start": "next start -H 0.0.0.0 -p 80",
+    "start": "NODE_ENV=production PORT=80 HTTPS_PORT=443 node server.js",
+    "start:http": "next start -H 0.0.0.0 -p 80",
+    "start:alt": "NODE_ENV=production PORT=3000 HTTPS_PORT=3443 node server.js",
     "lint": "eslint"
   },
   "dependencies": {
