@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import PasswordInput from '@/components/PasswordInput';
@@ -8,13 +8,41 @@ import PasswordInput from '@/components/PasswordInput';
 export default function AdminLoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState('');
+  const [captcha, setCaptcha] = useState<{ id: string; image: string } | null>(null);
+  const [captchaCode, setCaptchaCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
 
+  // 拉取一张新的图形验证码（每次登录失败后也要换，防止重复使用）
+  async function loadCaptcha() {
+    try {
+      const res = await fetch('/api/admin/captcha', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (data?.id && data?.image) {
+        setCaptcha({ id: data.id, image: data.image });
+        setCaptchaCode('');
+      }
+    } catch {
+      // 网络异常时保留上一张，用户可点击图片重试
+    }
+  }
+
+  useEffect(() => {
+    loadCaptcha();
+  }, []);
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
+    if (!captcha) {
+      setError('验证码加载失败，请点击图片刷新后重试');
+      return;
+    }
+    if (captchaCode.trim().length !== 4) {
+      setError('请输入 4 位验证码');
+      return;
+    }
     submittingRef.current = true;
     setError('');
     setLoading(true);
@@ -23,7 +51,11 @@ export default function AdminLoginPage() {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({
+          password,
+          captchaId: captcha.id,
+          captchaCode: captchaCode.trim(),
+        }),
       });
 
       if (res.ok) {
@@ -31,6 +63,8 @@ export default function AdminLoginPage() {
       } else {
         const data = await res.json().catch(() => ({}));
         setError(data.error ?? '登录失败');
+        // 验证码一次性使用，失败后立即换一张
+        await loadCaptcha();
       }
     } finally {
       submittingRef.current = false;
@@ -47,7 +81,7 @@ export default function AdminLoginPage() {
             <img src="/icon.svg" alt="萤火虫" width={64} height={64} className="w-full h-full" />
           </div>
           <h1 className="text-2xl font-bold text-gray-900">萤火虫管理后台</h1>
-          <p className="text-gray-500 text-sm mt-1">请输入管理员密码</p>
+          <p className="text-gray-500 text-sm mt-1">请输入管理员密码和验证码</p>
         </div>
 
         <form onSubmit={handleLogin} className="space-y-4">
@@ -60,6 +94,42 @@ export default function AdminLoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
             />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">图形验证码</label>
+            <div className="flex items-center gap-2">
+              <input
+                required
+                value={captchaCode}
+                onChange={(e) =>
+                  setCaptchaCode(e.target.value.replace(/\s/g, '').toUpperCase().slice(0, 4))
+                }
+                maxLength={4}
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="4 位字符"
+                className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-gray-200 focus:border-amber-300 focus:ring-2 focus:ring-amber-100 outline-none text-sm tracking-widest uppercase"
+              />
+              <button
+                type="button"
+                onClick={loadCaptcha}
+                title="看不清？换一张"
+                className="shrink-0 h-[46px] w-[122px] rounded-xl border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center hover:border-amber-300 transition-colors"
+              >
+                {captcha ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={captcha.image}
+                    alt="验证码，点击换一张"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-xs text-gray-400">加载中…</span>
+                )}
+              </button>
+            </div>
+            <p className="text-xs text-gray-400 mt-1.5">看不清？点击图片换一张</p>
           </div>
 
           {error && (

@@ -44,7 +44,7 @@ export async function blockIfIpBanned(headers: Headers): Promise<NextResponse | 
 }
 
 /** 封禁单个 IP（已有更长的封禁期则保留） */
-export async function banIp(ip: string, userId?: string, reason = '关联用户被封禁') {
+export async function banIp(ip: string, userId?: number, reason = '关联用户被封禁') {
   const expiresAt = new Date(Date.now() + IP_BAN_DAYS * 24 * 3600_000);
   const existing = await prisma.ipBan.findUnique({ where: { ip } });
   if (!existing) {
@@ -55,7 +55,7 @@ export async function banIp(ip: string, userId?: string, reason = '关联用户�
 }
 
 /** 封禁某个用户最近登录使用过的 IP，返回被封禁的 IP 列表 */
-export async function banIpsOfUser(userId: string): Promise<string[]> {
+export async function banIpsOfUser(userId: number): Promise<string[]> {
   const logs = await prisma.loginLog.findMany({
     where: { userId, ip: { not: null } },
     orderBy: { createdAt: 'desc' },
@@ -87,6 +87,6 @@ export async function banIpsOfUser(userId: string): Promise<string[]> {
 }
 
 /** 解除某个用户名下的 IP 封禁（管理员解封用户时调用） */
-export async function liftIpsOfUser(userId: string) {
+export async function liftIpsOfUser(userId: number) {
   await prisma.ipBan.deleteMany({ where: { userId } });
 }

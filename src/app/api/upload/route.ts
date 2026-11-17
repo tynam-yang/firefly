@@ -1,10 +1,13 @@
 import { mkdir, writeFile } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
 import { isWorkingHours } from '@/lib/work-hours';
-import { blockIfIpBanned } from '@/lib/ip-ban';
+import { banIp, banIpsOfUser, blockIfIpBanned, getClientIp } from '@/lib/ip-ban';
+import { scanImageForNsfw } from '@/lib/image-moderation';
+import { prisma } from '@/lib/prisma';
 
 // 允许的图片类型与对应扩展名
 const IMAGE_TYPES: Record<string, string> = {
@@ -15,6 +18,8 @@ const IMAGE_TYPES: Record<string, string> = {
 };
 
 const MAX_SIZE = 5 * 1024 * 1024; // 5MB
+// 聊天图片压缩：最长边 1600px，显著降低加载体积
+const MAX_DIMENSION = 1600;
 
 // 上传聊天图片，返回可访问的图片路径
 export async function POST(req: NextRequest) {
@@ -37,6 +42,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '请选择图片文件' }, { status: 400 });
   }
 
+  // 聊天图片与头像共用上传接口：聊天图片需要额外做安全检测与压缩
+  const context = form?.get('context') === 'chat' ? 'chat' : 'avatar';
+  const conversationId =
+    typeof form?.get('conversationId') === 'string' ? String(form.get('conversationId')) : '';
+
   const ext = IMAGE_TYPES[file.type];
   if (!ext) {
     return NextResponse.json({ error: '仅支持 PNG / JPG / GIF / WEBP 图片' }, { status: 400 });
@@ -46,11 +56,63 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '图片不能超过 5MB' }, { status: 400 });
   }
 
+  let data = Buffer.from(await file.arrayBuffer());
+  let outExt = ext;
+
+  if (context === 'chat') {
+    // 色情图片：直接封禁账号与关联 IP
+    const scan = await scanImageForNsfw(data);
+    if (scan.flagged) {
+      await prisma.user
+        .update({ where: { id: user.id }, data: { banned: true, bannedUntil: null } })
+        .catch(() => {});
+      await banIpsOfUser(user.id).catch(() => {});
+      const ip = getClientIp(req.headers);
+      if (ip) await banIp(ip, user.id, '上传色情图片').catch(() => {});
+      await prisma.moderationAlert
+        .create({
+          data: {
+            conversationId: conversationId || 'unknown',
+            conversationName: '图片上传拦截',
+            senderId: user.id,
+            senderName: user.name,
+            content: `[色情图片已拦截] 肤色占比 ${(scan.score * 100).toFixed(1)}%`,
+            severity: 'extreme',
+          },
+        })
+        .catch(() => {});
+      return NextResponse.json(
+        { error: '图片涉嫌色情违规，账号已被永久封禁' },
+        { status: 403 },
+      );
+    }
+
+    // 压缩聊天图片（GIF 保留动画，不处理）
+    if (file.type !== 'image/gif') {
+      try {
+        data = await sharp(data)
+          .rotate()
+          .resize({
+            width: MAX_DIMENSION,
+            height: MAX_DIMENSION,
+            fit: 'inside',
+            withoutEnlargement: true,
+          })
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: 82, mozjpeg: true })
+          .toBuffer();
+        outExt = 'jpg';
+      } catch {
+        // 压缩失败时上传原图
+      }
+    }
+  }
+
   const dir = path.join(process.cwd(), 'uploads');
   await mkdir(dir, { recursive: true });
 
-  const name = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-  await writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
+  const name = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${outExt}`;
+  await writeFile(path.join(dir, name), data);
 
   return NextResponse.json({ url: `/uploads/${name}` });
 }

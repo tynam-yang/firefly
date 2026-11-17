@@ -14,13 +14,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '下班了' }, { status: 403 });
   }
 
-  const { targetUserId } = await req.json();
-  if (!targetUserId || targetUserId === user.id) {
+  const { targetUserId: rawTargetId } = await req.json();
+  const targetUserId = Number(rawTargetId);
+  if (!Number.isInteger(targetUserId) || targetUserId <= 0 || targetUserId === user.id) {
     return NextResponse.json({ error: '无效的私聊对象' }, { status: 400 });
   }
 
   // 私聊双方 ID 排序后作为唯一标识
-  const sortedIds = [user.id, targetUserId].sort();
+  const sortedIds = [user.id, targetUserId].sort((a, b) => a - b);
   const privatePair = sortedIds.join('_');
 
   // 复用已有私聊，没有则创建；privatePair 唯一约束保证并发下也只产生一条
@@ -28,30 +29,43 @@ export async function POST(req: NextRequest) {
     user: { select: { id: true, name: true, avatar: true, isGuest: true } },
   } as const;
 
-  let conv;
-  try {
-    conv = await prisma.conversation.upsert({
-      where: { privatePair },
-      update: {},
-      create: {
-        type: 'private',
-        privatePair,
-        isPublic: false,
-        members: {
-          create: [
-            { userId: sortedIds[0], role: 'member' },
-            { userId: sortedIds[1], role: 'member' },
-          ],
+  // 先按成员查找（兼容历史私聊的旧标识），避免重复建会话
+  let conv = await prisma.conversation.findFirst({
+    where: {
+      type: 'private',
+      AND: [
+        { members: { some: { userId: user.id } } },
+        { members: { some: { userId: targetUserId } } },
+      ],
+    },
+    include: { members: { include: memberInclude } },
+  });
+
+  if (!conv) {
+    try {
+      conv = await prisma.conversation.upsert({
+        where: { privatePair },
+        update: {},
+        create: {
+          type: 'private',
+          privatePair,
+          isPublic: false,
+          members: {
+            create: [
+              { userId: sortedIds[0], role: 'member' },
+              { userId: sortedIds[1], role: 'member' },
+            ],
+          },
         },
-      },
-      include: { members: { include: memberInclude } },
-    });
-  } catch {
-    // 并发创建冲突时，另一请求已写入，直接读取即可
-    conv = await prisma.conversation.findUnique({
-      where: { privatePair },
-      include: { members: { include: memberInclude } },
-    });
+        include: { members: { include: memberInclude } },
+      });
+    } catch {
+      // 并发创建冲突时，另一请求已写入，直接读取即可
+      conv = await prisma.conversation.findUnique({
+        where: { privatePair },
+        include: { members: { include: memberInclude } },
+      });
+    }
   }
 
   if (!conv) {

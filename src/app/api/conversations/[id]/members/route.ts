@@ -37,7 +37,7 @@ export async function GET(
 
   const members = await prisma.groupMember.findMany({
     where: { conversationId: id },
-    include: { user: { select: { id: true, name: true, avatar: true } } },
+    include: { user: { select: { id: true, name: true, avatar: true, isBot: true } } },
     orderBy: { joinedAt: 'asc' },
     take: 200,
   });

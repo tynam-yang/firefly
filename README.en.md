@@ -14,9 +14,13 @@ A lightweight, minimal team chat application featuring group chats, direct messa
 - 🖼️ **Rich Messages** — Image sharing (PNG / JPG / GIF / WEBP, ≤ 5MB), threaded message replies
 - 📢 **Unread / Pin** — Conversation list shows unread count, supports pinning and hiding (auto-restore when the other side sends a new message)
 - 📝 **Feedback & Reports** — Logged-in users can submit feedback or report abusive content; admins review and reply
-- 🛡️ **Content Moderation** — Automatic keyword filtering for sensitive content, severe violations trigger backend alerts
-- 📱 **Mobile Ready** — Fully responsive layout with iOS safe-area support
-- 🔒 **Admin Dashboard** — User management, bans/unbans, group moderation, message monitoring, login logs
+- 🤖 **In-Group Bot** — Firefly Assistant: small talk, time reporting, feature guide, issue collection, daily tips
+- 🪙 **Points System** — Earn points from check-ins and word/riddle games, gift points, daily heist, personal rank & leaderboard
+- 🛡️ **Content Moderation** — Built-in plus admin-managed blocked words, auto-masked on match; severe violations trigger backend alerts
+- ↩️ **Message Recall** — Users can recall their own messages within 2 minutes; the super admin can recall any message
+- 👑 **Super Admin** — Recall any message and ban any user (with IP ban) right from the chat page; numeric user IDs in the admin dashboard
+- 📱 **Mobile Ready** — Fully responsive layout with iOS safe-area support and guest badges on avatars
+- 🔒 **Admin Dashboard** — Numeric user IDs, user management, bans/unbans, group moderation, message monitoring, login logs (with city), bot settings, blocked-word management
 - 🌙 **Flat & Friendly UI** — Firefly mascot logo, soft warm-yellow palette, clean and youthful interface
 
 ## 🧱 Tech Stack
@@ -92,8 +96,8 @@ Copy the `.env` file and fill in the values:
 # Database connection (SQLite by default, no extra setup needed)
 DATABASE_URL="file:./prisma/dev.db"
 
-# Admin password (used at /admin/login)
-ADMIN_PASSWORD="your-admin-password"
+# Admin password (used at /admin/login, defaults to firefly-admin; please change it)
+ADMIN_PASSWORD="firefly-admin"
 
 # ICP filing number (optional, hidden if not configured)
 NEXT_PUBLIC_ICP="陕ICP备xxxxx号"
@@ -223,19 +227,27 @@ User management (filter by guest/registered, normal/banned, ban/unban), group mo
 | Group chats | Create public (visible to everyone) or private groups with join approvals |
 | Direct messages | Click an avatar to start a DM; each user pair maps to exactly one conversation |
 | Messages | Text / image / reply-to; hover a message to see the full timestamp and a copy button |
+| Message recall | Recall your own messages within 2 minutes; the super admin can recall any message |
+| Mentions | Highlighted @-mentions; typing @ suggests the assistant first |
+| Group bot | @assistant for small talk, check-ins, idiom chains, riddles, time reporting, points, leaderboard, heists, gifting and issue collection |
+| Points | Registered users start with 100 points; earn via check-ins/games/gifts, 5 heists per day; guests excluded |
 | Emoji & mentions | 88 built-in emojis; @-mention with member autocomplete |
 | Feedback & reports | Submit text + screenshots, view processing status in "My Records" |
 | Status indicator | Small dot next to the avatar shows work status; hover reveals countdown |
+| Profile | Edit nickname, avatar and gender (male / female / unknown, defaults to unknown) |
 
 ### Admin
 
 | Feature | Description |
 |---|---|
-| User management | Filter (guest / registered, normal / banned), ban / unban / delete |
-| Group moderation | Ban groups, inspect members, delete conversations |
+| User management | Numeric user IDs in the first column, filters (guest / registered, normal / banned), ban / unban / delete (also bans the IP) |
+| Group moderation | Ban groups, inspect members, delete conversations, publish announcements |
 | Message monitoring | Only "extreme" content raises alerts; mild profanity is auto-filtered |
 | Feedback & reports | List view, image thumbnails, admin replies |
-| Login logs | Multi-dimensional capture — browser, IP, device, screen resolution, … |
+| Login logs | Multi-dimensional capture — browser, IP, device, screen resolution, **login city** |
+| Bot settings | Master switch plus per-feature toggles: chat, games, points, feature guide, time report, issue collection, daily hint |
+| Blocked words | System words are read-only; custom words can be added, edited and removed |
+| Security | Admin password from env, image captcha on login, rate limiting, 12-hour JWT sessions |
 
 ## 🕒 Work-Hours Configuration
 
@@ -252,7 +264,9 @@ model SystemConfig {
 
 ## 📝 Database Models
 
-Core tables: `User`, `Conversation`, `GroupMember`, `Message`, `PrivateMessage`, `Feedback`, `LoginLog`, `ModerationAlert`.
+Core tables: `User` (numeric auto-increment ID, gender / points / super-admin flag), `Conversation`, `GroupMember`, `Message`, `PrivateMessage`, `PointLog`, `BlockedWord`, `BotConfig`, `Feedback`, `LoginLog`, `IpBan`, `ModerationAlert`.
+
+> User IDs were upgraded from cuid strings to numeric auto-increment (ID 1 is the super admin). For production migration see `scripts/migrate-user-id.mjs`; always back up `dev.db` before running it.
 
 ## 📜 License
 

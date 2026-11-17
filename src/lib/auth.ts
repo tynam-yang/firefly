@@ -6,29 +6,30 @@ import { prisma } from './prisma';
 import { generateGuestIdentity } from './guest';
 import { pickUniqueGuestName } from './guest-name';
 import { recordLogin } from './login-log';
+import { getAuthSecret } from './secret';
 
 const COOKIE_NAME = 'firefly-session';
-const SECRET = new TextEncoder().encode(
-  process.env.AUTH_SECRET ?? 'firefly-dev-secret-change-in-production',
-);
 
 export type AuthUser = {
-  id: string;
+  id: number;
   name: string;
   role: 'employee' | 'client' | 'colleague';
   isGuest: boolean;
+  isBot: boolean;
+  isSuperAdmin: boolean;
   banned: boolean;
   avatar?: string;
   email?: string;
   phone?: string;
   realName?: string;
+  gender?: string;
 };
 
-export async function createSession(userId: string, remember = false) {
+export async function createSession(userId: number, remember = false) {
   const token = await new SignJWT({ uid: userId })
     .setProtectedHeader({ alg: 'HS256' })
     .setExpirationTime('7d')
-    .sign(SECRET);
+    .sign(getAuthSecret());
 
   const cookieStore = await cookies();
   cookieStore.set(COOKIE_NAME, token, {
@@ -54,8 +55,9 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   if (!token) return null;
 
   try {
-    const { payload } = await jwtVerify(token, SECRET);
-    const uid = payload.uid as string;
+    const { payload } = await jwtVerify(token, getAuthSecret());
+    const uid = Number(payload.uid);
+    if (!Number.isInteger(uid) || uid <= 0) return null;
     const user = await prisma.user.findUnique({ where: { id: uid } });
     if (!user) return null;
 
@@ -73,11 +75,14 @@ export async function getSessionUser(): Promise<AuthUser | null> {
       name: user.name,
       role: (user.role as AuthUser['role']) ?? 'employee',
       isGuest: user.isGuest,
+      isBot: user.isBot,
+      isSuperAdmin: user.isSuperAdmin,
       banned: user.banned,
       avatar: user.avatar ?? undefined,
       email: user.email ?? undefined,
       phone: user.phone ?? undefined,
       realName: user.realName ?? undefined,
+      gender: user.gender ?? 'unknown',
     };
   } catch {
     return null;
@@ -116,7 +121,10 @@ export async function getCurrentUser(): Promise<AuthUser> {
     name: user.name,
     role: user.role as AuthUser['role'],
     isGuest: true,
+    isBot: user.isBot,
+    isSuperAdmin: user.isSuperAdmin,
     banned: user.banned,
     avatar: user.avatar ?? undefined,
+    gender: user.gender ?? 'unknown',
   };
 }

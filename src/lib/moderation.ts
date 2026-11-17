@@ -30,12 +30,126 @@ const WORD_LEVELS: { level: RiskLevel; words: string[] }[] = [
       '死全家',
       '全家死光',
       '想上你',
+      '你妈死了',
+      '死妈',
+      '全家暴毙',
+      '断子绝孙',
+      '不得好死',
+      '操你祖宗',
+      '日你祖宗',
+      '干你祖宗',
+      '屌你老母',
     ],
   },
   {
     // 危险：辱骂 / 脏话（长词在前，避免被短词先拆开）
     level: 'danger',
     words: [
+      // 长词优先，避免被短词先拆开
+      '操你大爷',
+      '草你大爷',
+      '日你先人',
+      '干你大爷',
+      '妈了个巴子',
+      '你算什么东西',
+      '你算哪根葱',
+      '你算老几',
+      '什么狗东西',
+      '王八羔子',
+      '王八犊子',
+      '小兔崽子',
+      '你条粉肠',
+      '先人板板',
+      '臭不要脸',
+      '恬不知耻',
+      '无耻之徒',
+      '卑鄙小人',
+      '滚你妈的',
+      '滚你娘的',
+      '滚一边去',
+      '丢雷楼谋',
+      '顶你个肺',
+      '死扑街',
+      '扑街仔',
+      '仆街仔',
+      '臭八婆',
+      '食屎啦',
+      '咸湿佬',
+      '死仔包',
+      '臭婊子',
+      '死婊子',
+      '骚婊子',
+      '贱骨头',
+      '狗杂种',
+      '兔崽子',
+      '狗崽子',
+      '傻屌',
+      '傻卵',
+      '傻仔',
+      '傻批',
+      '傻嗨',
+      '傻閪',
+      '煞b',
+      '蠢货',
+      '蠢猪',
+      '蠢驴',
+      '蠢蛋',
+      '饭桶',
+      '窝囊废',
+      '废柴',
+      '废青',
+      '人渣',
+      '败类',
+      '混蛋',
+      '混账',
+      '鳖孙',
+      '杂碎',
+      '狗屎',
+      '放狗屁',
+      '下三滥',
+      '下贱',
+      '贱格',
+      '贱胚',
+      '荡妇',
+      '淫妇',
+      '妓女',
+      '脑残',
+      '脑瘫',
+      '低能',
+      '神经病',
+      '疯婆子',
+      '疯狗',
+      '疯子',
+      '不要脸',
+      '什么玩意',
+      '滚远点',
+      '给我滚',
+      '找死',
+      '活腻了',
+      '不想活了',
+      '死八婆',
+      '八婆',
+      '死开',
+      '收皮',
+      '食屎',
+      '死蠢',
+      '衰仔',
+      '衰人',
+      '干恁娘',
+      '幹你娘',
+      '干林娘',
+      '白烂',
+      '白目',
+      '哭爸',
+      '龟孙子',
+      '龟孙',
+      '二愣子',
+      '二杆子',
+      '泥马',
+      '鸡巴毛',
+      '鸡巴',
+      '逼样',
+      '逼脸',
       '操你妈的',
       '操你全家',
       '妈了个逼',
@@ -126,6 +240,33 @@ const WORD_LEVELS: { level: RiskLevel; words: string[] }[] = [
       'fuck',
       'shit',
       'bitch',
+      'fucking',
+      'motherfucker',
+      'fuckface',
+      'asshole',
+      'dickhead',
+      'bastard',
+      'bullshit',
+      'dipshit',
+      'shithead',
+      'dumbass',
+      'jackass',
+      'douchebag',
+      'cocksucker',
+      'son of a bitch',
+      'sonofabitch',
+      'whore',
+      'slut',
+      'retard',
+      'stfu',
+      'gtfo',
+      'caonima',
+      'gannima',
+      'cnmb',
+      'wcnm',
+      'rnm',
+      'mmp',
+      'mdzz',
     ],
   },
   {
@@ -149,9 +290,27 @@ const WORD_LEVELS: { level: RiskLevel; words: string[] }[] = [
       '瓜婆娘',
       '二货',
       '放屁',
+      '脑子有病',
+      '脑子进水',
+      '没脑子',
+      '缺心眼',
+      '装逼',
+      '撕逼',
+      '扯淡',
+      '胡扯',
+      '屁话',
     ],
   },
 ];
+
+// 后台展示用的系统内置不文明用语（不含违法/色情等极度危险词）
+export const SYSTEM_BLOCKED_WORDS: string[] = Array.from(
+  new Set(
+    WORD_LEVELS.filter((group) => group.level !== 'extreme').flatMap(
+      (group) => group.words,
+    ),
+  ),
+);
 
 const LEVEL_WEIGHT: Record<RiskLevel, number> = {
   normal: 1,
@@ -238,6 +397,85 @@ export function checkPolitical(input: string): { hit: boolean; matched: string |
   return matched ? { hit: true, matched: matched[0] } : { hit: false, matched: null };
 }
 
+// ---------- 敏感网站 / 色情引流 ----------
+
+// 命中的链接或表述会直接触发账号封禁
+const SENSITIVE_LINK_KEYWORDS = [
+  'pornhub',
+  'porn',
+  'xvideos',
+  'xnxx',
+  'xhamster',
+  'spankbang',
+  'redtube',
+  'youporn',
+  'brazzers',
+  'onlyfans',
+  'chaturbate',
+  'stripchat',
+  'livejasmin',
+  'bongacams',
+  'javbus',
+  'javdb',
+  'missav',
+  'hanime',
+  'hentai',
+  'nhentai',
+  '18comic',
+  'jmcomic',
+  'sehuatang',
+  't66y',
+  '91porn',
+  '91av',
+  '草榴',
+  '色情',
+  '黄网',
+  '裸聊',
+  '约炮',
+  '楼凤',
+  '外围女',
+  '福利姬',
+];
+
+// 非链接形式的明确引流表述
+const SENSITIVE_PHRASES = [
+  '色情网站',
+  '黄色网站',
+  '成人网站',
+  '裸聊网站',
+  '约炮网站',
+  '色情直播',
+  '看黄片',
+  '福利姬',
+];
+
+/**
+ * 检查消息中是否包含色情网站 / 敏感引流链接，命中应立即封禁账号
+ */
+export function checkSensitiveLink(input: string): {
+  hit: boolean;
+  matched: string | null;
+} {
+  const text = input.trim();
+  if (!text) return { hit: false, matched: null };
+
+  for (const phrase of SENSITIVE_PHRASES) {
+    if (text.includes(phrase)) return { hit: true, matched: phrase };
+  }
+
+  // 提取链接 / 域名，仅检查 URL 片段，避免误伤普通数字或词语
+  const tokens =
+    text.match(/(?:https?:\/\/|www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+[^\s<>"'，。！？、]*/gi) ?? [];
+  const links = tokens.join('\n').toLowerCase();
+  if (!links) return { hit: false, matched: null };
+
+  for (const keyword of SENSITIVE_LINK_KEYWORDS) {
+    if (links.includes(keyword)) return { hit: true, matched: keyword };
+  }
+
+  return { hit: false, matched: null };
+}
+
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -255,8 +493,12 @@ const SAFE_PREV_CHARS: Record<string, string[]> = {
 
 /**
  * 将文本中的敏感词替换为等长的 *，并返回命中的最高风险等级
+ * customWords 为后台自定义屏蔽词，命中按一般等级处理
  */
-export function moderateText(input: string): {
+export function moderateText(
+  input: string,
+  customWords: string[] = [],
+): {
   text: string;
   hit: boolean;
   severity: RiskLevel | null;
@@ -280,6 +522,19 @@ export function moderateText(input: string): {
           severity = group.level;
         }
       }
+    }
+  }
+
+  // 后台自定义屏蔽词：不区分大小写，命中即屏蔽
+  for (const word of customWords) {
+    const target = word.trim();
+    if (!target) continue;
+    const re = new RegExp(escapeRegExp(target), 'gi');
+    const replaced = text.replace(re, () => '*'.repeat(target.length));
+    if (replaced !== text) {
+      hit = true;
+      text = replaced;
+      if (!severity) severity = 'normal';
     }
   }
 

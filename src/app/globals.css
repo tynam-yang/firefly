@@ -118,19 +118,8 @@ body {
   word-break: break-word;
   line-height: 1.5;
   font-size: 14px;
-}
-
-.msg-bubble-reply {
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  max-width: 100%;
-  border-left: 3px solid var(--color-firefly);
-  background: #FFFBEB;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-.msg-bubble-reply:hover {
-  background: #FEF3C7;
+  /* 保留换行：机器人排行榜、功能介绍等需要一行一条 */
+  white-space: pre-wrap;
 }
 
 /* 悬停才显示的滚动条（通用） */

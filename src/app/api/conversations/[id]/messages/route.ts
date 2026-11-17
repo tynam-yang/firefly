@@ -1,9 +1,14 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { isWorkingHours } from '@/lib/work-hours';
-import { moderateText, checkPolitical } from '@/lib/moderation';
+import { moderateText, checkPolitical, checkSensitiveLink } from '@/lib/moderation';
+import { getCustomBlockedWords } from '@/lib/blocked-words';
 import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban';
+import { ensureBotMembership, ensureDailyBotMessage, maybeBotReply } from '@/lib/bot';
 import { NextRequest, NextResponse } from 'next/server';
+
+// 公共大群 ID（系统默认）
+const PUBLIC_GROUP_ID = 'public-firefly';
 
 // 防刷屏：同一用户连续发送同一条消息达到该数量即拦截
 const SPAM_REPEAT_LIMIT = 3;
@@ -25,6 +30,12 @@ export async function GET(
   const conv = await prisma.conversation.findUnique({ where: { id } });
   if (!conv) return NextResponse.json({ error: '会话不存在' }, { status: 404 });
 
+  // 公共大群：确保机器人是成员，并每天发一条自我介绍
+  if (id === PUBLIC_GROUP_ID) {
+    await ensureBotMembership(id).catch(() => {});
+    await ensureDailyBotMessage(id).catch(() => {});
+  }
+
   // 检查成员权限
   const isMember = await prisma.groupMember.findFirst({
     where: { conversationId: id, userId: user.id },
@@ -35,7 +46,7 @@ export async function GET(
     const memberCount = await prisma.groupMember.count({
       where: { conversationId: id },
     });
-    if (memberCount === 2) {
+    if (memberCount === 2 && id !== PUBLIC_GROUP_ID) {
       return NextResponse.json({ error: '这是私聊，无权访问' }, { status: 403 });
     }
     // 自动加入公开群
@@ -122,8 +133,9 @@ export async function POST(
     return NextResponse.json({ error: '消息不能为空' }, { status: 400 });
   }
 
-  // 敏感词屏蔽（纯图片消息无需过滤）
-  const moderated = moderateText(text);
+  // 敏感词屏蔽（内置词库 + 后台自定义屏蔽词）
+  const customWords = await getCustomBlockedWords();
+  const moderated = moderateText(text, customWords);
   // 图片消息用占位文案，便于会话列表预览与引用展示
   const finalContent = moderated.text || (image ? '[图片]' : '');
 
@@ -133,6 +145,35 @@ export async function POST(
   // 已被后台封禁的群聊禁止发言
   if (conv.type === 'group' && conv.banned) {
     return NextResponse.json({ error: '该群聊已被封禁，无法发送消息' }, { status: 403 });
+  }
+
+  // 色情网站 / 敏感引流链接：一经发现直接永久封禁账号
+  const sensitiveLink = checkSensitiveLink(text);
+  if (sensitiveLink.hit) {
+    await prisma.moderationAlert
+      .create({
+        data: {
+          conversationId: id,
+          conversationName: conv.name ?? (conv.type === 'private' ? '私聊' : null),
+          senderId: user.id,
+          senderName: user.name,
+          content: text.slice(0, 500),
+          severity: 'extreme',
+        },
+      })
+      .catch(() => {});
+
+    await prisma.user
+      .update({ where: { id: user.id }, data: { banned: true, bannedUntil: null } })
+      .catch(() => {});
+    await banIpsOfUser(user.id).catch(() => {});
+    const ip = getClientIp(req.headers);
+    if (ip) await banIp(ip, user.id, '发布色情/敏感网站').catch(() => {});
+
+    return NextResponse.json(
+      { error: '发布色情或敏感网站内容，账号已被永久封禁' },
+      { status: 403 },
+    );
   }
 
   // 涉政敏感言论：整条拦截并记一次违规，当天累计 3 次封禁账号与 IP 3 天
@@ -196,7 +237,7 @@ export async function POST(
     const memberCount = await prisma.groupMember.count({
       where: { conversationId: id },
     });
-    if (memberCount === 2) {
+    if (memberCount === 2 && id !== PUBLIC_GROUP_ID) {
       return NextResponse.json({ error: '这是私聊，无法加入' }, { status: 403 });
     }
     await prisma.groupMember.create({
@@ -230,7 +271,10 @@ export async function POST(
       (m) => m.content === finalContent && (m.imageUrl ?? null) === (image ?? null),
     );
 
-  if (repeated) {
+  // @机器人的指令（签到、打劫等）本身有每日次数限制，不按刷屏拦截
+  const isBotCommand = /@\s*(萤火虫小助手|小助手)/.test(text);
+
+  if (repeated && !isBotCommand) {
     return NextResponse.json(
       { error: `请勿刷屏：同一条消息连续发送 ${SPAM_REPEAT_LIMIT} 次已被拦截` },
       { status: 429 },
@@ -294,6 +338,15 @@ export async function POST(
     where: { id },
     data: { updatedAt: new Date() },
   });
+
+  // 公共大群里 @机器人 时自动回复
+  await maybeBotReply({
+    conversationId: id,
+    text: finalContent,
+    senderName: user.name,
+    senderId: user.id,
+    replyToId: message.id,
+  }).catch(() => {});
 
   // 仅违法乱纪类（极度危险）内容才生成后台预警，并保留该群会话用于取证
   if (moderated.hit && moderated.severity === 'extreme') {

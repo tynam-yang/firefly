@@ -55,7 +55,7 @@ export function parseUserAgent(ua: string) {
 
 // 记录一次登录
 export async function recordLogin(params: {
-  userId: string;
+  userId: number;
   phone?: string | null;
   method?: string;
   headers: Headers;

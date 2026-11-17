@@ -23,18 +23,28 @@ export async function PATCH(req: NextRequest) {
     typeof body.currentPassword === 'string' ? body.currentPassword : '';
   const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
 
-  // 支持三种提交：资料修改（三个字段一起）、头像修改、仅修改密码
+  // 支持三种提交：资料修改（昵称/真实姓名/手机号/性别）、头像修改、仅修改密码
   const hasProfileFields =
     body.name !== undefined || body.realName !== undefined || body.phone !== undefined;
   const hasAvatarField = body.avatar !== undefined;
+  const hasGenderField = body.gender !== undefined;
 
   const data: {
     name?: string;
     realName?: string;
+    gender?: string;
     phone?: string;
     avatar?: string | null;
     passwordHash?: string;
   } = {};
+
+  if (hasGenderField) {
+    const gender = typeof body.gender === 'string' ? body.gender : '';
+    if (!['male', 'female', 'unknown'].includes(gender)) {
+      return NextResponse.json({ error: '无效的性别' }, { status: 400 });
+    }
+    data.gender = gender;
+  }
 
   if (hasAvatarField) {
     const avatar = typeof body.avatar === 'string' ? body.avatar.trim() : null;
@@ -76,7 +86,7 @@ export async function PATCH(req: NextRequest) {
     data.passwordHash = await bcrypt.hash(newPassword, 10);
   }
 
-  if (!hasProfileFields && !hasAvatarField && !newPassword) {
+  if (!hasProfileFields && !hasAvatarField && !hasGenderField && !newPassword) {
     return NextResponse.json({ error: '没有需要更新的内容' }, { status: 400 });
   }
 
@@ -85,6 +95,7 @@ export async function PATCH(req: NextRequest) {
     id: updated.id,
     name: updated.name,
     realName: updated.realName,
+    gender: updated.gender,
     phone: updated.phone,
     role: updated.role,
     isGuest: updated.isGuest,

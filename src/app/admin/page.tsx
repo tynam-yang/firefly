@@ -21,12 +21,105 @@ import {
   LifeBuoy,
   Flag,
   Megaphone,
+  Plus,
+  Pencil,
+  Check,
+  X,
+  Lock,
+  Send,
+  Bot,
+  Power,
+  MessageCircle,
+  Gamepad2,
+  Coins,
+  BookOpen,
+  Clock,
+  Inbox,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
 
+// 页码跳转：输入页码后回车或点击跳转
+function PageJump({
+  totalPages,
+  onJump,
+}: {
+  totalPages: number;
+  onJump: (page: number) => void;
+}) {
+  const [value, setValue] = useState('');
+
+  function jump() {
+    const page = Number(value);
+    if (!value || !Number.isInteger(page) || page < 1) return;
+    onJump(Math.min(page, Math.max(1, totalPages)));
+    setValue('');
+  }
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        jump();
+      }}
+      className="flex items-center gap-1.5"
+    >
+      <span className="text-xs text-gray-400">跳至</span>
+      <input
+        value={value}
+        onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))}
+        inputMode="numeric"
+        placeholder={String(totalPages)}
+        aria-label="跳转页码"
+        className="w-12 px-2 py-1.5 rounded-lg border border-gray-200 text-xs text-center focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition"
+      />
+      <span className="text-xs text-gray-400">页</span>
+      <button
+        type="submit"
+        disabled={!value}
+        className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs text-gray-600 hover:border-amber-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
+      >
+        跳转
+      </button>
+    </form>
+  );
+}
+
 type Notice = { type: 'success' | 'error'; text: string } | null;
+
+// 开关按钮
+function Toggle({
+  on,
+  disabled,
+  label,
+  onToggle,
+}: {
+  on: boolean;
+  disabled?: boolean;
+  label: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`relative w-11 h-6 rounded-full transition shrink-0 disabled:cursor-not-allowed disabled:opacity-60 ${
+        on ? 'bg-amber-400' : 'bg-gray-200'
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+          on ? 'translate-x-5' : ''
+        }`}
+      />
+    </button>
+  );
+}
 
 type Stats = {
   users: number;
@@ -37,7 +130,7 @@ type Stats = {
 };
 
 type AdminUser = {
-  id: string;
+  id: number;
   name: string;
   phone: string | null;
   realName: string | null;
@@ -58,6 +151,7 @@ type LoginLog = {
   phone: string | null;
   method: string;
   ip: string | null;
+  city: string | null;
   browser: string | null;
   os: string | null;
   device: string | null;
@@ -66,7 +160,7 @@ type LoginLog = {
   timezone: string | null;
   platform: string | null;
   createdAt: string;
-  user: { id: string; name: string; isGuest: boolean };
+  user: { id: number; name: string; isGuest: boolean };
 };
 
 type ConvAlert = {
@@ -96,7 +190,7 @@ type ConvMessage = {
   content: string;
   imageUrl: string | null;
   createdAt: string;
-  sender: { id: string; name: string };
+  sender: { id: number; name: string };
 };
 
 type AlertItem = {
@@ -120,8 +214,76 @@ type FeedbackItem = {
   reply: string | null;
   replyAt: string | null;
   createdAt: string;
-  user: { id: string; name: string; isGuest: boolean; banned: boolean };
+  user: { id: number; name: string; isGuest: boolean; banned: boolean };
 };
+
+type BlockedWord = {
+  id: string;
+  word: string;
+  createdAt: string;
+};
+
+type BotSettings = {
+  enabled: boolean;
+  chat: boolean;
+  games: boolean;
+  points: boolean;
+  featureGuide: boolean;
+  timeReport: boolean;
+  collectIssue: boolean;
+  dailyHint: boolean;
+};
+
+// 机器人各项能力：图标 + 名称 + 说明，与后端开关一一对应
+const BOT_FEATURES: {
+  key: Exclude<keyof BotSettings, 'enabled'>;
+  label: string;
+  desc: string;
+  icon: typeof MessageCircle;
+}[] = [
+  {
+    key: 'chat',
+    label: '陪你唠嗑 / 打招呼',
+    desc: '问好、情绪安抚、吃饭摸鱼等日常闲聊',
+    icon: MessageCircle,
+  },
+  {
+    key: 'games',
+    label: '成语接龙 / 脑筋急转弯 / 笑话',
+    desc: '群内接龙与猜谜游戏，说「停止」可结束接龙',
+    icon: Gamepad2,
+  },
+  {
+    key: 'points',
+    label: '积分指令',
+    desc: '签到、送好友积分、每天 5 次打劫、积分排行',
+    icon: Coins,
+  },
+  {
+    key: 'featureGuide',
+    label: '介绍群功能',
+    desc: '发图、引用、@成员、群公告的用法说明',
+    icon: BookOpen,
+  },
+  {
+    key: 'timeReport',
+    label: '报时 / 下班倒计时',
+    desc: '回复当前时间，并提醒距离下班还有多久',
+    icon: Clock,
+  },
+  {
+    key: 'collectIssue',
+    label: '收集问题转告管理员',
+    desc: '群内提问自动记入「反馈举报」，管理员可回复',
+    icon: Inbox,
+  },
+  {
+    key: 'dailyHint',
+    label: '每日群提示',
+    desc: '每天在萤火虫大群发一次自我介绍（只发一条）',
+    icon: Megaphone,
+  },
+];
 
 const SEVERITY_META: Record<
   AlertItem['severity'],
@@ -158,7 +320,9 @@ export default function AdminPage() {
 
   const [ready, setReady] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [tab, setTab] = useState<'users' | 'messages' | 'feedback'>('users');
+  const [tab, setTab] = useState<'users' | 'messages' | 'feedback' | 'words' | 'bot'>(
+    'users',
+  );
   const [notice, setNotice] = useState<Notice>(null);
 
   const [userQ, setUserQ] = useState('');
@@ -204,6 +368,22 @@ export default function AdminPage() {
   const [loadingFeedback, setLoadingFeedback] = useState(false);
   const [fbReplies, setFbReplies] = useState<Record<string, string>>({});
   const [fbReplyingId, setFbReplyingId] = useState<string | null>(null);
+
+  // 自定义屏蔽词
+  const [bwList, setBwList] = useState<BlockedWord[]>([]);
+  const [bwSystem, setBwSystem] = useState<string[]>([]);
+  const [bwSystemQuery, setBwSystemQuery] = useState('');
+  const [bwInput, setBwInput] = useState('');
+  const [loadingWords, setLoadingWords] = useState(false);
+  const [savingWord, setSavingWord] = useState(false);
+  const [editingWordId, setEditingWordId] = useState<string | null>(null);
+  const [editingWordValue, setEditingWordValue] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // 机器人设置
+  const [bot, setBot] = useState<BotSettings | null>(null);
+  const [loadingBot, setLoadingBot] = useState(false);
+  const [savingBot, setSavingBot] = useState(false);
 
   function flash(type: 'success' | 'error', text: string) {
     setNotice({ type, text });
@@ -496,14 +676,60 @@ export default function AdminPage() {
     }
   }
 
-  function switchTab(next: 'users' | 'messages' | 'feedback') {
+  function switchTab(next: 'users' | 'messages' | 'feedback' | 'words' | 'bot') {
     setTab(next);
     if (next === 'users') loadUsers(userPage, userQ);
     else if (next === 'feedback') loadFeedback(fbPage, fbStatus);
+    else if (next === 'words') loadBlockedWords();
+    else if (next === 'bot') loadBot();
     else {
       loadConversations(convPage, msgQ);
       loadAlerts();
     }
+  }
+
+  async function loadBot() {
+    setLoadingBot(true);
+    const res = await fetch('/api/admin/bot');
+    if (handleUnauthorized(res)) {
+      setLoadingBot(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingBot(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载机器人设置失败');
+      return;
+    }
+    setBot(data as BotSettings);
+  }
+
+  async function toggleBot(key: keyof BotSettings) {
+    if (!bot || savingBot) return;
+    const next = { ...bot, [key]: !bot[key] };
+    const previous = bot;
+    setBot(next);
+    setSavingBot(true);
+
+    const res = await fetch('/api/admin/bot', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [key]: next[key] }),
+    });
+    if (handleUnauthorized(res)) {
+      setSavingBot(false);
+      return;
+    }
+
+    const data = await res.json().catch(() => ({}));
+    setSavingBot(false);
+
+    if (!res.ok) {
+      setBot(previous);
+      flash('error', data.error ?? '保存失败');
+      return;
+    }
+    setBot(data as BotSettings);
   }
 
   async function loadFeedback(page = fbPage, status: 'all' | 'pending' | 'replied' = fbStatus) {
@@ -523,6 +749,101 @@ export default function AdminPage() {
     setFbTotal(data.total ?? 0);
     setFbPending(data.pendingCount ?? 0);
     setFbPage(data.page ?? page);
+  }
+
+  async function loadBlockedWords() {
+    setLoadingWords(true);
+    const res = await fetch('/api/admin/blocked-words');
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    setLoadingWords(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载屏蔽词失败');
+      return;
+    }
+    setBwList(data.words ?? []);
+    setBwSystem(data.systemWords ?? []);
+  }
+
+  async function addBlockedWord() {
+    const word = bwInput.trim();
+    if (!word) {
+      flash('error', '请输入屏蔽词');
+      return;
+    }
+    if (savingWord) return;
+    setSavingWord(true);
+    const res = await fetch('/api/admin/blocked-words', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ word }),
+    });
+    if (handleUnauthorized(res)) {
+      setSavingWord(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setSavingWord(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '添加失败');
+      return;
+    }
+    setBwInput('');
+    flash('success', `已添加屏蔽词「${word}」`);
+    await loadBlockedWords();
+  }
+
+  function startEditWord(item: BlockedWord) {
+    setEditingWordId(item.id);
+    setEditingWordValue(item.word);
+  }
+
+  async function saveBlockedWord() {
+    if (!editingWordId || savingEdit) return;
+    const word = editingWordValue.trim();
+    if (!word) {
+      flash('error', '请输入屏蔽词');
+      return;
+    }
+    setSavingEdit(true);
+    const res = await fetch('/api/admin/blocked-words', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: editingWordId, word }),
+    });
+    if (handleUnauthorized(res)) {
+      setSavingEdit(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setSavingEdit(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '修改失败');
+      return;
+    }
+    setBwList((prev) =>
+      prev.map((item) =>
+        item.id === editingWordId ? { ...item, word: data.word.word } : item,
+      ),
+    );
+    setEditingWordId(null);
+    setEditingWordValue('');
+    flash('success', `已修改为「${word}」`);
+  }
+
+  async function deleteBlockedWord(item: BlockedWord) {
+    const res = await fetch(
+      `/api/admin/blocked-words?id=${encodeURIComponent(item.id)}`,
+      { method: 'DELETE' },
+    );
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '删除失败');
+      return;
+    }
+    setBwList((prev) => prev.filter((w) => w.id !== item.id));
+    flash('success', `已删除屏蔽词「${item.word}」`);
   }
 
   async function replyFeedback(item: FeedbackItem) {
@@ -561,6 +882,7 @@ export default function AdminPage() {
   const userTotalPages = Math.max(1, Math.ceil(userTotal / PAGE_SIZE));
   const convTotalPages = Math.max(1, Math.ceil(convTotal / PAGE_SIZE));
   const logTotalPages = Math.max(1, Math.ceil(logTotal / PAGE_SIZE));
+  const fbTotalPages = Math.max(1, Math.ceil(fbTotal / PAGE_SIZE));
 
   const statCards = [
     { label: '用户总数', value: stats?.users ?? 0, icon: <Users className="w-5 h-5" />, color: 'bg-indigo-50 text-indigo-600' },
@@ -740,6 +1062,28 @@ export default function AdminPage() {
               </span>
             )}
           </button>
+          <button
+            onClick={() => switchTab('words')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'words'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Ban className="w-4 h-4" />
+            屏蔽词
+          </button>
+          <button
+            onClick={() => switchTab('bot')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'bot'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Bot className="w-4 h-4" />
+            机器人
+          </button>
         </div>
 
         {/* 用户管理 */}
@@ -798,9 +1142,10 @@ export default function AdminPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1000px] text-sm">
+              <table className="w-full min-w-[1120px] text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-xs whitespace-nowrap">
+                    <th className="text-left font-medium px-4 py-3">用户 ID</th>
                     <th className="text-left font-medium px-4 py-3">昵称</th>
                     <th className="text-left font-medium px-4 py-3">手机号</th>
                     <th className="text-left font-medium px-4 py-3">真实姓名</th>
@@ -814,19 +1159,25 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-gray-100">
                   {loadingUsers ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-gray-400">
+                      <td colSpan={9} className="px-4 py-10 text-center text-gray-400">
                         <Loader2 className="w-5 h-5 animate-spin inline" />
                       </td>
                     </tr>
                   ) : users.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-gray-400">
+                      <td colSpan={9} className="px-4 py-10 text-center text-gray-400">
                         暂无用户
                       </td>
                     </tr>
                   ) : (
                     users.map((user) => (
                       <tr key={user.id} className="hover:bg-gray-50/70">
+                        <td
+                          className="px-4 py-3 text-gray-500 font-mono text-xs whitespace-nowrap"
+                          title={String(user.id)}
+                        >
+                          {user.id}
+                        </td>
                         <td className="px-4 py-3 font-medium text-gray-900 min-w-[140px] whitespace-nowrap">
                           {user.name}
                         </td>
@@ -921,6 +1272,10 @@ export default function AdminPage() {
                 共 {userTotal} 条 · 第 {userPage} / {userTotalPages} 页
               </span>
               <div className="flex items-center gap-2">
+                <PageJump
+                  totalPages={userTotalPages}
+                  onJump={(p) => loadUsers(p, userQ)}
+                />
                 <button
                   disabled={userPage <= 1}
                   onClick={() => loadUsers(userPage - 1, userQ)}
@@ -971,11 +1326,12 @@ export default function AdminPage() {
             </div>
 
             <div className="overflow-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="w-full min-w-[860px] text-sm">
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-xs whitespace-nowrap">
                     <th className="text-left font-medium px-4 py-3">方式</th>
                     <th className="text-left font-medium px-4 py-3">IP 地址</th>
+                    <th className="text-left font-medium px-4 py-3">城市</th>
                     <th className="text-left font-medium px-4 py-3">浏览器</th>
                     <th className="text-left font-medium px-4 py-3">操作系统</th>
                     <th className="text-left font-medium px-4 py-3">设备</th>
@@ -987,13 +1343,13 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-gray-100">
                   {loadingLogs ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-gray-400">
+                      <td colSpan={9} className="px-4 py-10 text-center text-gray-400">
                         <Loader2 className="w-5 h-5 animate-spin inline" />
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-gray-400">
+                      <td colSpan={9} className="px-4 py-10 text-center text-gray-400">
                         暂无登录日志
                       </td>
                     </tr>
@@ -1002,7 +1358,7 @@ export default function AdminPage() {
                       <tr key={log.id} className="hover:bg-gray-50/70">
                         <td className="px-4 py-3">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium ${
+                            className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded-md text-xs font-medium ${
                               log.method === 'register'
                                 ? 'bg-emerald-50 text-emerald-700'
                                 : log.method === 'guest'
@@ -1019,6 +1375,9 @@ export default function AdminPage() {
                         </td>
                         <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
                           {log.ip ?? '—'}
+                        </td>
+                        <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
+                          {log.city ?? '—'}
                         </td>
                         <td className="px-4 py-3 text-gray-600 whitespace-nowrap">
                           {log.browser ?? '—'}
@@ -1051,6 +1410,10 @@ export default function AdminPage() {
                 共 {logTotal} 条 · 第 {logPage} / {logTotalPages} 页
               </span>
               <div className="flex items-center gap-2">
+                <PageJump
+                  totalPages={logTotalPages}
+                  onJump={(p) => loadLogs(p, logUser.id)}
+                />
                 <button
                   disabled={logPage <= 1}
                   onClick={() => loadLogs(logPage - 1, logUser.id)}
@@ -1266,6 +1629,10 @@ export default function AdminPage() {
                 共 {convTotal} 个群 · 第 {convPage} / {convTotalPages} 页
               </span>
               <div className="flex items-center gap-2">
+                <PageJump
+                  totalPages={convTotalPages}
+                  onJump={(p) => loadConversations(p, msgQ)}
+                />
                 <button
                   disabled={convPage <= 1}
                   onClick={() => loadConversations(convPage - 1, msgQ)}
@@ -1395,7 +1762,7 @@ export default function AdminPage() {
                       </div>
                     )}
 
-                    <div className="mt-3 flex gap-2">
+                    <div className="mt-3 flex items-end gap-2">
                       <textarea
                         value={fbReplies[item.id] ?? ''}
                         onChange={(e) =>
@@ -1406,19 +1773,20 @@ export default function AdminPage() {
                         placeholder={
                           item.status === 'replied' ? '修改回复内容…' : '填写回复，提交后用户可见'
                         }
-                        className="flex-1 px-3 py-2 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm"
+                        className="flex-1 px-3 py-2 rounded-lg border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm"
                       />
                       <button
                         onClick={() => replyFeedback(item)}
                         disabled={fbReplyingId === item.id || !(fbReplies[item.id] ?? '').trim()}
-                        className="self-stretch px-4 rounded-xl bg-indigo-950 text-white text-sm font-medium hover:bg-indigo-900 disabled:opacity-40 transition"
+                        className="inline-flex items-center gap-1.5 shrink-0 h-8 px-3 rounded-lg bg-indigo-950 text-white text-xs font-medium hover:bg-indigo-900 disabled:opacity-40 disabled:cursor-not-allowed transition"
                       >
                         {fbReplyingId === item.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : item.status === 'replied' ? (
-                          '更新回复'
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          '回复'
+                          <>
+                            <Send className="w-3.5 h-3.5" />
+                            {item.status === 'replied' ? '更新' : '回复'}
+                          </>
                         )}
                       </button>
                     </div>
@@ -1429,9 +1797,13 @@ export default function AdminPage() {
 
             <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100">
               <span className="text-xs text-gray-500">
-                共 {fbTotal} 条 · 第 {fbPage} / {Math.max(1, Math.ceil(fbTotal / PAGE_SIZE))} 页
+                共 {fbTotal} 条 · 第 {fbPage} / {fbTotalPages} 页
               </span>
               <div className="flex items-center gap-2">
+                <PageJump
+                  totalPages={fbTotalPages}
+                  onJump={(p) => loadFeedback(p, fbStatus)}
+                />
                 <button
                   disabled={fbPage <= 1}
                   onClick={() => loadFeedback(fbPage - 1, fbStatus)}
@@ -1442,7 +1814,7 @@ export default function AdminPage() {
                 </button>
                 <span className="text-xs text-gray-500 min-w-[2rem] text-center">{fbPage}</span>
                 <button
-                  disabled={fbPage >= Math.max(1, Math.ceil(fbTotal / PAGE_SIZE))}
+                  disabled={fbPage >= fbTotalPages}
                   onClick={() => loadFeedback(fbPage + 1, fbStatus)}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 text-xs text-gray-600 hover:border-amber-300 disabled:opacity-40 disabled:cursor-not-allowed transition"
                 >
@@ -1451,6 +1823,270 @@ export default function AdminPage() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+        {/* 屏蔽词 */}
+        {tab === 'words' && (
+          <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-gray-100">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addBlockedWord();
+                }}
+                className="flex flex-wrap items-center gap-2 max-w-2xl"
+              >
+                <input
+                  value={bwInput}
+                  onChange={(e) => setBwInput(e.target.value)}
+                  maxLength={30}
+                  placeholder="输入需要屏蔽的词语或短句，例如：拖延症"
+                  className="flex-1 min-w-[220px] px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={savingWord || !bwInput.trim()}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400 text-indigo-950 text-sm font-semibold hover:bg-amber-300 disabled:opacity-50 transition"
+                >
+                  {savingWord ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  添加
+                </button>
+              </form>
+              <p className="text-xs text-gray-400 mt-2">
+                系统内置词只读；自定义词可修改和删除。命中后会自动替换为 *，不区分大小写，约 15 秒内生效。
+              </p>
+            </div>
+
+            {/* 系统屏蔽词 */}
+            <div className="border-b border-gray-100">
+              <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold">
+                  <Lock className="w-3 h-3" />
+                  系统屏蔽词
+                </span>
+                <span className="text-xs text-gray-400">
+                  共 {bwSystem.length} 个 · 内置只读，不可修改
+                </span>
+                <input
+                  value={bwSystemQuery}
+                  onChange={(e) => setBwSystemQuery(e.target.value)}
+                  placeholder="搜索系统屏蔽词"
+                  className="ml-auto w-44 px-3 py-1.5 rounded-lg border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition text-xs"
+                />
+              </div>
+              {loadingWords && bwSystem.length === 0 ? (
+                <div className="px-4 py-6 text-center text-gray-400">
+                  <Loader2 className="w-5 h-5 animate-spin inline" />
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2 px-4 py-3 max-h-48 overflow-y-auto hover-scroll">
+                  {bwSystem.filter(
+                    (word) =>
+                      !bwSystemQuery.trim() ||
+                      word.includes(bwSystemQuery.trim()),
+                  ).length === 0 ? (
+                    <span className="text-xs text-gray-400 py-1">
+                      没有匹配的系统屏蔽词
+                    </span>
+                  ) : (
+                    bwSystem
+                      .filter(
+                        (word) =>
+                          !bwSystemQuery.trim() ||
+                          word.includes(bwSystemQuery.trim()),
+                      )
+                      .map((word) => (
+                        <span
+                          key={word}
+                          title="系统内置屏蔽词，不可修改"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500"
+                        >
+                          <Lock className="w-3 h-3 text-slate-400" />
+                          {word}
+                        </span>
+                      ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 自定义屏蔽词 */}
+            <div className="flex items-center gap-2 px-4 pt-4">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-xs font-semibold">
+                自定义屏蔽词
+              </span>
+              <span className="text-xs text-gray-400">
+                共 {bwList.length} 个 · 可修改和删除
+              </span>
+            </div>
+
+            {loadingWords ? (
+              <div className="px-4 py-10 text-center text-gray-400">
+                <Loader2 className="w-5 h-5 animate-spin inline" />
+              </div>
+            ) : bwList.length === 0 ? (
+              <div className="px-4 py-8 text-center text-gray-400">
+                还没有自定义屏蔽词，添加后会对所有聊天消息生效
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2 p-4">
+                {bwList.map((item) =>
+                  editingWordId === item.id ? (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-lg bg-amber-50 border border-amber-300 text-sm text-gray-700"
+                    >
+                      <input
+                        autoFocus
+                        value={editingWordValue}
+                        onChange={(e) => setEditingWordValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveBlockedWord();
+                          if (e.key === 'Escape') {
+                            setEditingWordId(null);
+                            setEditingWordValue('');
+                          }
+                        }}
+                        maxLength={30}
+                        className="w-24 bg-transparent outline-none text-sm"
+                      />
+                      <button
+                        onClick={saveBlockedWord}
+                        disabled={savingEdit}
+                        title="保存修改"
+                        className="p-0.5 rounded text-emerald-600 hover:bg-emerald-50 disabled:opacity-50 transition"
+                      >
+                        {savingEdit ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setEditingWordId(null);
+                          setEditingWordValue('');
+                        }}
+                        title="取消"
+                        className="p-0.5 rounded text-gray-400 hover:bg-gray-100 transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  ) : (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 pl-3 pr-1.5 py-1.5 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-700"
+                    >
+                      {item.word}
+                      <button
+                        onClick={() => startEditWord(item)}
+                        title="修改屏蔽词"
+                        className="p-0.5 rounded text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => deleteBlockedWord(item)}
+                        title="删除屏蔽词"
+                        className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {/* 机器人设置 */}
+        {tab === 'bot' && (
+          <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="flex items-center gap-3 p-4 border-b border-gray-100">
+              <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
+                <Bot className="w-5 h-5 text-amber-600" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-gray-900">萤火虫小助手</h3>
+                  {bot && (
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
+                        bot.enabled
+                          ? 'bg-emerald-50 text-emerald-600'
+                          : 'bg-gray-100 text-gray-500'
+                      }`}
+                    >
+                      {bot.enabled ? '运行中' : '已关闭'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  默认全部开启。关闭某项能力后，群内 @小助手 说到相关内容将不再回复。
+                </p>
+              </div>
+            </div>
+
+            {loadingBot && !bot ? (
+              <div className="py-12 text-center text-gray-400">
+                <Loader2 className="w-5 h-5 animate-spin inline" />
+              </div>
+            ) : bot ? (
+              <>
+                {/* 总开关 */}
+                <div className="flex items-start gap-3 p-4 border-b border-gray-100 bg-amber-50/40">
+                  <div className="w-9 h-9 rounded-lg bg-white border border-amber-200 flex items-center justify-center shrink-0">
+                    <Power className="w-4 h-4 text-amber-600" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-gray-900">机器人总开关</p>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      关闭后小助手不再回复任何群消息，也不再发每日提示
+                    </p>
+                  </div>
+                  <Toggle
+                    on={bot.enabled}
+                    disabled={savingBot}
+                    label="机器人总开关"
+                    onToggle={() => toggleBot('enabled')}
+                  />
+                </div>
+
+                {/* 各项能力 */}
+                <div className={`divide-y divide-gray-100 ${bot.enabled ? '' : 'opacity-45'}`}>
+                  {BOT_FEATURES.map(({ key, label, desc, icon: Icon }) => (
+                    <div key={key} className="flex items-start gap-3 px-4 py-3.5">
+                      <div className="w-8 h-8 rounded-lg bg-gray-50 flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4 text-gray-500" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-gray-800">{label}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">{desc}</p>
+                      </div>
+                      <Toggle
+                        on={bot[key]}
+                        disabled={!bot.enabled || savingBot}
+                        label={label}
+                        onToggle={() => toggleBot(key)}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <p className="px-4 py-3 text-xs text-gray-400 border-t border-gray-100">
+                  保存后立即写入数据库，群内最多 15 秒内生效；关闭某功能只影响新的回复，不影响已有聊天记录。
+                </p>
+              </>
+            ) : (
+              <div className="py-12 text-center text-sm text-gray-400">
+                加载失败，请切换到其他标签页后重试
+              </div>
+            )}
           </div>
         )}
         {/* 群公告编辑弹窗：萤火虫大群公告只能在此发布 */}

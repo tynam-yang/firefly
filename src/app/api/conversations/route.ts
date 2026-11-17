@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { ensureBotMembership } from '@/lib/bot';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 公共群聊 ID（系统默认）
@@ -42,6 +43,9 @@ export async function GET() {
       role: user.id === publicConv.ownerId ? 'owner' : 'member',
     },
   });
+
+  // 公共大群常驻一个机器人成员
+  await ensureBotMembership(publicConv.id).catch(() => {});
 
   // 群聊会话：我加入的 + 所有公开群（未加入也直接显示在列表中）
   const groupConvs = await prisma.conversation.findMany({
@@ -202,7 +206,7 @@ export async function GET() {
   return NextResponse.json(all);
 }
 
-function getPrivateName(conv: any, currentUserId: string): string {
+function getPrivateName(conv: any, currentUserId: number): string {
   const other = conv.members.find((m: any) => m.userId !== currentUserId);
   return other?.user?.name ?? '私聊';
 }

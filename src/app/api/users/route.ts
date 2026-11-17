@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
       where: {
         id: { not: user.id },
         banned: false,
+        isBot: false,
         name: { contains: q },
       },
       select: { id: true, name: true, avatar: true, isGuest: true },
@@ -27,6 +28,7 @@ export async function GET(req: NextRequest) {
     where: {
       id: { not: user.id },
       banned: false,
+      isBot: false,
     },
     select: {
       id: true,

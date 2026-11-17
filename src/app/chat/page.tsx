@@ -25,10 +25,13 @@ import {
   Camera,
   Pin,
   Trash2,
+  Undo2,
+  Ban,
   LifeBuoy,
-  Flag,
   Settings,
   Megaphone,
+  Bot,
+  X,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import type { MessageWithSender } from './types';
@@ -60,24 +63,26 @@ type ConversationItem = {
     createdAt: string | null;
     by: string | null;
   } | null;
-  memberAvatars?: { id: string; name: string; avatar?: string | null }[];
+  memberAvatars?: { id: number; name: string; avatar?: string | null }[];
 };
 
 type PendingRequest = {
   id: string;
   conversationId: string;
   conversationName: string;
-  joiner: { id: string; name: string; avatar?: string | null };
+  joiner: { id: number; name: string; avatar?: string | null };
 };
 
 type CurrentUser = {
-  id: string;
+  id: number;
   name: string;
   role: 'employee' | 'client' | 'colleague';
   isGuest: boolean;
+  isSuperAdmin?: boolean;
   avatar?: string;
   phone?: string;
   realName?: string;
+  gender?: string;
 };
 
 // 格式化为 HH:MM:SS 倒计时
@@ -112,7 +117,7 @@ function formatConvTime(iso: string | undefined | null): string {
   return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-type MentionMember = { id: string; name: string; avatar?: string | null };
+type MentionMember = { id: number; name: string; avatar?: string | null; isBot?: boolean };
 
 // 我的反馈 / 举报记录
 type FeedbackItem = {
@@ -168,6 +173,32 @@ function isDifferentDay(isoA: string, isoB: string): boolean {
   return new Date(isoA).toDateString() !== new Date(isoB).toDateString();
 }
 
+// 高亮消息里的 @提及，用颜色与普通文字区分
+function renderMentionContent(text: string, mine: boolean): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  // 只识别行首或空白后的 @，避免把邮箱等误判为提及
+  const re = /(^|\s)(@[^\s@]{1,24})/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(text))) {
+    const start = match.index + match[1].length;
+    if (start > last) nodes.push(text.slice(last, start));
+    nodes.push(
+      <span
+        key={start}
+        className={`font-medium ${mine ? 'text-blue-700' : 'text-sky-600'}`}
+      >
+        {match[2]}
+      </span>,
+    );
+    last = start + match[2].length;
+  }
+
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes.length > 0 ? nodes : [text];
+}
+
 // 输入框表情面板
 const EMOJIS = [
   '😀', '😄', '😁', '😆', '😅', '😂', '🤣', '😊',
@@ -188,7 +219,7 @@ function GroupAvatar({
   members,
   size = 32,
 }: {
-  members?: { id: string; name: string; avatar?: string | null }[];
+  members?: { id: number; name: string; avatar?: string | null }[];
   size?: number;
 }) {
   const list = members ?? [];
@@ -242,6 +273,52 @@ function GroupAvatar({
   );
 }
 
+// 机器人头像：紫色渐变 + 机器人图标，和普通用户明显区分
+function BotAvatar({ size = 36 }: { size?: number }) {
+  return (
+    <div
+      className="rounded-md bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center flex-shrink-0 text-white"
+      style={{ width: size, height: size }}
+      title="AI 机器人"
+    >
+      <Bot style={{ width: size * 0.55, height: size * 0.55 }} />
+    </div>
+  );
+}
+
+// 发送前在浏览器内压缩图片：最长边 1600px，减少上传与加载耗时
+async function compressChatImage(file: File): Promise<File> {
+  // GIF 保留动画，不做压缩
+  if (file.type === 'image/gif') return file;
+  if (file.size <= 400 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    // 透明区域铺白，避免转 JPEG 后变黑
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close?.();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.82),
+    );
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', {
+      type: 'image/jpeg',
+    });
+  } catch {
+    return file;
+  }
+}
+
 // 侧栏宽度范围（默认宽度即最小值；224px 保证头部两行布局不拥挤）
 const SIDEBAR_MIN_WIDTH = 224;
 const SIDEBAR_MAX_WIDTH = 420;
@@ -254,6 +331,8 @@ const MESSAGE_PAGE_SIZE = 50;
 const TOP_LOAD_THRESHOLD = 60;
 // 上翻超过这个距离，显示“回到最新消息”按钮
 const JUMP_LATEST_THRESHOLD = 400;
+// 普通用户只能撤回自己 2 分钟内发送的消息
+const RECALL_WINDOW_MS = 2 * 60 * 1000;
 
 // 合并新旧消息（按 id 去重 + 时间升序），避免轮询把已加载的历史消息冲掉
 function mergeMessages(prev: MessageWithSender[], incoming: MessageWithSender[]) {
@@ -330,11 +409,17 @@ export default function ChatPage() {
   const [showEmoji, setShowEmoji] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  // 待发送图片：预览地址（blob 或已上传地址）+ 上传后的站内地址
+  const [pendingImage, setPendingImage] = useState<{
+    preview: string;
+    url: string | null;
+  } | null>(null);
   // 发送防抖：避免连点 / 回车连发导致重复消息
   const sendingRef = useRef(false);
   const [sending, setSending] = useState(false);
   // 创建类操作防抖：私聊、加群、换游客身份
   const privateChatRef = useRef(false);
+  const avatarClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const joiningRef = useRef<Set<string>>(new Set());
   const identityRef = useRef(false);
 
@@ -343,6 +428,14 @@ export default function ChatPage() {
     setNotice({ text, type });
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+  }
+
+  // 清空待发送图片，同时释放本地预览地址
+  function clearPendingImage() {
+    setPendingImage((prev) => {
+      if (prev?.preview.startsWith('blob:')) URL.revokeObjectURL(prev.preview);
+      return null;
+    });
   }
 
   // 复制消息内容（局域网 http 环境 clipboard 不可用时降级）
@@ -361,6 +454,33 @@ export default function ChatPage() {
       document.body.removeChild(ta);
       showNotice(ok ? '已复制消息' : '复制失败', ok ? 'info' : 'error');
     }
+  }
+
+  // 最高权限：撤回任意消息
+  async function recallMessage(msg: MessageWithSender) {
+    const res = await fetch(`/api/messages/${msg.id}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showNotice(data.error ?? '撤回失败', 'error');
+      return;
+    }
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+    if (replyTo?.id === msg.id) setReplyTo(null);
+    showNotice('消息已撤回');
+  }
+
+  // 最高权限：封禁发送者（永久封禁并同步封禁 IP）
+  async function banSender(msg: MessageWithSender) {
+    if (!window.confirm(`确定永久封禁「${msg.sender.name}」？封禁后该用户将无法登录和使用聊天。`)) {
+      return;
+    }
+    const res = await fetch(`/api/users/${msg.sender.id}/ban`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showNotice(data.error ?? '封禁失败', 'error');
+      return;
+    }
+    showNotice(`已封禁「${msg.sender.name}」`);
   }
 
   // 初始化
@@ -711,9 +831,21 @@ export default function ChatPage() {
       ]);
       if (msgRes.ok) {
         const latest: MessageWithSender[] = await msgRes.json();
-        // 与已加载的历史消息合并，避免轮询把向上翻页的内容冲掉
+        // 与已加载的历史消息合并，避免轮询把向上翻页的内容冲掉；
+        // 同时同步撤回：最新一批消息时间范围内已不存在的消息从本地移除
         markProgrammaticUpdate();
-        setMessages((prev) => mergeMessages(prev, latest));
+        setMessages((prev) => {
+          const latestIds = new Set(latest.map((m) => m.id));
+          const oldestLatest = latest.length
+            ? new Date(latest[0].createdAt).getTime()
+            : 0;
+          const kept = prev.filter(
+            (m) =>
+              latestIds.has(m.id) ||
+              new Date(m.createdAt).getTime() < oldestLatest,
+          );
+          return mergeMessages(kept, latest);
+        });
       }
       if (convRes.ok) {
         const list: ConversationItem[] = await convRes.json();
@@ -770,6 +902,23 @@ export default function ChatPage() {
     });
   }
 
+  // 点击群成员头像时直接 @ TA（追加到输入框，不影响已输入内容）
+  function mentionMember(name: string) {
+    const textarea = textareaRef.current;
+    const focused = textarea != null && document.activeElement === textarea;
+    const caret = focused ? (textarea.selectionStart ?? input.length) : input.length;
+    const prefix = caret > 0 && !/\s/.test(input[caret - 1] ?? '') ? ' ' : '';
+    const next = `${input.slice(0, caret)}${prefix}@${name} ${input.slice(caret)}`;
+    const newPos = caret + prefix.length + name.length + 2;
+    setInput(next);
+    setMentionQuery(null);
+    setMentionStart(-1);
+    requestAnimationFrame(() => {
+      textarea?.focus();
+      textarea?.setSelectionRange(newPos, newPos);
+    });
+  }
+
   // 点击 @ 按钮时插入并展开成员列表
   function insertAtSign() {
     const textarea = textareaRef.current;
@@ -820,6 +969,7 @@ export default function ChatPage() {
         const sent = await res.json().catch(() => null);
         setInput('');
         setReplyTo(null);
+        clearPendingImage();
         if (sent?.moderated) showNotice('消息包含敏感内容，已自动屏蔽');
         // 自己发送消息后回到最新位置
         isAtBottomRef.current = true;
@@ -855,12 +1005,19 @@ export default function ChatPage() {
   }
 
   async function sendMessage() {
-    if (sendingRef.current || !input.trim()) return;
-    await postMessage(input.trim());
+    if (sendingRef.current) return;
+    const text = input.trim();
+    const imageUrl = pendingImage?.url ?? null;
+    if (!text && !imageUrl) return;
+    if (pendingImage && !pendingImage.url) {
+      showNotice('图片还在上传中，请稍候');
+      return;
+    }
+    await postMessage(text, imageUrl ?? undefined);
   }
 
-  // 上传图片并发送（选择本地图片 / 粘贴剪贴板图片共用）
-  async function sendImage(file: File) {
+  // 选择 / 粘贴图片后先放入输入框上方待发送区，不立即发送
+  async function stageImage(file: File) {
     if (disabled) return;
     if (!file.type.startsWith('image/')) {
       showNotice('请选择图片文件', 'error');
@@ -870,17 +1027,37 @@ export default function ChatPage() {
       showNotice('图片不能超过 5MB', 'error');
       return;
     }
+
+    const preview = URL.createObjectURL(file);
+    setPendingImage((prev) => {
+      if (prev?.preview.startsWith('blob:')) URL.revokeObjectURL(prev.preview);
+      return { preview, url: null };
+    });
+
     setUploading(true);
     try {
+      const compressed = await compressChatImage(file);
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', compressed);
+      form.append('context', 'chat');
+      if (activeConv) form.append('conversationId', activeConv.id);
+
       const res = await fetch('/api/upload', { method: 'POST', body: form });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.url) {
+        setPendingImage((prev) => {
+          if (prev?.preview === preview) {
+            URL.revokeObjectURL(preview);
+            return null;
+          }
+          return prev;
+        });
         showNotice(data?.error ?? '图片上传失败', 'error');
         return;
       }
-      await postMessage('', data.url);
+      setPendingImage((prev) =>
+        prev?.preview === preview ? { ...prev, url: data.url } : prev,
+      );
     } finally {
       setUploading(false);
     }
@@ -891,8 +1068,37 @@ export default function ChatPage() {
     window.location.href = '/';
   }
 
+  // 群聊头像：单击 @ 对方，双击发起私聊；私聊会话保持单击进入
+  function handleAvatarClick(
+    e: React.MouseEvent<HTMLButtonElement>,
+    sender: MessageWithSender['sender'],
+  ) {
+    if (!user || sender.id === user.id) return;
+    if (activeConv?.type !== 'group') {
+      startPrivateChat(sender.id);
+      return;
+    }
+    if (e.detail >= 2) {
+      if (avatarClickTimer.current) {
+        clearTimeout(avatarClickTimer.current);
+        avatarClickTimer.current = null;
+      }
+      if (sender.isBot) {
+        mentionMember(sender.name);
+      } else {
+        startPrivateChat(sender.id);
+      }
+      return;
+    }
+    if (avatarClickTimer.current) return;
+    avatarClickTimer.current = setTimeout(() => {
+      avatarClickTimer.current = null;
+      mentionMember(sender.name);
+    }, 260);
+  }
+
   // 点击头像发起私聊
-  async function startPrivateChat(targetUserId: string) {
+  async function startPrivateChat(targetUserId: number) {
     if (!user || targetUserId === user.id || privateChatRef.current) return;
     privateChatRef.current = true;
     try {
@@ -912,7 +1118,10 @@ export default function ChatPage() {
         const list = await convRes.json();
         setConversations(list);
         const created = list.find((c: ConversationItem) => c.id === data.id);
-        if (created) setActiveConv(created);
+        if (created) {
+          clearPendingImage();
+          setActiveConv(created);
+        }
       }
       if (window.innerWidth < 768) setSidebarOpen(false);
     } finally {
@@ -943,6 +1152,7 @@ export default function ChatPage() {
         joiningRef.current.delete(c.id);
       }
     }
+    clearPendingImage();
     setActiveConv(c);
     if (window.innerWidth < 768) setSidebarOpen(false);
     // 标记已读
@@ -991,6 +1201,7 @@ export default function ChatPage() {
         remaining.find((x) => x.joined !== false) ??
         remaining[0] ??
         null;
+      clearPendingImage();
       setActiveConv(next);
     }
     showNotice('已删除会话');
@@ -1056,6 +1267,8 @@ export default function ChatPage() {
               m.id !== user?.id &&
               m.name.toLowerCase().includes(mentionQuery.toLowerCase()),
           )
+          // 小助手优先展示，其余保持原顺序
+          .sort((a, b) => Number(!!b.isBot) - Number(!!a.isBot))
           .slice(0, 8);
 
   return (
@@ -1164,17 +1377,7 @@ export default function ChatPage() {
                         className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
                       >
                         <LifeBuoy className="w-3.5 h-3.5 text-gray-400" />
-                        问题反馈
-                      </button>
-                      <button
-                        onClick={() => {
-                          setShowSettingsMenu(false);
-                          setFeedbackModal('report');
-                        }}
-                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
-                      >
-                        <Flag className="w-3.5 h-3.5 text-gray-400" />
-                        举报
+                        反馈与举报
                       </button>
                       <div className="my-1 border-t border-gray-100" />
                       <button
@@ -1570,6 +1773,10 @@ export default function ChatPage() {
           )}
           {messages.map((msg, idx) => {
             const isMine = msg.senderId === user.id;
+            // 普通用户仅能撤回自己 2 分钟内的消息；最高权限可撤回任意消息
+            const canRecall =
+              !!user.isSuperAdmin ||
+              (isMine && Date.now() - new Date(msg.createdAt).getTime() <= RECALL_WINDOW_MS);
             const showDateDivider = idx === 0 || isDifferentDay(messages[idx - 1].createdAt, msg.createdAt);
             return (
               <React.Fragment key={msg.id}>
@@ -1583,73 +1790,159 @@ export default function ChatPage() {
                 <div
                   className={`group flex gap-3 ${isMine ? 'flex-row-reverse' : ''}`}
                 >
-                  {!isMine && (
+                  {isMine ? (
+                    <div className="relative w-9 h-9 flex-shrink-0" title={user.name}>
+                      <div className="w-full h-full rounded-md overflow-hidden">
+                        <UserAvatar
+                          name={user.name}
+                          avatar={user.avatar}
+                          fallback="#F8B500"
+                          className="w-full h-full text-xs font-bold"
+                        />
+                      </div>
+                      {user.isGuest && (
+                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-white shadow-sm select-none pointer-events-none">
+                          游
+                        </span>
+                      )}
+                    </div>
+                  ) : msg.sender.isBot ? (
                     <button
-                      onClick={() => startPrivateChat(msg.senderId)}
+                      onClick={(e) => handleAvatarClick(e, msg.sender)}
                       disabled={disabled}
-                      title="和 TA 私聊"
+                      title="单击 @ TA"
                       className="w-9 h-9 rounded-md overflow-hidden flex-shrink-0 hover:opacity-80 transition"
                     >
-                      <UserAvatar
-                        name={msg.sender.name}
-                        avatar={msg.sender.avatar}
-                        className="w-full h-full text-xs font-bold"
-                      />
+                      <BotAvatar size={36} />
                     </button>
+                  ) : (
+                    <div className="relative w-9 h-9 flex-shrink-0">
+                      <button
+                        onClick={(e) => handleAvatarClick(e, msg.sender)}
+                        disabled={disabled}
+                        title={
+                          activeConv?.type === 'group'
+                            ? '单击 @ TA，双击私聊'
+                            : '和 TA 私聊'
+                        }
+                        className="w-full h-full rounded-md overflow-hidden hover:opacity-80 transition"
+                      >
+                        <UserAvatar
+                          name={msg.sender.name}
+                          avatar={msg.sender.avatar}
+                          className="w-full h-full text-xs font-bold"
+                        />
+                      </button>
+                      {msg.sender.isGuest && (
+                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-white shadow-sm select-none pointer-events-none">
+                          游
+                        </span>
+                      )}
+                    </div>
                   )}
                   <div className={`max-w-[85%] sm:max-w-[70%] w-fit ${isMine ? 'items-end' : 'items-start'} flex flex-col`}>
                     {!isMine && (
-                      <div className="text-xs text-gray-500 mb-1">
-                        {msg.sender.name}
+                      <div className="flex items-center gap-1 mb-1">
+                        <span className="text-xs text-gray-500">
+                          {msg.sender.name}
+                        </span>
+                        {msg.sender.isBot && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-violet-700">
+                            <Bot className="w-2.5 h-2.5" />
+                            AI 机器人
+                          </span>
+                        )}
                       </div>
                     )}
                     {msg.replyTo && (
-                      <div
+                      <button
                         onClick={() => {
                           const el = document.getElementById(`msg-${msg.replyTo!.id}`);
                           el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                           el?.classList.add('ring-2', 'ring-amber-400');
                           setTimeout(() => el?.classList.remove('ring-2', 'ring-amber-400'), 2000);
                         }}
-                        className="msg-bubble-reply mb-1 text-xs text-gray-500 w-full"
+                        className={`mb-1 max-w-full flex items-center gap-1.5 rounded-lg border-l-[3px] px-2.5 py-1.5 text-xs text-left transition-colors ${
+                          isMine
+                            ? 'border-amber-400 bg-white/80 hover:bg-white'
+                            : 'border-gray-300 bg-gray-100/80 hover:bg-gray-200/70'
+                        }`}
                       >
-                        <div className="font-medium text-gray-700 mb-0.5">
-                          @{msg.replyTo.sender.name}
-                        </div>
-                        <div className="truncate">{msg.replyTo.content}</div>
-                      </div>
+                        <span
+                          className={`shrink-0 font-medium ${
+                            isMine ? 'text-amber-700' : 'text-gray-700'
+                          }`}
+                        >
+                          {msg.replyTo.sender.name}
+                        </span>
+                        <span className="truncate text-gray-500">
+                          {msg.replyTo.content || '[图片]'}
+                        </span>
+                      </button>
                     )}
-                    <div className={`max-w-full ${isMine ? 'flex-row-reverse' : ''}`}>
-                      {msg.imageUrl ? (
+                    <div
+                      id={`msg-${msg.id}`}
+                      className={`max-w-full flex flex-col gap-1 ${
+                        isMine ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      {msg.imageUrl && (
                         <div
-                          id={`msg-${msg.id}`}
                           onClick={() => window.open(msg.imageUrl!, '_blank')}
-                          className="rounded-lg overflow-hidden border border-gray-100 bg-white cursor-zoom-in transition hover:opacity-95"
+                          className="rounded-lg overflow-hidden border border-gray-100 bg-gray-100 cursor-zoom-in transition hover:opacity-95"
                           title="查看大图"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={msg.imageUrl}
                             alt="图片消息"
+                            loading="lazy"
+                            decoding="async"
                             className="block max-w-[200px] md:max-w-[240px] max-h-[240px] object-contain"
                           />
                         </div>
-                      ) : (
+                      )}
+                      {msg.content && msg.content !== '[图片]' && (
                         <div
-                          id={`msg-${msg.id}`}
                           className={`msg-bubble transition min-w-0 ${
                             isMine
                               ? 'bg-firefly text-gray-900 rounded-br-sm cursor-pointer'
-                              : 'bg-white text-gray-800 rounded-bl-sm border border-gray-100 cursor-pointer'
+                              : msg.sender.isBot
+                                ? 'bg-violet-50 text-gray-800 rounded-bl-sm border border-violet-100 cursor-pointer'
+                                : 'bg-white text-gray-800 rounded-bl-sm border border-gray-100 cursor-pointer'
                           }`}
                           onClick={() => setReplyTo(msg)}
                         >
-                          {msg.content}
+                          {renderMentionContent(msg.content, isMine)}
                         </div>
                       )}
                     </div>
-                    <div className={`flex items-center gap-0.5 mt-0.5 px-1 opacity-0 group-hover:opacity-100 transition-opacity ${isMine ? 'flex-row-reverse' : ''}`}>
-                      {!msg.imageUrl && (
+                    <div className={`flex items-center gap-0.5 mt-0.5 px-1 transition-opacity opacity-0 group-hover:opacity-100 ${isMine ? 'flex-row-reverse' : ''}`}>
+                      {user.isSuperAdmin && !isMine && !msg.sender.isBot && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            banSender(msg);
+                          }}
+                          title="封禁该用户"
+                          className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 transition"
+                        >
+                          <Ban className="w-3 h-3" />
+                        </button>
+                      )}
+                      {canRecall && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            recallMessage(msg);
+                          }}
+                          title={user.isSuperAdmin ? '撤回消息' : '撤回（2 分钟内有效）'}
+                          className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 transition"
+                        >
+                          <Undo2 className="w-3 h-3" />
+                        </button>
+                      )}
+                      {msg.content && msg.content !== '[图片]' && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -1698,17 +1991,51 @@ export default function ChatPage() {
         {/* 输入区 */}
         <div className="p-3 md:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-4 border-t border-gray-100 bg-white flex-shrink-0">
           {replyTo && (
-            <div className="mb-2 px-3 py-2 bg-amber-50 rounded-lg text-xs flex items-center justify-between">
-              <span>
-                回复 <strong>{replyTo.sender.name}</strong>：{replyTo.content.slice(0, 20)}
-                {replyTo.content.length > 20 ? '…' : ''}
-              </span>
+            <div className="mb-2 flex items-center gap-2 rounded-lg border-l-[3px] border-amber-400 bg-gray-50 px-3 py-2">
+              <div className="min-w-0 flex-1 text-xs">
+                <div className="font-medium text-amber-600">
+                  回复 {replyTo.sender.name}
+                </div>
+                <div className="truncate text-gray-500">
+                  {replyTo.content.slice(0, 40) || '[图片]'}
+                  {replyTo.content.length > 40 ? '…' : ''}
+                </div>
+              </div>
               <button
                 onClick={() => setReplyTo(null)}
-                className="text-gray-400 hover:text-red-500 ml-2"
+                aria-label="取消引用"
+                className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-200/70 transition"
               >
-                ×
+                <X className="w-3.5 h-3.5" />
               </button>
+            </div>
+          )}
+          {pendingImage && (
+            <div className="mb-2 flex items-end gap-2">
+              <div className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={pendingImage.preview}
+                  alt="待发送图片"
+                  className="h-20 w-20 object-cover rounded-lg border border-gray-200 bg-gray-50"
+                />
+                {!pendingImage.url && (
+                  <div className="absolute inset-0 rounded-lg bg-black/40 flex items-center justify-center">
+                    <Loader2 className="w-5 h-5 text-white animate-spin" />
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={clearPendingImage}
+                  title="移除图片"
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center rounded-full bg-gray-700 text-white text-xs leading-none hover:bg-red-500 transition"
+                >
+                  ×
+                </button>
+              </div>
+              <span className="text-[11px] text-gray-400 pb-1">
+                {pendingImage.url ? '图片已添加，输入文字后一起发送' : '图片上传中…'}
+              </span>
             </div>
           )}
           <div className="flex gap-2 items-end">
@@ -1751,12 +2078,16 @@ export default function ChatPage() {
                           : 'text-gray-700 hover:bg-gray-50'
                       }`}
                     >
-                      <UserAvatar
-                        name={m.name}
-                        avatar={m.avatar}
-                        fallback="#F8B500"
-                        className="w-6 h-6 rounded-lg text-[10px] font-bold flex-shrink-0"
-                      />
+                      {m.isBot ? (
+                        <BotAvatar size={24} />
+                      ) : (
+                        <UserAvatar
+                          name={m.name}
+                          avatar={m.avatar}
+                          fallback="#F8B500"
+                          className="w-6 h-6 rounded-lg text-[10px] font-bold flex-shrink-0"
+                        />
+                      )}
                       <span className="truncate">{m.name}</span>
                     </button>
                   ))}
@@ -1772,7 +2103,7 @@ export default function ChatPage() {
                     ?.getAsFile();
                   if (file) {
                     e.preventDefault();
-                    sendImage(file);
+                    stageImage(file);
                   }
                 }}
                 onKeyDown={(e) => {
@@ -1830,7 +2161,7 @@ export default function ChatPage() {
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) sendImage(file);
+                    if (file) stageImage(file);
                     e.target.value = '';
                   }}
                 />
@@ -1871,7 +2202,13 @@ export default function ChatPage() {
                 <button
                   type="button"
                   onClick={sendMessage}
-                  disabled={disabled || activeConv.banned || !input.trim() || sending}
+                  disabled={
+                    disabled ||
+                    activeConv.banned ||
+                    (!input.trim() && !pendingImage?.url) ||
+                    sending ||
+                    (!!pendingImage && !pendingImage.url)
+                  }
                   className="w-8 h-8 flex items-center justify-center rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 shadow-sm hover:shadow-md hover:shadow-amber-400/30 disabled:opacity-30 disabled:shadow-none transition"
                   title="发送"
                 >
@@ -1890,6 +2227,7 @@ export default function ChatPage() {
           onNotice={showNotice}
           onCreated={(conv) => {
             setConversations((prev) => [conv, ...prev]);
+            clearPendingImage();
             setActiveConv(conv);
             setShowCreateModal(false);
           }}
@@ -2031,10 +2369,9 @@ export default function ChatPage() {
         </Modal>
       )}
 
-      {/* 问题反馈 / 举报弹窗 */}
+      {/* 反馈与举报弹窗 */}
       {feedbackModal && (
         <FeedbackModal
-          type={feedbackModal}
           onClose={() => setFeedbackModal(null)}
           onNotice={showNotice}
         />
@@ -2169,7 +2506,7 @@ function DiscoverGroupsModal({
 }: {
   onClose: () => void;
   onJoined: (c: ConversationItem) => void;
-  userId: string;
+  userId: number;
   currentGroups: string[];
   onNotice: (text: string, type?: 'info' | 'error') => void;
 }) {
@@ -2271,9 +2608,9 @@ function FindUserModal({
   onPick,
 }: {
   onClose: () => void;
-  onPick: (userId: string) => void;
+  onPick: (userId: number) => void;
 }) {
-  type UserItem = { id: string; name: string; avatar?: string | null; isGuest: boolean };
+  type UserItem = { id: number; name: string; avatar?: string | null; isGuest: boolean };
   const [users, setUsers] = useState<UserItem[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
@@ -2338,7 +2675,7 @@ function FindUserModal({
   );
 }
 
-// 编辑个人资料（仅注册用户）：头像、昵称、真实姓名、手机号
+// 编辑个人资料（仅注册用户）：头像、昵称、性别、真实姓名、手机号
 function ProfileModal({
   user,
   onClose,
@@ -2352,6 +2689,7 @@ function ProfileModal({
 }) {
   const [name, setName] = useState(user.name);
   const [realName, setRealName] = useState(user.realName ?? '');
+  const [gender, setGender] = useState(user.gender ?? 'unknown');
   const [phone, setPhone] = useState(user.phone ?? '');
   const [avatar, setAvatar] = useState(user.avatar ?? '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -2397,7 +2735,7 @@ function ProfileModal({
       const res = await fetch('/api/auth/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, realName, phone, avatar: avatar || null }),
+        body: JSON.stringify({ name, realName, phone, gender, avatar: avatar || null }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -2468,6 +2806,29 @@ function ProfileModal({
           />
         </div>
         <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1.5">性别</label>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { value: 'male', label: '男' },
+              { value: 'female', label: '女' },
+              { value: 'unknown', label: '未知' },
+            ].map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => setGender(item.value)}
+                className={`py-2.5 rounded-xl border text-sm transition ${
+                  gender === item.value
+                    ? 'border-amber-400 bg-amber-50 text-amber-700 font-semibold'
+                    : 'border-gray-200 text-gray-600 hover:border-amber-200 hover:bg-gray-50'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
           <label className="block text-sm font-medium text-gray-700 mb-1.5">真实姓名</label>
           <input
             value={realName}
@@ -2510,15 +2871,12 @@ function ProfileModal({
 /* ========= 问题反馈 / 举报弹窗 ========= */
 
 function FeedbackModal({
-  type,
   onClose,
   onNotice,
 }: {
-  type: 'feedback' | 'report';
   onClose: () => void;
   onNotice: (text: string, type?: 'info' | 'error') => void;
 }) {
-  const isReport = type === 'report';
   const [tab, setTab] = useState<'submit' | 'records'>('submit');
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -2576,11 +2934,11 @@ function FeedbackModal({
       const res = await fetch('/api/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, title, content, imageUrl }),
+        body: JSON.stringify({ type: 'feedback', title, content, imageUrl }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        onNotice(isReport ? '举报已提交，我们会尽快核实' : '反馈已提交，感谢你的建议');
+        onNotice('已提交，我们会尽快处理');
         setTitle('');
         setContent('');
         setImageUrl('');
@@ -2597,7 +2955,7 @@ function FeedbackModal({
   }
 
   return (
-    <Modal title={isReport ? '举报' : '问题反馈'} onClose={onClose}>
+    <Modal title="反馈与举报" onClose={onClose}>
       <div className="flex flex-col h-[460px]">
         {/* 提交 / 记录 切换 */}
         <div className="flex gap-1 mb-4 p-1 rounded-xl bg-gray-100 w-fit flex-shrink-0">
@@ -2607,7 +2965,7 @@ function FeedbackModal({
               tab === 'submit' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
             }`}
           >
-            提交{isReport ? '举报' : '反馈'}
+            提交
           </button>
           <button
             onClick={() => switchTab('records')}
@@ -2627,7 +2985,7 @@ function FeedbackModal({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={50}
-                placeholder={isReport ? '简要说明举报内容' : '一句话描述问题'}
+                placeholder="一句话描述问题或要举报的内容"
                 className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none text-sm"
               />
             </div>
@@ -2638,11 +2996,7 @@ function FeedbackModal({
                 onChange={(e) => setContent(e.target.value)}
                 maxLength={2000}
                 rows={4}
-                placeholder={
-                  isReport
-                    ? '说明被举报的对象和具体情况（5~2000 字）'
-                    : '详细描述问题或建议，可附截图说明（5~2000 字）'
-                }
+                placeholder="详细描述问题或要举报的情况，可附截图说明（5~2000 字）"
                 className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm flex-1 min-h-[96px]"
               />
             </div>

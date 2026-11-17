@@ -9,17 +9,23 @@ datasource db {
 }
 
 // 用户表（注册用户 + 临时游客）
+// id 为自增数字，从 1 开始；最高管理员固定在 1 号
 model User {
-  id               String    @id @default(cuid())
+  id               Int       @id @default(autoincrement())
   email            String?   @unique
   phone            String?   @unique
   realName         String?
+  gender           String    @default("unknown") // male 男, female 女, unknown 未知
   name             String
   avatar           String?
   role             String    @default("employee") // employee, manager, client（伪装角色）
   isGuest          Boolean   @default(true)
+  isBot            Boolean   @default(false) // 系统机器人（如萤火虫小助手）
+  isSuperAdmin     Boolean   @default(false) // 聊天页最高权限：可撤回任意消息、封禁用户
   banned           Boolean   @default(false)
   bannedUntil      DateTime? // 临时封禁到期时间；为空表示永久封禁或未封禁
+  points           Int       @default(100) // 积分余额，注册用户参与（游客不参与）
+  lastCheckInAt    DateTime? // 最近一次签到时间，用于每天一次签到
   guestToken       String?   @unique
   passwordHash     String?
   createdAt        DateTime  @default(now())
@@ -35,19 +41,33 @@ model User {
   receivedPrivate  PrivateMessage[] @relation("Receiver")
   loginLogs        LoginLog[]
   feedbacks        Feedback[]
+  pointLogs        PointLog[]
 
   @@index([guestToken])
+}
+
+// 积分流水：记录获得、赠送、打劫等积分变动，同时用于每日上限统计
+model PointLog {
+  id        String   @id @default(cuid())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount    Int
+  reason    String // 签到、成语接龙、脑筋急转弯、送积分、打劫成功、打劫失败
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 // 登录日志：记录每次登录的浏览器、设备、IP 等信息
 model LoginLog {
   id             String   @id @default(cuid())
-  userId         String
+  userId         Int
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   phone          String?
   method         String   @default("password") // password, register
   success        Boolean  @default(true)
   ip             String?
+  city           String? // 根据 IP 解析出的登录城市，展示时按需解析并缓存
   userAgent      String?
   browser        String?
   os             String?
@@ -68,7 +88,7 @@ model LoginLog {
 model IpBan {
   id        String   @id @default(cuid())
   ip        String   @unique
-  userId    String? // 触发封禁的用户
+  userId    Int? // 触发封禁的用户
   reason    String?
   createdAt DateTime @default(now())
   expiresAt DateTime
@@ -85,7 +105,7 @@ model Conversation {
   icon             String?
   isPublic         Boolean   @default(true)
   requireApprove   Boolean   @default(false)
-  ownerId          String?
+  ownerId          Int?
   owner            User?     @relation("Owner", fields: [ownerId], references: [id])
   privatePair      String?   @unique
   banned           Boolean   @default(false) // 后台封禁
@@ -109,7 +129,7 @@ model Conversation {
 model GroupMember {
   id              String    @id @default(cuid())
   conversationId  String
-  userId          String
+  userId          Int
   role            String    @default("member") // owner, admin, member
   joinedAt        DateTime  @default(now())
   lastReadAt      DateTime?
@@ -127,8 +147,8 @@ model GroupMember {
 model GroupInvite {
   id              String    @id @default(cuid())
   conversationId  String
-  inviterId       String
-  joinerId        String
+  inviterId       Int
+  joinerId        Int
   status          String    @default("pending") // pending, approved, rejected
   message         String?
   createdAt       DateTime  @default(now())
@@ -147,7 +167,7 @@ model ModerationAlert {
   id               String    @id @default(cuid())
   conversationId   String
   conversationName String?
-  senderId         String
+  senderId         Int
   senderName       String
   content          String
   severity         String // normal, danger, extreme
@@ -161,7 +181,7 @@ model ModerationAlert {
 model Message {
   id              String    @id @default(cuid())
   conversationId  String
-  senderId        String
+  senderId        Int
   content         String
   imageUrl        String?
   replyToId       String?
@@ -180,8 +200,8 @@ model Message {
 // 私聊消息
 model PrivateMessage {
   id              String    @id @default(cuid())
-  senderId        String
-  receiverId      String
+  senderId        Int
+  receiverId      Int
   conversationId  String?
   content         String
   imageUrl        String?
@@ -199,6 +219,13 @@ model PrivateMessage {
   @@index([createdAt])
 }
 
+// 自定义屏蔽词（管理员维护，命中后按 * 屏蔽）
+model BlockedWord {
+  id        String   @id @default(cuid())
+  word      String   @unique
+  createdAt DateTime @default(now())
+}
+
 // 系统配置（上班时间等）
 model SystemConfig {
   id        String   @id @default("work-hours")
@@ -208,10 +235,24 @@ model SystemConfig {
   updatedAt DateTime @updatedAt
 }
 
+// 机器人设置：单行配置，默认全部开启，管理员在后台分别控制
+model BotConfig {
+  id           String   @id @default("bot")
+  enabled      Boolean  @default(true) // 总开关：关闭后不再回复、不再发每日提示
+  chat         Boolean  @default(true) // 陪你唠嗑、打招呼
+  games        Boolean  @default(true) // 成语接龙、脑筋急转弯、讲笑话
+  points       Boolean  @default(true) // 积分指令（签到、打劫、送积分、排行榜）
+  featureGuide Boolean  @default(true) // 介绍群功能
+  timeReport   Boolean  @default(true) // 报时、下班倒计时
+  collectIssue Boolean  @default(true) // 收集问题转告管理员
+  dailyHint    Boolean  @default(true) // 每天在群里发一次介绍
+  updatedAt    DateTime @updatedAt
+}
+
 // 问题反馈 / 举报：用户提交，后台回复
 model Feedback {
   id        String    @id @default(cuid())
-  userId    String
+  userId    Int
   type      String    @default("feedback") // feedback 问题反馈, report 举报
   title     String
   content   String

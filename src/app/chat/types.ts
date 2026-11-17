@@ -10,17 +10,18 @@ export type ConversationItem = {
 };
 
 export type SenderUser = {
-  id: string;
+  id: number;
   name: string;
   role: string;
   isGuest: boolean;
+  isBot?: boolean;
   avatar?: string | null;
 };
 
 export type MessageWithSender = {
   id: string;
   conversationId: string;
-  senderId: string;
+  senderId: number;
   content: string;
   imageUrl?: string | null;
   replyToId?: string | null;

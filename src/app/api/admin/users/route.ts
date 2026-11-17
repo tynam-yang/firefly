@@ -72,8 +72,9 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '未登录' }, { status: 401 });
   }
 
-  const { id, banned } = await req.json();
-  if (!id || typeof banned !== 'boolean') {
+  const { id: rawId, banned } = await req.json();
+  const id = Number(rawId);
+  if (!Number.isInteger(id) || id <= 0 || typeof banned !== 'boolean') {
     return NextResponse.json({ error: '参数错误' }, { status: 400 });
   }
 
@@ -100,8 +101,8 @@ export async function DELETE(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const id = searchParams.get('id');
-  if (!id) {
+  const id = Number(searchParams.get('id'));
+  if (!Number.isInteger(id) || id <= 0) {
     return NextResponse.json({ error: '缺少用户 ID' }, { status: 400 });
   }
 
