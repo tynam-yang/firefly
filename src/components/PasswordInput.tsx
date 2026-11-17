@@ -32,13 +32,13 @@ export default function PasswordInput({
         autoFocus={autoFocus}
         value={value}
         onChange={onChange}
-        className="w-full px-4 py-3 pr-12 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition"
+        className="auth-input pr-12"
         placeholder={placeholder}
       />
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-50 transition"
+        className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-ash hover:text-flame-soft hover:bg-white/[0.05] transition-colors cursor-pointer"
         title={visible ? '隐藏密码' : '显示密码'}
         aria-label={visible ? '隐藏密码' : '显示密码'}
       >

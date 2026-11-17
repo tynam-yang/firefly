@@ -48,6 +48,7 @@ function dailyHintText(settings: BotSettings) {
 
 每天我都会来报到一次，顺便介绍下自己：
 · 想找我聊天，直接 @萤火虫小助手
+· 签到、打劫、查积分、玩成语接龙等指令，直接发送即可，不用 @我
 · 我会：${capabilities.join('；')}
 · 有问题也可以 @我，我会记录下来转告管理员，也可以点头像 →「反馈 / 举报」
 
@@ -291,6 +292,79 @@ async function resolveMentionedFriend(text: string) {
   return findFriendByName(rest);
 }
 
+/**
+ * 不需要 @机器人 也能触发的明确指令
+ * 只放行「签到 / 打劫 / 送积分 / 积分排行 / 游戏 / 报时 / 帮助」这类独立指令，
+ * 日常闲聊仍需要 @机器人，避免机器人在群里对每条消息都搭话。
+ */
+function isImplicitCommand(text: string, conversationId: string): boolean {
+  const body = text
+    .replace(/@\s*(萤火虫小助手|小助手)/g, '')
+    .replace(/[\s，。！？、,.!?~～]/g, '');
+  if (!body) return false;
+  // 去掉 @昵称 这类片段后的纯指令文本，例如「@小明 打劫」→「打劫」
+  const plain = text
+    .split(/\s+/)
+    .filter((token) => token && !token.startsWith('@'))
+    .join('')
+    .replace(/[\s，。！？、,.!?~～]/g, '');
+  const hasMention = /@/.test(text);
+
+  // 签到 / 打卡
+  if (/^(签到|打卡|签到一下|打个卡|我要签到|我来签到|帮我签到)$/.test(plain)) return true;
+
+  // 打劫 / 抢劫：单独说「打劫」，或 @了某人并带有打劫指令
+  if (/^(我要|帮我)?(打劫|抢劫)(一下|吧|了|啊)?$/.test(plain)) return true;
+  if (
+    hasMention &&
+    /(打劫|抢劫)(一下|吧|了|啊)?$/.test(body) &&
+    !/(别|不要|没有|被|遭|抢我|抢走)/.test(body)
+  ) {
+    return true;
+  }
+
+  // 送积分：需要同时 @好友
+  if (hasMention && /(送|赠|转)/.test(plain) && /积分/.test(plain)) return true;
+
+  // 查询积分 / 排名 / 排行榜
+  if (/^(查|看看|我的)?(积分|排名|排行榜|榜单)$/.test(plain)) return true;
+  if (/^积分(排行榜|排名)$/.test(plain)) return true;
+
+  // 游戏指令
+  if (/(成语接龙|玩接龙|来局接龙|脑筋急转弯|急转弯|猜谜语|猜谜|谜语|谜题|猜一猜|出个题|考考我|下一题|换一题|再来一题|再出一题)/.test(plain)) {
+    return true;
+  }
+  if (/^(讲个?笑话|来个笑话|说个笑话)$/.test(plain)) return true;
+  // 接龙进行中：四个字直接当作接龙答案
+  if (getChain(conversationId) && /^[\u4e00-\u9fff]{4}$/.test(plain)) return true;
+  // 脑筋急转弯进行中：短句直接当作答案
+  if (
+    getRiddle(conversationId) &&
+    plain.length > 0 &&
+    plain.length <= 12 &&
+    !/[?？]/.test(text)
+  ) {
+    return true;
+  }
+  // 「答案」只在有题目等待揭晓时才响应
+  if (/答案/.test(plain) && getRiddle(conversationId)) return true;
+
+  // 报时 / 下班倒计时
+  if (/^(几点了?|现在几点|报个?时|还有多久下班|几点下班|下班倒计时)$/.test(plain)) return true;
+
+  // 功能介绍
+  if (/^(你是谁|你能做什么|能做什么|会什么|帮助|help|怎么用)$/.test(plain)) return true;
+
+  return false;
+}
+
+/** 是否属于机器人指令：@机器人，或无需 @ 的明确指令 */
+export function isBotCommandText(text: string, conversationId: string): boolean {
+  return (
+    /@\s*(萤火虫小助手|小助手)/.test(text) || isImplicitCommand(text, conversationId)
+  );
+}
+
 /** 规则回复：根据 @ 的内容给出不同回答（积分功能需要注册用户，游客不参与） */
 export async function buildBotReply(
   text: string,
@@ -341,7 +415,7 @@ export async function buildBotReply(
     if (isGuest) return guestTip('打劫好友抢积分');
     const friend = await resolveMentionedFriend(text);
     if (!friend) {
-      return `${at}想打劫谁？@一位注册好友试试，例如「@我 打劫 @小明」。`;
+      return `${at}想打劫谁？@一位注册好友试试，例如「@小明 打劫」或「打劫 @小明」。`;
     }
     if (friend.id === pointUser!.id) {
       return `${at}打劫自己可不行 😂`;
@@ -370,13 +444,13 @@ export async function buildBotReply(
     const amount = amountText ? Number(amountText[1]) : 0;
 
     if (!friend) {
-      return `${at}想送给谁？格式例如：「@我 送 10 积分给 @好友」。`;
+      return `${at}想送给谁？格式例如：「送 10 积分给 @好友」。`;
     }
     if (friend.id === pointUser!.id) {
       return `${at}不能送给自己哦～`;
     }
     if (!amount || amount < 1) {
-      return `${at}请告诉我要送多少积分，例如「@我 送 10 积分给 @${friend.name}」。`;
+      return `${at}请告诉我要送多少积分，例如「送 10 积分给 @${friend.name}」。`;
     }
     const points = await giftPoints(pointUser!.id, friend.id, friend.name, amount);
     if (points === null) {
@@ -400,7 +474,7 @@ export async function buildBotReply(
       return `${at}🏆 积分排行榜：\n${list}\n\n你当前 ${mine.points} 分，排名第 ${mine.rank} / ${mine.total}。`;
     }
     const mine = await getMyRank(pointUser!.id);
-    return `${at}你当前有 ${mine.points} 分，排名第 ${mine.rank} / ${mine.total}。\n每天 @我「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 脑筋急转弯也能赚积分～`;
+    return `${at}你当前有 ${mine.points} 分，排名第 ${mine.rank} / ${mine.total}。\n直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 脑筋急转弯也能赚积分～`;
   }
 
   // 群内反馈 / 举报：放在打招呼、功能介绍之前，避免被「你好」「功能」等关键词抢先回复
@@ -424,7 +498,7 @@ export async function buildBotReply(
     if (capabilities.length === 0) {
       return `${at}我是${BOT_NAME} 🤖 现在管理员把我所有功能都关掉啦，暂时只能在这里发呆。`;
     }
-    return `${at}我是${BOT_NAME} 🤖 群里的固定机器人。\n我能做这些：\n· ${capabilities.join('\n· ')}\n想找我就 @我～`;
+    return `${at}我是${BOT_NAME} 🤖 群里的固定机器人。\n我能做这些：\n· ${capabilities.join('\n· ')}\n可以直接发指令，闲聊时 @我 就行～`;
   }
   if (/(你好|您好|嗨|hi|hello|在吗|早上好|下午好|晚上好)/i.test(t)) {
     if (!settings.chat) return null;
@@ -447,7 +521,7 @@ export async function buildBotReply(
   ) {
     if (!settings.games) return null;
     chainGames.delete(conversationId);
-    return `${at}好的，这局接龙结束～想再玩就 @我说「成语接龙」。`;
+    return `${at}好的，这局接龙结束～想再玩就说「成语接龙」。`;
   }
 
   // 脑筋急转弯：出题 / 下一题；说「猜谜语」也可以进入
@@ -472,15 +546,15 @@ export async function buildBotReply(
     const state = conversationId ? getRiddle(conversationId) : null;
     if (state) {
       riddleGames.delete(conversationId);
-      return `${at}💡 答案：${state.riddle.answer}\n再来一题就 @我说「下一题」～`;
+      return `${at}💡 答案：${state.riddle.answer}\n再来一题就说「下一题」～`;
     }
-    return `${at}现在没有待揭晓的题目～想玩就 @我说「脑筋急转弯」。`;
+    return `${at}现在没有待揭晓的题目～想玩就说「脑筋急转弯」。`;
   }
 
   // 讲笑话
   if (/(笑话|逗我|乐子|无聊)/.test(t)) {
     if (!settings.games) return null;
-    return `${at}😄 ${pick(JOKES)}\n还想听就 @我说「讲个笑话」。`;
+    return `${at}😄 ${pick(JOKES)}\n还想听就说「讲个笑话」。`;
   }
 
   // 报时 + 下班倒计时
@@ -585,7 +659,7 @@ export async function buildBotReply(
         ? (await gameBonus(pointUser, RIDDLE_POINTS, '脑筋急转弯', DAILY_RIDDLE_LIMIT)) ||
           guestGameNote
         : '';
-      return `${at}🎉 答对了！${bonus}答案就是：${riddleState.riddle.answer}\n再来一题就 @我说「下一题」～`;
+      return `${at}🎉 答对了！${bonus}答案就是：${riddleState.riddle.answer}\n再来一题就说「下一题」～`;
     }
     return `${at}不对哦，再想想～回复「答案」看正确答案。`;
   }
@@ -601,7 +675,8 @@ export async function buildBotReply(
 }
 
 /**
- * 群消息命中 @机器人 时，生成一条机器人回复
+ * 群消息命中机器人指令时，生成一条机器人回复
+ * @机器人 一定会响应；签到、打劫等明确指令不 @机器人 也会响应
  */
 export async function maybeBotReply(opts: {
   conversationId: string;
@@ -611,7 +686,7 @@ export async function maybeBotReply(opts: {
   replyToId?: string;
 }) {
   if (opts.conversationId !== PUBLIC_GROUP_ID) return null;
-  if (!/@\s*(萤火虫小助手|小助手)/.test(opts.text)) return null;
+  if (!isBotCommandText(opts.text, opts.conversationId)) return null;
 
   const settings = await getBotSettings();
   if (!settings.enabled) return null;

@@ -7,7 +7,7 @@ export default function IcpFooter({ className = '' }: { className?: string }) {
       href="https://beian.miit.gov.cn/"
       target="_blank"
       rel="noopener noreferrer"
-      className={`text-xs text-white/40 hover:text-white/70 transition ${className}`}
+      className={`text-xs text-ash/80 hover:text-flame transition ${className}`}
     >
       {icp}
     </a>

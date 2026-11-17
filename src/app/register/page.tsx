@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { RefreshCw } from 'lucide-react';
 import PasswordInput from '@/components/PasswordInput';
 import IcpFooter from '@/components/IcpFooter';
+import ThemeToggle from '@/components/ThemeToggle';
 import { generateRandomName } from '@/lib/guest';
 import { getClientInfo } from '@/lib/client-info';
 import { validatePhone, validatePassword } from '@/lib/validate';
@@ -70,79 +71,98 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-950 via-purple-950 to-indigo-900 p-4 sm:p-6 relative">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden grid md:grid-cols-2">
+    <div className="auth-shell night-shell">
+      <div className="absolute right-5 top-5 z-20">
+        <ThemeToggle />
+      </div>
+      <div className="auth-frame reveal">
         {/* 左侧：品牌与说明 */}
-        <div className="hidden md:flex flex-col items-center justify-center text-center p-10 bg-gradient-to-br from-amber-50 via-white to-orange-50 border-r border-amber-100">
-          <div className="w-28 h-28 flex items-center justify-center">
+        <div className="auth-aside">
+          <div className="w-20 h-20 mb-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="萤火虫" width={112} height={112} className="w-full h-full" />
+            <img src="/icon.svg" alt="萤火虫" width={80} height={80} className="w-full h-full" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900 mt-6">创建账号</h1>
-          <p className="text-gray-500 text-sm mt-2 leading-relaxed">
-            注册后你的身份将被保存
+          <h1 className="text-3xl text-mist font-medium">创建账号</h1>
+          <div className="hairline w-16" />
+          <p className="text-sm text-mist-2/85 leading-relaxed">
+            注册后你的身份将被保存，
             <br />
-            手机号 + 真实姓名即可找回密码
+            手机号 + 真实姓名即可找回密码。
+          </p>
+          <p className="mt-auto text-[11px] tracking-[0.24em] text-ash/70 uppercase pt-10">
+            Firefly · 限时提灯
           </p>
         </div>
 
         {/* 右侧：注册表单 */}
-        <div className="p-6 sm:p-8">
+        <div className="auth-body">
           {/* 移动端标题 */}
           <div className="md:hidden text-center mb-6">
-            <div className="inline-flex items-center justify-center w-14 h-14 mb-2">
+            <div className="inline-flex items-center justify-center w-12 h-12 mb-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon.svg" alt="萤火虫" width={56} height={56} className="w-full h-full" />
+              <img src="/icon.svg" alt="萤火虫" width={48} height={48} className="w-full h-full" />
             </div>
-            <h1 className="text-xl font-bold text-gray-900">创建账号</h1>
-            <p className="text-gray-500 text-sm mt-1">注册后你的身份将被保存</p>
+            <h1 className="text-xl text-mist font-medium">创建账号</h1>
+            <p className="text-ash text-sm mt-1">注册后你的身份将被保存</p>
           </div>
 
           <form onSubmit={handleRegister} noValidate className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">手机号</label>
+              <label className="auth-label" htmlFor="reg-phone">
+                手机号
+              </label>
               <input
+                id="reg-phone"
                 type="tel"
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition"
+                className="auth-input"
                 placeholder="请输入手机号"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">真实姓名</label>
+              <label className="auth-label" htmlFor="reg-realname">
+                真实姓名
+              </label>
               <input
+                id="reg-realname"
                 type="text"
                 required
                 value={realName}
                 onChange={(e) => setRealName(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition"
+                className="auth-input"
                 placeholder="请输入真实姓名"
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">昵称</label>
+              <label className="auth-label" htmlFor="reg-name">
+                昵称
+              </label>
               <div className="relative">
                 <input
+                  id="reg-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-4 py-3 pr-12 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition"
+                  className="auth-input pr-12"
                   placeholder="给自己起个昵称"
                 />
                 <button
                   type="button"
                   onClick={() => setName(generateRandomName())}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-amber-500 hover:bg-amber-50 transition"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg text-flame hover:bg-flame/10 transition-colors cursor-pointer"
                   title="随机换一个昵称"
+                  aria-label="随机换一个昵称"
                 >
                   <RefreshCw className="w-4 h-4" />
                 </button>
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">密码</label>
+              <label className="auth-label" htmlFor="reg-password">
+                密码
+              </label>
               <PasswordInput
                 required
                 minLength={6}
@@ -152,33 +172,27 @@ export default function RegisterPage() {
               />
             </div>
 
-            {error && (
-              <div className="px-4 py-3 bg-red-50 text-red-600 rounded-xl text-sm">{error}</div>
-            )}
+            {error && <div className="auth-error">{error}</div>}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 font-semibold rounded-xl hover:shadow-lg hover:shadow-amber-400/30 transition-all disabled:opacity-50"
-            >
+            <button type="submit" disabled={loading} className="btn-flame">
               {loading ? '注册中…' : '创建并点亮萤火'}
             </button>
           </form>
 
-          <div className="mt-6 text-center text-sm text-gray-500">
+          <div className="mt-6 text-center text-sm text-ash">
             已有账号？
-            <Link href="/login" className="text-amber-600 hover:text-amber-700 font-medium ml-1">
+            <Link href="/login" className="auth-link font-medium ml-1">
               去登录
             </Link>
           </div>
           <div className="mt-3 text-center">
-            <Link href="/" className="text-sm text-gray-400 hover:text-gray-600">
+            <Link href="/" className="auth-muted-link">
               ← 返回首页
             </Link>
           </div>
         </div>
       </div>
-      <div className="absolute bottom-5 left-0 right-0 text-center">
+      <div className="absolute bottom-5 left-0 right-0 text-center z-10">
         <IcpFooter />
       </div>
     </div>

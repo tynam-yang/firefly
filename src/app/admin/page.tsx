@@ -37,6 +37,7 @@ import {
   Inbox,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
+import ThemeToggle from '@/components/ThemeToggle';
 
 const PAGE_SIZE = 20;
 
@@ -873,8 +874,8 @@ export default function AdminPage() {
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAFBFC]">
-        <Loader2 className="w-6 h-6 text-amber-500 animate-spin" />
+      <div className="night-ui night-shell min-h-screen flex items-center justify-center">
+        <Loader2 className="w-6 h-6 text-flame animate-spin" />
       </div>
     );
   }
@@ -893,9 +894,9 @@ export default function AdminPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAFBFC]">
+    <div className="night-ui night-shell min-h-screen">
       {/* 顶部栏 */}
-      <header className="bg-gradient-to-r from-indigo-950 to-indigo-900 text-white">
+      <header className="night-header text-white">
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl overflow-hidden">
@@ -907,13 +908,16 @@ export default function AdminPage() {
               <p className="text-[10px] sm:text-xs text-indigo-300 truncate">用户与群消息管理</p>
             </div>
           </div>
-          <button
-            onClick={handleLogout}
-            className="inline-flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-medium transition flex-shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-            <span className="hidden sm:inline">退出登录</span>
-          </button>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <ThemeToggle />
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-medium transition flex-shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">退出登录</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -1134,7 +1138,7 @@ export default function AdminPage() {
                 </select>
                 <button
                   type="submit"
-                  className="px-4 py-2.5 rounded-xl bg-indigo-950 text-white text-sm font-medium hover:bg-indigo-900 transition flex-shrink-0 whitespace-nowrap"
+                  className="press px-4 py-2.5 rounded-xl bg-flame text-[#1b1406] text-sm font-semibold hover:bg-flame-soft transition flex-shrink-0 whitespace-nowrap"
                 >
                   搜索
                 </button>
@@ -1301,12 +1305,12 @@ export default function AdminPage() {
         {/* 登录日志弹窗 */}
         {logUser && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
             onClick={() => setLogUser(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden w-full max-w-5xl max-h-[85vh] flex flex-col"
+              className="modal-card-in bg-white border border-gray-200 rounded-2xl shadow-xl overflow-hidden w-full max-w-5xl max-h-[85vh] flex flex-col"
             >
             <div className="p-4 border-b border-gray-100 flex items-center justify-between gap-3">
               <div>
@@ -1459,7 +1463,7 @@ export default function AdminPage() {
                 </div>
                 <button
                   type="submit"
-                  className="px-4 py-2.5 rounded-xl bg-indigo-950 text-white text-sm font-medium hover:bg-indigo-900 transition flex-shrink-0 whitespace-nowrap"
+                  className="press px-4 py-2.5 rounded-xl bg-flame text-[#1b1406] text-sm font-semibold hover:bg-flame-soft transition flex-shrink-0 whitespace-nowrap"
                 >
                   搜索
                 </button>
@@ -1671,7 +1675,7 @@ export default function AdminPage() {
                     onClick={() => loadFeedback(1, key)}
                     className={`px-3 py-1.5 rounded-lg font-medium transition ${
                       fbStatus === key
-                        ? 'bg-indigo-950 text-white'
+                        ? 'bg-flame text-[#1b1406]'
                         : 'text-gray-500 hover:bg-gray-100'
                     }`}
                   >
@@ -1778,7 +1782,7 @@ export default function AdminPage() {
                       <button
                         onClick={() => replyFeedback(item)}
                         disabled={fbReplyingId === item.id || !(fbReplies[item.id] ?? '').trim()}
-                        className="inline-flex items-center gap-1.5 shrink-0 h-8 px-3 rounded-lg bg-indigo-950 text-white text-xs font-medium hover:bg-indigo-900 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                        className="press inline-flex items-center gap-1.5 shrink-0 h-8 px-3 rounded-lg bg-flame text-[#1b1406] text-xs font-semibold hover:bg-flame-soft disabled:opacity-40 disabled:cursor-not-allowed transition"
                       >
                         {fbReplyingId === item.id ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2027,7 +2031,7 @@ export default function AdminPage() {
                   )}
                 </div>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  默认全部开启。关闭某项能力后，群内 @小助手 说到相关内容将不再回复。
+                  默认全部开启。关闭某项能力后，群内触发相关指令将不再回复。
                 </p>
               </div>
             </div>
@@ -2092,14 +2096,14 @@ export default function AdminPage() {
         {/* 群公告编辑弹窗：萤火虫大群公告只能在此发布 */}
         {announcementConv && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
             onClick={() => {
               if (!announcementSaving) setAnnouncementConv(null);
             }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6"
+              className="modal-card-in bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6"
             >
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-full bg-orange-50 flex items-center justify-center shrink-0">
@@ -2149,14 +2153,14 @@ export default function AdminPage() {
         {/* 封禁群确认弹窗：点击确认后才调用封禁接口 */}
         {banConfirm && (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
             onClick={() => {
               if (!banSubmitting) setBanConfirm(null);
             }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6"
+              className="modal-card-in bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6"
             >
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center shrink-0">

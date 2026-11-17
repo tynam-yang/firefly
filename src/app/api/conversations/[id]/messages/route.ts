@@ -4,7 +4,7 @@ import { isWorkingHours } from '@/lib/work-hours';
 import { moderateText, checkPolitical, checkSensitiveLink } from '@/lib/moderation';
 import { getCustomBlockedWords } from '@/lib/blocked-words';
 import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban';
-import { ensureBotMembership, ensureDailyBotMessage, maybeBotReply } from '@/lib/bot';
+import { ensureBotMembership, ensureDailyBotMessage, isBotCommandText, maybeBotReply } from '@/lib/bot';
 import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -272,8 +272,8 @@ export async function POST(
       (m) => m.content === finalContent && (m.imageUrl ?? null) === (image ?? null),
     );
 
-  // @机器人的指令（签到、打劫等）本身有每日次数限制，不按刷屏拦截
-  const isBotCommand = /@\s*(萤火虫小助手|小助手)/.test(text);
+  // 机器人指令（签到、打劫等）本身有每日次数限制，不按刷屏拦截
+  const isBotCommand = isBotCommandText(text, id);
 
   if (repeated && !isBotCommand) {
     return NextResponse.json(
@@ -342,7 +342,7 @@ export async function POST(
     data: { updatedAt: new Date() },
   });
 
-  // 公共大群里 @机器人 时自动回复
+  // 公共大群命中机器人指令（@机器人或签到/打劫等明确指令）时自动回复
   await maybeBotReply({
     conversationId: id,
     text: finalContent,

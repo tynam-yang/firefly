@@ -32,8 +32,10 @@ import {
   Megaphone,
   Bot,
   X,
+  MoonStar,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
+import ThemeToggle from '@/components/ThemeToggle';
 import type { MessageWithSender } from './types';
 
 type ConversationItem = {
@@ -239,10 +241,10 @@ function GroupAvatar({
   if (count === 0) {
     return (
       <div
-        className="rounded-lg bg-gradient-to-br from-indigo-400 to-purple-500 flex items-center justify-center flex-shrink-0"
+        className="rounded-lg border border-hair bg-panel-2 flex items-center justify-center flex-shrink-0"
         style={{ width: size, height: size }}
       >
-        <Users className="w-4 h-4 text-white" />
+        <Users className="w-4 h-4 text-flame" />
       </div>
     );
   }
@@ -288,7 +290,7 @@ function GroupAvatar({
 function BotAvatar({ size = 36 }: { size?: number }) {
   return (
     <div
-      className="rounded-md bg-gradient-to-br from-violet-500 to-fuchsia-500 flex items-center justify-center flex-shrink-0 text-white"
+      className="rounded-md border border-flame/25 bg-gradient-to-br from-[#2c2410] to-[#1a1608] flex items-center justify-center flex-shrink-0 text-flame"
       style={{ width: size, height: size }}
       title="AI 机器人"
     >
@@ -1395,19 +1397,23 @@ export default function ChatPage() {
 
   if (loading) {
     return (
-      <div className="h-dvh flex items-center justify-center bg-amber-50 text-amber-600">
+      <div className="night-shell h-dvh flex items-center justify-center text-flame tracking-[0.2em]">
         点亮萤火中…
       </div>
     );
   }
 
   if (!user) {
-    return <div className="h-dvh flex items-center justify-center">加载失败</div>;
+    return (
+      <div className="night-shell h-dvh flex items-center justify-center text-mist">
+        加载失败
+      </div>
+    );
   }
 
   if (!activeConv) {
     return (
-      <div className="h-dvh flex items-center justify-center text-gray-400 text-sm">
+      <div className="night-shell h-dvh flex items-center justify-center text-ash text-sm">
         暂无会话
       </div>
     );
@@ -1428,14 +1434,14 @@ export default function ChatPage() {
           .slice(0, 8);
 
   return (
-    <div className="h-dvh flex bg-gradient-to-br from-amber-50 via-white to-orange-50 relative">
+    <div className="night-ui night-shell h-dvh flex relative">
       {/* 下班禁用遮罩 */}
       {disabled && (
-        <div className="absolute inset-0 z-50 disabled-overlay flex flex-col items-center justify-center text-white">
-          <div className="text-6xl mb-4">🌙</div>
-          <div className="text-3xl font-bold mb-2">萤火虫已归林</div>
-          <div className="text-indigo-200 mb-6">{disabledText}</div>
-          <div className="text-indigo-300 text-sm max-w-md text-center leading-relaxed">
+        <div className="absolute inset-0 z-50 disabled-overlay flex flex-col items-center justify-center text-mist">
+          <MoonStar className="w-14 h-14 mb-5 text-flame firefly-glow" strokeWidth={1.4} />
+          <div className="text-3xl font-medium mb-2 tracking-wide">萤火虫已归林</div>
+          <div className="text-mist-2 mb-6">{disabledText}</div>
+          <div className="text-ash text-sm max-w-md text-center leading-relaxed">
             工具仅限上班时间（8:30-17:30）可用<br />
             现在是下班时间，请好好陪陪家人~
           </div>
@@ -1456,7 +1462,7 @@ export default function ChatPage() {
         className={`${
           sidebarOpen ? 'w-full md:w-[var(--sw)]' : 'w-0'
         } fixed md:relative inset-y-0 left-0 z-30 md:z-auto ${
-          resizing ? '' : 'transition-all duration-300'
+          resizing ? '' : 'transition-[width] duration-300 ease-out'
         } bg-white border-r border-gray-100 flex flex-col overflow-hidden flex-shrink-0`}
         onMouseEnter={() => setEdgeHover(true)}
         onMouseLeave={() => setEdgeHover(false)}
@@ -1505,7 +1511,10 @@ export default function ChatPage() {
                       className="fixed inset-0 z-30"
                       onClick={() => setShowSettingsMenu(false)}
                     />
-                    <div className="absolute right-0 top-9 z-40 w-36 py-1.5 rounded-xl bg-white border border-gray-100 shadow-lg">
+                    <div
+                      className="pop-in absolute right-0 top-9 z-40 w-36 py-1.5 rounded-xl bg-white border border-gray-100 shadow-lg"
+                      style={{ '--pop-origin': 'top right' } as React.CSSProperties}
+                    >
                       <button
                         onClick={() => {
                           setShowSettingsMenu(false);
@@ -1578,7 +1587,7 @@ export default function ChatPage() {
         </div>
 
         {/* 会话列表 */}
-        <div className="flex-1 overflow-y-auto px-3 pb-3 pt-3">
+        <div className="flex-1 overflow-y-auto hover-scroll px-3 pb-3 pt-3">
           {conversations.map((c) => (
             <div
               key={c.id}
@@ -1615,7 +1624,7 @@ export default function ChatPage() {
                 />
               ) : (
                 <div
-                  className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white text-xs flex-shrink-0"
+                  className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-700 to-teal-900 flex items-center justify-center text-moss text-xs flex-shrink-0"
                 >
                   <User className="w-4 h-4" />
                 </div>
@@ -1673,7 +1682,7 @@ export default function ChatPage() {
 
               {/* hover 操作：置顶 / 删除（未加入的公开群不显示，需先加入） */}
               {c.joined !== false && (
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 md:top-2 md:translate-y-0 flex items-center gap-1 md:gap-0.5 opacity-100 md:opacity-0 md:group-hover/conv:opacity-100 transition">
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 md:top-2 md:translate-y-0 flex items-center gap-1 md:gap-0.5 opacity-100 md:opacity-0 md:pointer-events-none md:group-hover/conv:opacity-100 md:group-hover/conv:pointer-events-auto transition">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1890,6 +1899,7 @@ export default function ChatPage() {
                 </span>
               )}
             </div>
+            <ThemeToggle />
           </div>
         </header>
 
@@ -1957,7 +1967,10 @@ export default function ChatPage() {
                         />
                       </div>
                       {user.isGuest && (
-                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-white shadow-sm select-none pointer-events-none">
+                        <span
+                          className="guest-badge"
+                          title="游客身份"
+                        >
                           游
                         </span>
                       )}
@@ -1990,7 +2003,10 @@ export default function ChatPage() {
                         />
                       </button>
                       {msg.sender.isGuest && (
-                        <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-bold leading-none flex items-center justify-center ring-2 ring-white shadow-sm select-none pointer-events-none">
+                        <span
+                          className="guest-badge"
+                          title="游客身份"
+                        >
                           游
                         </span>
                       )}
@@ -2018,20 +2034,12 @@ export default function ChatPage() {
                           el?.classList.add('ring-2', 'ring-amber-400');
                           setTimeout(() => el?.classList.remove('ring-2', 'ring-amber-400'), 2000);
                         }}
-                        className={`mb-1 max-w-full flex items-center gap-1.5 rounded-lg border-l-[3px] px-2.5 py-1.5 text-xs text-left transition-colors ${
-                          isMine
-                            ? 'border-amber-400 bg-white/80 hover:bg-white'
-                            : 'border-gray-300 bg-gray-100/80 hover:bg-gray-200/70'
-                        }`}
+                        className={`quote-chip ${isMine ? 'is-mine' : ''}`}
                       >
-                        <span
-                          className={`shrink-0 font-medium ${
-                            isMine ? 'text-amber-700' : 'text-gray-700'
-                          }`}
-                        >
+                        <span className="quote-chip-name">
                           {msg.replyTo.sender.name}
                         </span>
-                        <span className="truncate text-gray-500">
+                        <span className="quote-chip-text">
                           {msg.replyTo.content || '[图片]'}
                         </span>
                       </button>
@@ -2202,7 +2210,10 @@ export default function ChatPage() {
                     className="fixed inset-0 z-20"
                     onClick={() => setShowEmoji(false)}
                   />
-                  <div className="absolute bottom-full right-0 mb-2 w-[300px] max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-xl border border-gray-100 p-2 z-30">
+                  <div
+                    className="pop-in absolute bottom-full right-0 mb-2 w-[300px] max-w-[calc(100vw-2rem)] bg-white rounded-xl shadow-xl border border-gray-100 p-2 z-30"
+                    style={{ '--pop-origin': 'bottom right' } as React.CSSProperties}
+                  >
                     <div className="grid grid-cols-8 gap-0.5 max-h-56 overflow-y-auto overflow-x-hidden">
                       {EMOJIS.map((emoji) => (
                         <button
@@ -2220,7 +2231,10 @@ export default function ChatPage() {
                 </>
               )}
               {mentionCandidates.length > 0 && (
-                <div className="absolute bottom-full left-0 mb-2 w-64 max-h-56 overflow-y-auto bg-white rounded-xl shadow-xl border border-gray-100 py-1 z-30">
+                <div
+                  className="pop-in absolute bottom-full left-0 mb-2 w-64 max-h-56 overflow-y-auto bg-white rounded-xl shadow-xl border border-gray-100 py-1 z-30"
+                  style={{ '--pop-origin': 'bottom left' } as React.CSSProperties}
+                >
                   <div className="px-3 py-1.5 text-[11px] text-gray-400">选择群成员</div>
                   {mentionCandidates.map((m, i) => (
                     <button
@@ -2306,7 +2320,7 @@ export default function ChatPage() {
                 }
                 disabled={disabled || activeConv.banned}
                 rows={1}
-                className="w-full pl-3 md:pl-4 pr-24 md:pr-36 py-3 rounded-xl bg-gray-50 border border-gray-100 focus:border-amber-300 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm transition disabled:bg-gray-100 disabled:text-gray-400"
+                className="composer-input w-full pl-3 md:pl-4 pr-24 md:pr-36 py-3 rounded-xl bg-gray-50 border border-gray-100 focus:border-amber-300 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm transition disabled:bg-gray-100 disabled:text-gray-400"
                 style={{ minHeight: '48px', maxHeight: '120px' }}
               />
               <div className="absolute right-1 md:right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 md:gap-1">
@@ -2365,7 +2379,7 @@ export default function ChatPage() {
                     sending ||
                     (!!pendingImage && !pendingImage.url)
                   }
-                  className="w-8 h-8 flex items-center justify-center rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 shadow-sm hover:shadow-md hover:shadow-amber-400/30 disabled:opacity-30 disabled:shadow-none transition"
+                  className="press w-8 h-8 flex items-center justify-center rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 shadow-sm hover:shadow-md hover:shadow-amber-400/30 disabled:opacity-30 disabled:shadow-none transition"
                   title="发送"
                 >
                   <Send className="w-4 h-4" />
@@ -3301,7 +3315,7 @@ function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+      className="modal-backdrop-in fixed inset-0 z-40 bg-black/40 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
       onMouseDown={(e) => {
         backdropDown.current = e.target === e.currentTarget;
       }}
@@ -3314,7 +3328,7 @@ function Modal({
       }}
     >
       <div
-        className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-4 md:p-6 max-h-[90dvh] overflow-y-auto"
+        className="modal-card-in bg-white rounded-3xl shadow-2xl w-full max-w-md p-4 md:p-6 max-h-[90dvh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5">

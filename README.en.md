@@ -4,7 +4,7 @@
 
 > An online chat tool for the workplace — light up at sunrise, rest at sundown 🕯️
 
-A lightweight, minimal team chat application featuring group chats, direct messages, guest identities, message replies, image sharing, user feedback and abuse reports, with a fully built-in admin dashboard.
+A lightweight, minimal team chat application with a "Night Forest Firefly" dark theme and a switchable daylight theme, featuring group chats, direct messages, guest identities, message replies, image sharing, user feedback and abuse reports, with a fully built-in admin dashboard.
 
 ## ✨ Features
 
@@ -14,14 +14,15 @@ A lightweight, minimal team chat application featuring group chats, direct messa
 - 🖼️ **Rich Messages** — Image sharing (PNG / JPG / GIF / WEBP, ≤ 5MB), threaded message replies
 - 📢 **Unread / Pin** — Conversation list shows unread count, supports pinning and hiding (auto-restore when the other side sends a new message)
 - 📝 **Feedback & Reports** — Logged-in users can submit feedback or report abusive content; admins review and reply
-- 🤖 **In-Group Bot** — Firefly Assistant: small talk, time reporting, feature guide, issue collection, daily tips
+- 🤖 **In-Group Bot** — Firefly Assistant: send check-in, heist, points, idiom-chain and riddle commands directly without @-mentioning it; mention it for small talk, time reporting, feature guide, issue collection and daily tips
 - 🪙 **Points System** — Earn points from check-ins and word/riddle games, gift points, daily heist, personal rank & leaderboard
 - 🛡️ **Content Moderation** — Built-in plus admin-managed blocked words, auto-masked on match; severe violations trigger backend alerts
 - ↩️ **Message Recall** — Users can recall their own messages within 2 minutes; the super admin can recall any message
 - 👑 **Super Admin** — Recall any message and ban any user (with IP ban) right from the chat page; numeric user IDs in the admin dashboard
 - 📱 **Mobile Ready** — Fully responsive layout with iOS safe-area support and guest badges on avatars
 - 🔒 **Admin Dashboard** — Numeric user IDs, user management, bans/unbans, group moderation, message monitoring, login logs (with city), bot settings, blocked-word management
-- 🌙 **Flat & Friendly UI** — Firefly mascot logo, soft warm-yellow palette, clean and youthful interface
+- 🌗 **Dark / Light Themes** — Default "Night Forest Firefly" dark green night, plus a paper-white daylight theme; one-click switch in the header, preference remembered
+- 🎨 **Interaction Details** — Unified easing curves, button press feedback, popovers expanding from their trigger, hover-only scrollbars, and reduced-motion support
 
 ## 🧱 Tech Stack
 
@@ -37,11 +38,12 @@ A lightweight, minimal team chat application featuring group chats, direct messa
 ## 📁 Project Structure
 
 ```
-irefly/
+firefly/
 ├── prisma/
 │   └── schema.prisma          # Database schema
 ├── public/
-│   └── icon.svg               # Firefly mascot logo
+│   ├── icon.svg               # Firefly mascot logo
+│   └── screenshots/           # README screenshots
 ├── scripts/
 │   └── server.sh              # start / restart / stop / status helper
 ├── ssl/                       # HTTPS certificates (server.pem / server.key)
@@ -67,9 +69,9 @@ irefly/
 │   │       ├── upload/        # General image upload
 │   │       ├── work-status/   # Work-hours status query
 │   │       └── admin/         # Admin-only endpoints
-│   ├── components/            # Reusable components (UserAvatar, PasswordInput, etc.)
+│   ├── components/            # Reusable components (UserAvatar, PasswordInput, ThemeToggle, etc.)
 │   └── lib/                   # Utilities + Prisma Client
-├── .env                        # Env vars (DATABASE_URL, ADMIN_PASSWORD, NEXT_PUBLIC_ICP)
+├── .env                        # Env vars (DATABASE_URL, AUTH_SECRET, WORK_*, etc.)
 ├── package.json
 └── next.config.ts
 ```
@@ -93,11 +95,22 @@ npm install
 Copy the `.env` file and fill in the values:
 
 ```env
-# Database connection (SQLite by default, no extra setup needed)
-DATABASE_URL="file:./prisma/dev.db"
+# Database connection (SQLite; path is relative to the prisma/ directory)
+DATABASE_URL="file:./dev.db"
 
-# Admin password (used at /admin/login, defaults to firefly-admin; please change it)
+# Session JWT secret (required, use a random string of 32+ characters)
+AUTH_SECRET="replace-with-a-random-string"
+
+# Public site URL (used for share links, etc.)
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+
+# Admin password (used at /admin/login; if unset, a one-time random password is printed on startup)
 ADMIN_PASSWORD="firefly-admin"
+
+# Work hours (decimals supported, 8.5 means 8:30)
+WORK_START_HOUR=8.5
+WORK_END_HOUR=17.5
+WORK_DAYS=1,2,3,4,5
 
 # ICP filing number (optional, hidden if not configured)
 NEXT_PUBLIC_ICP="陕ICP备xxxxx号"
@@ -184,20 +197,30 @@ No manual migration or rebuild needed — the script handles both. If a change i
 
 ### 🏠 Landing Page
 
-Brand intro featuring the firefly mascot, the app slogan "light up at sunrise, rest at sundown", and three feature cards — limited work-hours availability, random guest identity, auto-disable after hours.
+A "Night Forest Firefly" brand page: deep forest-green night with drifting fireflies, serif headings paired with sans-serif body text, a lantern card on the right, and three feature notes — work-hours only, random guest identity, auto-close after hours. The theme toggle sits in the top-right corner.
 
-![Home](public/screenshots/01-home.png)
+![Home (dark)](public/screenshots/01-home.png)
+
+Mobile:
+
+![Home (mobile)](public/screenshots/01-home-mobile.png)
+
+### 🌗 Dark / Light Themes
+
+Ships with the "Night Forest Firefly" dark theme by default; one click switches to a paper-white daylight theme. The preference is stored in localStorage and restored on reload, across the landing page, auth pages, chat and admin, with no flash on first paint.
+
+![Home (light)](public/screenshots/01-home-light.png) ![Chat (light)](public/screenshots/05-chat-light.png)
 
 ### 🔐 Sign In / Sign Up / Forgot Password
 
-Consistent two-column layout (brand panel on the left, form on the right), collapses to a single column on narrow screens.
+Consistent two-column layout (brand panel on the left, form on the right), collapsing to a single column on narrow screens. Inputs, buttons and error messages follow the active theme.
 
 ![Login](public/screenshots/02-login.png) ![Register](public/screenshots/03-register.png) ![Forgot](public/screenshots/04-forgot.png)
 
 ### 💬 Chat (Core Page)
 
-Left sidebar: avatar / nickname + settings menu (top), conversation list (unread counts, pinning, hover actions), create-group / discover-group / DM buttons (icons only) at the bottom.
-Main area: conversation header, message list with day dividers and hover-reveal time + copy button, composer supporting @-mentions, emoji picker, image upload, and paste-to-send.
+Left sidebar: avatar / nickname + settings menu, conversation list (unread counts, pinning, hover-only actions and scrollbar).
+Main area: conversation header, message list with day dividers, high-contrast quote blocks, hover-reveal time and copy button, plus a composer supporting @-mentions, emoji picker, image upload and paste-to-send.
 
 **Desktop**
 
@@ -211,7 +234,7 @@ Fully responsive on mobile: sidebar collapses, conversation list fills the scree
 
 ### 📊 Admin Dashboard
 
-User management (filter by guest/registered, normal/banned, ban/unban), group moderation, feedback & report list, risk alerts, login-log modal.
+The dark dashboard also supports light mode: user management (filters, ban/unban), group moderation, feedback & reports, risk alerts, login logs, blocked words and bot settings.
 
 ![Admin](public/screenshots/06-admin.png)
 
@@ -226,11 +249,12 @@ User management (filter by guest/registered, normal/banned, ban/unban), group mo
 | Forgot password | Reset by matching phone + real name |
 | Group chats | Create public (visible to everyone) or private groups with join approvals |
 | Direct messages | Click an avatar to start a DM; each user pair maps to exactly one conversation |
-| Messages | Text / image / reply-to; hover a message to see the full timestamp and a copy button |
+| Messages | Text / image / reply-to; quote blocks stay legible in both themes; hover a message to see the full timestamp and a copy button |
 | Message recall | Recall your own messages within 2 minutes; the super admin can recall any message |
 | Mentions | Highlighted @-mentions; typing @ suggests the assistant first |
-| Group bot | @assistant for small talk, check-ins, idiom chains, riddles, time reporting, points, leaderboard, heists, gifting and issue collection |
+| Group bot | Check-in, heist, points, leaderboard, idiom chain, riddles and time reporting work without @-mentioning it; mention the assistant for small talk, feature guide and issue collection |
 | Points | Registered users start with 100 points; earn via check-ins/games/gifts, 5 heists per day; guests excluded |
+| Themes | One-click switch between "Night Forest Firefly" dark and daylight light; preference persisted with no first-paint flash |
 | Emoji & mentions | 88 built-in emojis; @-mention with member autocomplete |
 | Feedback & reports | Submit text + screenshots, view processing status in "My Records" |
 | Status indicator | Small dot next to the avatar shows work status; hover reveals countdown |
@@ -251,16 +275,15 @@ User management (filter by guest/registered, normal/banned, ban/unban), group mo
 
 ## 🕒 Work-Hours Configuration
 
-Open by default on weekdays (Mon–Fri) 8:30 – 17:30. Adjust in the `SystemConfig` table:
+Open by default on weekdays (Mon–Fri) 8:30 – 17:30. Adjust via environment variables and restart the service:
 
-```prisma
-model SystemConfig {
-  id        String   @id @default("work-hours")
-  workStart Int      @default(9)   // Start hour
-  workEnd   Int      @default(18)  // End hour
-  workDays  String   @default("1,2,3,4,5") // Weekdays, 0 = Sunday
-}
+```env
+WORK_START_HOUR=8.5   # Start hour, decimals supported (8.5 = 8:30)
+WORK_END_HOUR=17.5    # End hour
+WORK_DAYS=1,2,3,4,5   # Weekdays, 0 = Sunday
 ```
+
+Outside work hours the message API rejects sends and the UI shows "The fireflies have gone home". Work status (including the end-of-day countdown) is served by `/api/work-status`.
 
 ## 📝 Database Models
 
