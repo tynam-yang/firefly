@@ -346,6 +346,13 @@ function isImplicitCommand(text: string, conversationId: string): boolean {
   if (/^(讲个?笑话|来个笑话|说个笑话)$/.test(plain)) return true;
   // 接龙进行中：四个字直接当作接龙答案
   if (getChain(conversationId) && /^[\u4e00-\u9fff]{4}$/.test(plain)) return true;
+  // 接龙进行中：下一个 / 换个，由机器人换一个成语继续
+  if (
+    getChain(conversationId) &&
+    /^(下一个|下一条|换一个|换个|换一个成语|再来一个|换一个吧)$/.test(plain)
+  ) {
+    return true;
+  }
   // 脑筋急转弯进行中：短句直接当作答案
   if (
     getRiddle(conversationId) &&
@@ -643,6 +650,19 @@ export async function buildBotReply(
   }
   // 接龙进行中：校验用户接的成语
   if (chain && settings.games) {
+    // 「下一个 / 换个」：机器人再出一个成语，换新的尾字继续
+    if (/^(下一个|下一条|换一个|换个|换一个成语|再来一个|换一个吧)$/.test(body)) {
+      const lastChar = chain.last.slice(-1);
+      const next = nextChainIdiom(chain, lastChar);
+      if (!next) {
+        chainGames.delete(conversationId);
+        return `${at}「${lastChar}」字开头的成语我想不出新的啦，这局算你赢～\n再来一局说「成语接龙」～`;
+      }
+      chain.used.add(next);
+      chain.last = next;
+      chain.expiresAt = Date.now() + CHAIN_TTL;
+      return `${at}好，换一个：${next}\n轮到你了，请接「${next.slice(-1)}」字开头的成语～`;
+    }
     if (idiom) {
       const lastChar = chain.last.slice(-1);
       if (!IDIOM_SET.has(idiom)) {
