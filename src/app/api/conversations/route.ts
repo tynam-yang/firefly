@@ -192,7 +192,11 @@ export async function GET() {
       senderId: { not: user.id },
     };
     if (lastReadAt) where.createdAt = { gt: lastReadAt };
-    (item as any).unreadCount = await prisma.message.count({ where });
+    // 私聊消息存在 PrivateMessage 表，群聊存在 Message 表
+    (item as any).unreadCount =
+      item.type === 'private'
+        ? await prisma.privateMessage.count({ where })
+        : await prisma.message.count({ where });
   }
 
   // 置顶会话排在最前，其余按最后活跃时间倒序
