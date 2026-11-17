@@ -64,6 +64,11 @@ export async function GET() {
         orderBy: { createdAt: 'desc' },
         include: { sender: { select: { name: true } } },
       },
+      privateMessages: {
+        take: 1,
+        orderBy: { createdAt: 'desc' },
+        include: { sender: { select: { name: true } } },
+      },
     },
     orderBy: { updatedAt: 'desc' },
   });
@@ -80,6 +85,11 @@ export async function GET() {
         include: { user: true },
       },
       messages: {
+        take: 1,
+        orderBy: { createdAt: 'desc' },
+        include: { sender: { select: { name: true } } },
+      },
+      privateMessages: {
         take: 1,
         orderBy: { createdAt: 'desc' },
         include: { sender: { select: { name: true } } },
@@ -127,7 +137,8 @@ export async function GET() {
     .filter((c) => !hiddenIds.has(c.id))
     .map((c) => {
     const joined = c.type === 'private' || c.members.some((m) => m.userId === user.id);
-    const lastMsg = c.messages[0];
+    // 私聊消息存在 PrivateMessage 表，群聊存在 Message 表
+    const lastMsg = c.type === 'private' ? c.privateMessages[0] : c.messages[0];
     const lastReadAt = myMemberships.get(c.id);
     return {
       id: c.id,
