@@ -39,8 +39,8 @@ export default function AdminLoginPage() {
       setError('验证码加载失败，请点击图片刷新后重试');
       return;
     }
-    if (captchaCode.trim().length !== 4) {
-      setError('请输入 4 位验证码');
+    if (captchaCode.trim().length !== 5) {
+      setError('请输入 5 位验证码');
       return;
     }
     submittingRef.current = true;
@@ -103,26 +103,26 @@ export default function AdminLoginPage() {
                 required
                 value={captchaCode}
                 onChange={(e) =>
-                  setCaptchaCode(e.target.value.replace(/\s/g, '').toUpperCase().slice(0, 4))
+                  setCaptchaCode(e.target.value.replace(/\s/g, '').toUpperCase().slice(0, 5))
                 }
-                maxLength={4}
+                maxLength={5}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="4 位字符"
+                placeholder="5 位字符"
                 className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-gray-200 focus:border-amber-300 focus:ring-2 focus:ring-amber-100 outline-none text-sm tracking-widest uppercase"
               />
               <button
                 type="button"
                 onClick={loadCaptcha}
                 title="看不清？换一张"
-                className="shrink-0 h-[46px] w-[122px] rounded-xl border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center hover:border-amber-300 transition-colors"
+                className="shrink-0 h-[50px] w-[150px] rounded-xl border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center hover:border-amber-300 transition-colors"
               >
                 {captcha ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={captcha.image}
                     alt="验证码，点击换一张"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-contain"
                   />
                 ) : (
                   <span className="text-xs text-gray-400">加载中…</span>
