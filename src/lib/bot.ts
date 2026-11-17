@@ -5,6 +5,9 @@
 import { prisma } from './prisma';
 import { getWorkSchedule } from './work-hours';
 import { getBotSettings, type BotSettings } from './bot-settings';
+import { IDIOM_POOL } from './idiom-data';
+import { JOKES } from './joke-data';
+import { RIDDLES, type Riddle } from './riddle-data';
 import {
   CHECK_IN_POINTS,
   CHAIN_POINTS,
@@ -56,37 +59,16 @@ function dailyHintText(settings: BotSettings) {
 我是机器人，回复由固定规则生成，请多包涵~`;
 }
 
-// 成语接龙词库（常用四字成语，用于接龙与校验）
-const IDIOMS = [
-  '一心一意', '意气风发', '发扬光大', '大器晚成', '成千上万',
-  '万紫千红', '红光满面', '面面俱到', '到此为止', '止于至善',
-  '善始善终', '终身大事', '事半功倍', '倍道兼行', '行云流水',
-  '水到渠成', '成家立业', '业精于勤', '勤能补拙', '拙嘴笨舌',
-  '舌战群儒', '儒雅风流', '流连忘返', '返老还童', '童言无忌',
-  '一鸣惊人', '人山人海', '海阔天空', '空前绝后', '后来居上',
-  '上善若水', '水落石出', '出人头地', '地大物博', '博学多才',
-  '才华横溢', '溢于言表', '表里如一', '一如既往', '往事如烟',
-  '烟消云散', '散兵游勇', '勇往直前', '前赴后继', '继往开来',
-  '来日方长', '长驱直入', '入木三分', '分秒必争', '争先恐后',
-  '后生可畏', '畏首畏尾', '尾大不掉', '掉以轻心', '心旷神怡',
-  '怡然自得', '得心应手', '手到擒来', '来者不拒', '拒之门外',
-  '外强中干', '干柴烈火', '火上浇油', '油嘴滑舌', '舌灿莲花',
-  '花好月圆', '圆满成功', '功成名就', '就事论事', '胸有成竹',
-  '竹报平安', '安居乐业', '画龙点睛', '守株待兔', '兔死狐悲',
-  '悲欢离合', '合情合理', '理直气壮', '壮志凌云', '云开见日',
-  '日新月异', '异想天开', '开天辟地', '地久天长', '长话短说',
-  '说一不二', '二话不说', '说三道四', '四面楚歌', '歌舞升平',
-  '平步青云', '云淡风轻', '轻描淡写', '百发百中', '中流砥柱',
-  '马到成功', '功败垂成', '成竹在胸', '胸怀大志', '志同道合',
-  '合而为一', '一举两得', '得道多助', '助人为乐', '乐此不疲',
-  '疲于奔命', '命中注定', '定国安邦', '风调雨顺', '顺理成章',
-  '温故知新', '新陈代谢', '谢天谢地', '地灵人杰', '物美价廉',
-  '廉洁奉公', '公事公办', '道听途说', '说长道短', '短兵相接',
-  '接二连三', '三心二意', '意味深长', '长年累月', '月下老人',
-  '人定胜天', '天马行空', '空穴来风', '风吹草动', '动人心弦',
-  '弦外之音', '音容笑貌', '貌合神离', '离经叛道',
-];
-const IDIOM_SET = new Set(IDIOMS);
+// 成语词库：共 3 万条，前 600 条为高频常用成语（用于开局），其余用于校验与接龙
+const IDIOM_COMMON_COUNT = 600;
+const IDIOM_SET = new Set(IDIOM_POOL);
+// 首字 → 候选成语，接龙时按尾字直接取，避免每次全量过滤
+const IDIOM_BY_FIRST = new Map<string, string[]>();
+for (const idiom of IDIOM_POOL) {
+  const list = IDIOM_BY_FIRST.get(idiom[0]);
+  if (list) list.push(idiom);
+  else IDIOM_BY_FIRST.set(idiom[0], [idiom]);
+}
 
 // 成语接龙状态：按会话保存，多人共玩一条龙
 type ChainState = { last: string; used: Set<string>; expiresAt: number };
@@ -94,46 +76,34 @@ const chainGames = new Map<string, ChainState>();
 const CHAIN_TTL = 2 * 60 * 60 * 1000; // 2 小时
 
 // 脑筋急转弯
-type Riddle = { question: string; answer: string; keywords: string[] };
-const RIDDLES: Riddle[] = [
-  { question: '什么东西越洗越脏？', answer: '水', keywords: ['水'] },
-  { question: '什么东西天气越热，爬得越高？', answer: '温度计里的水银柱', keywords: ['温度计', '水银'] },
-  { question: '什么车子寸步难行？', answer: '风车', keywords: ['风车'] },
-  { question: '什么人不怕冷？', answer: '雪人', keywords: ['雪人'] },
-  { question: '什么东西有头无脚？', answer: '砖头', keywords: ['砖头'] },
-  { question: '什么东西打破了才能用？', answer: '鸡蛋', keywords: ['鸡蛋', '蛋'] },
-  { question: '什么书在书店里买不到？', answer: '秘书', keywords: ['秘书'] },
-  { question: '什么东西晚上才会长出尾巴？', answer: '流星', keywords: ['流星'] },
-  { question: '大象的左耳朵像什么？', answer: '像它的右耳朵', keywords: ['右耳', '右耳朵'] },
-  { question: '什么水永远用不完？', answer: '口水', keywords: ['口水'] },
-  { question: '什么东西有五个头，但人一点也不觉得奇怪？', answer: '手（五个手指头）', keywords: ['手', '手指'] },
-  { question: '什么动物最容易摔倒？', answer: '狐狸，因为脚滑（狡猾）', keywords: ['狐狸'] },
-  { question: '什么水果最忙？', answer: '芒果，因为它很“忙”', keywords: ['芒果'] },
-  { question: '什么布剪不断？', answer: '瀑布', keywords: ['瀑布'] },
-  { question: '什么人一年只工作一天？', answer: '圣诞老人', keywords: ['圣诞老人', '圣诞'] },
-  { question: '什么东西越分享越多？', answer: '快乐', keywords: ['快乐', '开心'] },
-  { question: '什么门永远关不上？', answer: '球门', keywords: ['球门'] },
-  { question: '什么字大家都会念错？', answer: '「错」字', keywords: ['错字', '错'] },
-  { question: '什么东西倒立以后会增加一半？', answer: '数字 6', keywords: ['6', '六'] },
-  { question: '小明从一楼跳下来，为什么一点事都没有？', answer: '他是从一楼的第一级台阶往下跳的', keywords: ['台阶', '一级', '一楼台阶'] },
-];
 type RiddleState = { riddle: Riddle; expiresAt: number };
 const riddleGames = new Map<string, RiddleState>();
 const RIDDLE_TTL = 30 * 60 * 1000; // 30 分钟
 
-const JOKES = [
-  '为什么程序员总是分不清万圣节和圣诞节？因为 Oct 31 == Dec 25。',
-  '老板问我最大的缺点是什么，我说：太诚实。老板说：我不觉得啊。我说：我没问你。',
-  '一只蚂蚁在沙漠里走，为什么身后留下一串字？因为它在写日记。',
-  '什么动物最没有方向感？麋鹿，因为它总是迷路。',
-  '蜗牛为什么爬得那么慢？因为它不想闯红灯。',
-  '鱼为什么不上岸？因为岸上有猫。',
-  '老师让用「果然」造句，小明说：我先吃水果，然后喝水。',
-  '为什么手机总是很累？因为它每天都在被“充”电。',
-];
-
 function pick<T>(list: T[]): T {
   return list[Math.floor(Math.random() * list.length)];
+}
+
+// 同一会话内避免重复：记录最近抽到的 200 条，保证 200 次内不出现重复
+const RECENT_PICK_LIMIT = 200;
+const recentPicks = new Map<string, { joke: string[]; riddle: string[] }>();
+
+function pickFresh<T>(
+  list: T[],
+  key: string,
+  kind: 'joke' | 'riddle',
+  idOf: (item: T) => string,
+): T {
+  if (recentPicks.size > 500) recentPicks.clear();
+  const state = recentPicks.get(key) ?? { joke: [], riddle: [] };
+  recentPicks.set(key, state);
+  const recent = state[kind];
+  const fresh = list.filter((item) => !recent.includes(idOf(item)));
+  const chosen = pick(fresh.length ? fresh : list);
+  recent.unshift(idOf(chosen));
+  const keep = Math.min(RECENT_PICK_LIMIT, Math.max(1, list.length - 1));
+  if (recent.length > keep) recent.length = keep;
+  return chosen;
 }
 
 function getChain(key: string) {
@@ -147,7 +117,10 @@ function getChain(key: string) {
 }
 
 function startChain(key: string) {
-  const last = pick(IDIOMS);
+  // 开局只用常用成语，并优先选尾字还有下文的，避免一开局就卡死
+  const common = IDIOM_POOL.slice(0, IDIOM_COMMON_COUNT);
+  const alive = common.filter((idiom) => (IDIOM_BY_FIRST.get(idiom.slice(-1)) ?? []).length > 0);
+  const last = pick(alive.length ? alive : common);
   const state: ChainState = {
     last,
     used: new Set([last]),
@@ -158,10 +131,23 @@ function startChain(key: string) {
 }
 
 function nextChainIdiom(state: ChainState, char: string) {
-  const candidates = IDIOMS.filter(
-    (idiom) => idiom.startsWith(char) && !state.used.has(idiom),
+  const candidates = (IDIOM_BY_FIRST.get(char) ?? []).filter(
+    (idiom) => !state.used.has(idiom),
   );
-  return candidates.length ? pick(candidates) : null;
+  if (!candidates.length) return null;
+  // 按「尾字还能接多少条」打分，在前 5 名里随机：既不容易走进死路，又保留变化
+  const scored = candidates
+    .map((idiom) => ({
+      idiom,
+      score: (IDIOM_BY_FIRST.get(idiom.slice(-1)) ?? []).filter(
+        (next) => next !== idiom && !state.used.has(next),
+      ).length,
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map((item) => item.idiom);
+  return pick(scored.length ? scored : candidates);
 }
 
 function getRiddle(key: string) {
@@ -564,14 +550,15 @@ export async function buildBotReply(
     )
   ) {
     if (!settings.games) return null;
-    const riddle = pick(RIDDLES);
+    const riddle = pickFresh(RIDDLES, conversationId, 'riddle', (r) => r.question);
     if (conversationId) {
       riddleGames.set(conversationId, {
         riddle,
         expiresAt: Date.now() + RIDDLE_TTL,
       });
     }
-    return `${at}🤔 脑筋急转弯：${riddle.question}\n直接猜，或回复「答案」揭晓～`;
+    const label = riddle.kind === 'char' ? '猜字谜' : '脑筋急转弯';
+    return `${at}🤔 ${label}：${riddle.question}\n直接猜，或回复「答案」揭晓～`;
   }
   // 揭晓答案
   if (/(答案|公布|揭晓|不知道)/.test(t)) {
@@ -587,7 +574,7 @@ export async function buildBotReply(
   // 讲笑话
   if (/(笑话|逗我|乐子|无聊)/.test(t)) {
     if (!settings.games) return null;
-    return `${at}😄 ${pick(JOKES)}\n还想听就说「讲个笑话」。`;
+    return `${at}😄 ${pickFresh(JOKES, conversationId, 'joke', (j) => j)}\n还想听就说「讲个笑话」。`;
   }
 
   // 报时 + 下班倒计时
