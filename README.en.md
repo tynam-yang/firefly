@@ -38,6 +38,11 @@ irefly/
 │   └── schema.prisma          # Database schema
 ├── public/
 │   └── icon.svg               # Firefly mascot logo
+├── scripts/
+│   └── server.sh              # start / restart / stop / status helper
+├── ssl/                       # HTTPS certificates (server.pem / server.key)
+├── uploads/                   # Runtime image uploads (not in git)
+├── server.js                  # Custom HTTP + HTTPS server entry
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx           # Landing page (brand intro + guest enter)
@@ -51,7 +56,7 @@ irefly/
 │   │   │   └── page.tsx       # Admin dashboard
 │   │   └── api/               # All backend endpoints (Next.js Route Handlers)
 │   │       ├── auth/          # Sign-in / Register / Guest / Reset password
-│   │       ├── conversations/ # Conversation CRUD, messages, members
+│   │       ├── conversations/ # Conversation CRUD, messages, members, announcements
 │   │       ├── groups/        # Join approvals
 │   │       ├── private/       # DM creation
 │   │       ├── feedback/      # Feedback & report submission, image upload
@@ -97,28 +102,77 @@ NEXT_PUBLIC_ICP="陕ICP备xxxxx号"
 ### 3. Initialize the database
 
 ```bash
-npx prisma migrate dev --name init
+npx prisma db push
+npx prisma generate
 ```
+
+> This project syncs the schema with `prisma db push` (no migrations folder). The startup script runs both commands automatically before every start / restart, so you normally never run them by hand.
 
 ### 4. Start the dev server
 
 ```bash
-npm run dev
+npm run dev        # HTTPS 80 / 443 (needs root)
+npm run dev:http   # HTTP 3000
+npm run dev:alt    # HTTPS 3000 / 3443 (no sudo)
 ```
 
-Access URLs:
+Access URLs (example: `dev:http`):
 
-- User app: http://localhost:80
-- Admin dashboard: http://localhost:80/admin/login
+- User app: http://localhost:3000
+- Admin dashboard: http://localhost:3000/admin/login
 
-### 5. Production build
+### 5. Production
+
+Foreground (stops when the terminal closes):
 
 ```bash
 npm run build
-npm run start
+npm run start        # HTTPS 80 / 443 (needs root)
+npm run start:http   # HTTP 80
+npm run start:alt    # HTTPS 3000 / 3443 (no sudo)
+```
+
+Background daemon (keeps running after the terminal closes):
+
+```bash
+npm run start:daemon   # production HTTPS 3000 / 3443
+npm run restart        # restart, defaults to production HTTPS 80 / 443 (needs root)
+npm run stop           # stop
+npm run status         # show status and log path
+```
+
+If the service runs on 3000 / 3443, pass the same port combo when restarting, otherwise it falls back to 80 / 443:
+
+```bash
+bash scripts/server.sh restart prod alt
+```
+
+Before every start / restart, [scripts/server.sh](scripts/server.sh) runs:
+
+1. `npx prisma db push --skip-generate` — sync the database schema
+2. `npx prisma generate` — regenerate Prisma Client
+3. `npm run build` — rebuild for production (prod mode only)
+
+You can also pass the mode and port combo explicitly:
+
+```bash
+bash scripts/server.sh start prod https   # default: HTTPS 80 / 443
+bash scripts/server.sh start prod alt     # HTTPS 3000 / 3443
+bash scripts/server.sh start prod http    # HTTP 80
+bash scripts/server.sh start dev alt      # dev HTTPS 3000 / 3443
 ```
 
 Binds to `0.0.0.0` by default, accessible from the local network.
+
+### 6. Updating a deployment
+
+```bash
+git pull
+npm install      # only when dependencies change
+npm run restart
+```
+
+No manual migration or rebuild needed — the script handles both. If a change is destructive (dropping a column, altering a type), `db push` fails safely and aborts the start instead of wiping data.
 
 ## 🖼️ Screenshots
 

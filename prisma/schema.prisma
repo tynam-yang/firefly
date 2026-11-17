@@ -90,6 +90,9 @@ model Conversation {
   privatePair      String?   @unique
   banned           Boolean   @default(false) // 后台封禁
   bannedAt         DateTime?
+  announcement     String? // 群公告：每个群仅保留一条，再次发布即覆盖
+  announcementAt   DateTime?
+  announcementBy   String? // 发布者名称，后台发布记为「管理员」
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   deletedAt        DateTime?

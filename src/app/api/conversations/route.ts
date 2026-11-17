@@ -90,12 +90,30 @@ export async function GET() {
     (c) => c.members.length !== 2 || c.members.some((m) => m.userId === user.id),
   );
   const allConvs = [...visibleGroupConvs, ...privateConvs];
+
+  // 今日发言人数：统计当天在群内发过消息的去重人数
+  const dayStart = new Date();
+  dayStart.setHours(0, 0, 0, 0);
+  const todaySpeakers = new Map<string, number>();
+  const groupIds = visibleGroupConvs.map((c) => c.id);
+  if (groupIds.length > 0) {
+    const speakers = await prisma.message.groupBy({
+      by: ['conversationId', 'senderId'],
+      where: { conversationId: { in: groupIds }, createdAt: { gte: dayStart } },
+    });
+    for (const s of speakers) {
+      todaySpeakers.set(s.conversationId, (todaySpeakers.get(s.conversationId) ?? 0) + 1);
+    }
+  }
+
   const myMemberships = new Map<string, Date | null>();
   const pinnedMap = new Map<string, boolean>();
   const hiddenIds = new Set<string>();
+  const roleMap = new Map<string, string | null>();
   for (const c of allConvs) {
     const me = c.members.find((m) => m.userId === user.id);
     myMemberships.set(c.id, me?.lastReadAt ?? null);
+    roleMap.set(c.id, me?.role ?? null);
     if (me?.pinnedAt) pinnedMap.set(c.id, true);
     if (me?.hiddenAt) hiddenIds.add(c.id);
   }
@@ -115,9 +133,21 @@ export async function GET() {
       isPublic: c.isPublic,
       requireApprove: c.requireApprove,
       memberCount: c.members.length,
+      // 当天发言人数（去重），私聊恒为 0
+      todaySpeakers: c.type === 'group' ? (todaySpeakers.get(c.id) ?? 0) : 0,
       joined,
       pinned: pinnedMap.get(c.id) ?? false,
       banned: c.banned,
+      myRole: roleMap.get(c.id) ?? null,
+      // 群公告：每个群仅一条，无公告时为 null
+      announcement:
+        c.type === 'group' && c.announcement
+          ? {
+              content: c.announcement,
+              createdAt: c.announcementAt,
+              by: c.announcementBy,
+            }
+          : null,
       lastActivity: c.updatedAt,
       // 最后一条消息预览
       lastMessage: lastMsg

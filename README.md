@@ -38,6 +38,11 @@ irefly/
 │   └── schema.prisma          # 数据库模型
 ├── public/
 │   └── icon.svg               # 萤火虫 Logo
+├── scripts/
+│   └── server.sh              # 启动 / 重启 / 停止 / 状态守护脚本
+├── ssl/                       # HTTPS 证书（server.pem / server.key）
+├── uploads/                   # 运行时上传的图片（不入库）
+├── server.js                  # 自定义 HTTP + HTTPS 服务入口
 ├── src/
 │   ├── app/
 │   │   ├── page.tsx           # 首页（品牌介绍 + 游客进入）
@@ -51,7 +56,7 @@ irefly/
 │   │   │   └── page.tsx       # 管理后台主页
 │   │   └── api/               # 所有后端接口（Next.js Route Handlers）
 │   │       ├── auth/          # 登录 / 注册 / 游客 / 重置密码
-│   │       ├── conversations/ # 会话 CRUD、消息、成员
+│   │       ├── conversations/ # 会话 CRUD、消息、成员、群公告
 │   │       ├── groups/        # 群申请审批
 │   │       ├── private/       # 私聊创建
 │   │       ├── feedback/      # 反馈举报提交与图片上传
@@ -97,28 +102,77 @@ NEXT_PUBLIC_ICP="陕ICP备xxxxx号"
 ### 3. 初始化数据库
 
 ```bash
-npx prisma migrate dev --name init
+npx prisma db push
+npx prisma generate
 ```
+
+> 本项目使用 `prisma db push` 同步表结构（未使用 migrations 目录）。启动脚本会在每次 start / restart 前自动执行这两条命令，日常无需手动运行。
 
 ### 4. 启动开发服务器
 
 ```bash
-npm run dev
+npm run dev        # HTTPS 80 / 443（需 root）
+npm run dev:http   # HTTP 3000
+npm run dev:alt    # HTTPS 3000 / 3443（免 sudo）
 ```
 
-访问地址：
+访问地址（以 `dev:http` 为例）：
 
-- 用户端：http://localhost:80
-- 管理后台：http://localhost:80/admin/login
+- 用户端：http://localhost:3000
+- 管理后台：http://localhost:3000/admin/login
 
-### 5. 生产构建
+### 5. 生产启动
+
+前台运行（关闭终端即停止）：
 
 ```bash
 npm run build
-npm run start
+npm run start        # HTTPS 80 / 443（需 root）
+npm run start:http   # HTTP 80
+npm run start:alt    # HTTPS 3000 / 3443（免 sudo）
+```
+
+后台守护（关闭终端后服务继续运行）：
+
+```bash
+npm run start:daemon   # 生产 HTTPS 3000 / 3443
+npm run restart        # 重启，默认生产 HTTPS 80 / 443（需 root）
+npm run stop           # 停止
+npm run status         # 查看运行状态与日志路径
+```
+
+如果服务跑在 3000 / 3443，重启时需带上端口组合，否则会回到默认的 80 / 443：
+
+```bash
+bash scripts/server.sh restart prod alt
+```
+
+启动脚本 [scripts/server.sh](scripts/server.sh) 会在每次 start / restart 前依次执行：
+
+1. `npx prisma db push --skip-generate` 同步数据库结构
+2. `npx prisma generate` 生成 Prisma Client
+3. `npm run build` 重新构建生产版本（仅 prod）
+
+也支持直接传参指定模式与端口组合：
+
+```bash
+bash scripts/server.sh start prod https   # 默认：HTTPS 80 / 443
+bash scripts/server.sh start prod alt     # HTTPS 3000 / 3443
+bash scripts/server.sh start prod http    # HTTP 80
+bash scripts/server.sh start dev alt      # 开发 HTTPS 3000 / 3443
 ```
 
 默认绑定 `0.0.0.0`，支持局域网访问。
+
+### 6. 线上更新
+
+```bash
+git pull
+npm install      # 依赖有变化时执行
+npm run restart
+```
+
+无需手动迁移数据库或重新构建，脚本会自动完成。若改动了删列 / 改类型等破坏性结构，`db push` 会安全报错并中止启动，需人工确认。
 
 ## 🖼️ 页面预览
 

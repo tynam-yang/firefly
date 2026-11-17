@@ -28,6 +28,7 @@ import {
   LifeBuoy,
   Flag,
   Settings,
+  Megaphone,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import type { MessageWithSender } from './types';
@@ -40,6 +41,8 @@ type ConversationItem = {
   isPublic: boolean;
   requireApprove: boolean;
   memberCount: number;
+  // 当天在群里发过言的去重人数
+  todaySpeakers?: number;
   joined?: boolean;
   lastMessage?: {
     senderName: string;
@@ -49,6 +52,14 @@ type ConversationItem = {
   unreadCount?: number;
   pinned?: boolean;
   banned?: boolean;
+  // 我在该群的角色：owner / admin / member
+  myRole?: string | null;
+  // 群公告：每个群仅一条
+  announcement?: {
+    content: string;
+    createdAt: string | null;
+    by: string | null;
+  } | null;
   memberAvatars?: { id: string; name: string; avatar?: string | null }[];
 };
 
@@ -304,6 +315,12 @@ export default function ChatPage() {
   const [isScrolling, setIsScrolling] = useState(false);
   // 上翻较远时显示“回到最新消息”按钮
   const [showJumpLatest, setShowJumpLatest] = useState(false);
+  // 群公告弹窗：查看 + 群主/管理员编辑
+  const [showAnnouncement, setShowAnnouncement] = useState(false);
+  const [announcementDraft, setAnnouncementDraft] = useState('');
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  // 已读公告：convId -> 已查看的公告发布时间，用于控制未读红点
+  const [seenAnnouncements, setSeenAnnouncements] = useState<Record<string, string>>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // @ 提及联想
   const [members, setMembers] = useState<MentionMember[]>([]);
@@ -348,6 +365,12 @@ export default function ChatPage() {
 
   // 初始化
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem('firefly_seen_announcements');
+      if (raw) setSeenAnnouncements(JSON.parse(raw));
+    } catch {
+      // 忽略损坏的本地记录
+    }
     async function init() {
       // 移动端首屏停留在会话列表（侧栏默认展开），选择会话后再进入聊天
       // 检查工作状态
@@ -476,6 +499,68 @@ export default function ChatPage() {
     setShowJumpLatest(false);
   }
 
+  // 是否有权发布该群公告：仅群主 / 管理员，萤火虫大群只能后台发布
+  function canPublishAnnouncement(conv: ConversationItem | null) {
+    if (!conv || conv.type !== 'group' || conv.id === 'public-firefly' || conv.banned) {
+      return false;
+    }
+    return conv.myRole === 'owner' || conv.myRole === 'admin';
+  }
+
+  function openAnnouncement() {
+    setAnnouncementDraft(activeConv?.announcement?.content ?? '');
+    setShowAnnouncement(true);
+    // 点开即视为已读：记录当前公告的发布时间，红点消失；新公告发布后时间变化会再次出现
+    const at = activeConv?.announcement?.createdAt;
+    if (activeConv && at) {
+      setSeenAnnouncements((prev) => {
+        const next = { ...prev, [activeConv.id]: at };
+        try {
+          localStorage.setItem('firefly_seen_announcements', JSON.stringify(next));
+        } catch {
+          // localStorage 不可用时仅本次会话内生效
+        }
+        return next;
+      });
+    }
+  }
+
+  // 发布 / 更新公告：每个群只保留一条，再次发布即覆盖
+  async function saveAnnouncement() {
+    if (!activeConv || savingAnnouncement) return;
+    const content = announcementDraft.trim();
+    if (!content) {
+      showNotice('公告内容不能为空', 'error');
+      return;
+    }
+    setSavingAnnouncement(true);
+    try {
+      const res = await fetch(`/api/conversations/${activeConv.id}/announcement`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showNotice(data.error ?? '发布公告失败', 'error');
+        return;
+      }
+      const next = {
+        content: data.announcement as string,
+        createdAt: data.announcementAt as string,
+        by: data.announcementBy as string,
+      };
+      setActiveConv((prev) => (prev ? { ...prev, announcement: next } : prev));
+      setConversations((prev) =>
+        prev.map((c) => (c.id === activeConv.id ? { ...c, announcement: next } : c)),
+      );
+      setShowAnnouncement(false);
+      showNotice('公告已发布');
+    } finally {
+      setSavingAnnouncement(false);
+    }
+  }
+
   // 向上加载更早的消息，并保持当前阅读位置不跳动
   async function loadOlderMessages() {
     if (loadingOlderRef.current || !activeConv || !hasMore || messages.length === 0) return;
@@ -518,6 +603,7 @@ export default function ChatPage() {
   useEffect(() => {
     isAtBottomRef.current = true;
     setShowJumpLatest(false);
+    setShowAnnouncement(false);
   }, [activeConv?.id]);
 
   // 仅在用户位于底部时自动滚动，查看历史记录时保持当前位置
@@ -1179,6 +1265,11 @@ export default function ChatPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-medium text-sm truncate flex items-center gap-1 min-w-0">
                     <span className="truncate">{c.name}</span>
+                    {c.type === 'group' && c.joined !== false && (c.todaySpeakers ?? 0) > 0 && (
+                      <span className="flex-shrink-0 text-[10px] px-1 py-0.5 rounded bg-emerald-50 text-emerald-600 whitespace-nowrap">
+                        {c.todaySpeakers} 人发言
+                      </span>
+                    )}
                     {c.banned && (
                       <span className="flex-shrink-0 text-[10px] px-1 py-0.5 rounded bg-red-50 text-red-500">
                         封禁
@@ -1257,14 +1348,18 @@ export default function ChatPage() {
           <div className="relative group/btn flex-1">
             <button
               onClick={() => setShowCreateModal(true)}
-              className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-amber-600 hover:bg-gray-100 transition text-xs font-medium"
-              disabled={disabled}
+              className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
+                user.isGuest
+                  ? 'text-gray-400 cursor-not-allowed'
+                  : 'text-amber-600 hover:bg-gray-100'
+              } disabled:opacity-50`}
+              disabled={disabled || user.isGuest}
             >
               <MessageSquarePlus className="w-4 h-4" />
               <span className="md:hidden">新建群</span>
             </button>
             <span className="hidden md:block pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
-              新建群
+              {user.isGuest ? '登录后才可使用' : '新建群'}
             </span>
           </div>
           <div className="relative group/btn flex-1">
@@ -1338,7 +1433,7 @@ export default function ChatPage() {
       <main className="flex-1 flex flex-col min-w-0">
         {/* 顶部 */}
         <header className="h-14 md:h-16 bg-white border-b border-gray-100 px-3 md:px-6 flex items-center justify-between gap-2 flex-shrink-0">
-          <div className="flex items-center gap-2 md:gap-3 min-w-0">
+          <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1">
             {/* 移动端：返回会话列表 */}
             <button
               onClick={() => setSidebarOpen(true)}
@@ -1366,16 +1461,45 @@ export default function ChatPage() {
                 className="w-8 h-8 md:w-10 md:h-10 rounded-lg text-xs font-bold"
               />
             )}
-            <h2 className="font-bold text-gray-900 truncate text-sm md:text-base">
-              {activeConv.name}
-            </h2>
+            <div className="flex items-baseline gap-2 min-w-0">
+              <h2 className="font-bold text-gray-900 truncate text-sm md:text-base min-w-0">
+                {activeConv.name}
+              </h2>
+              {activeConv.type === 'group' && (
+                <span
+                  title={`今日 ${activeConv.todaySpeakers ?? 0} 人发言`}
+                  className="flex-shrink-0 text-[10px] text-gray-400 whitespace-nowrap cursor-default"
+                >
+                  {activeConv.todaySpeakers ?? 0}人
+                </span>
+              )}
+            </div>
             {activeConv.banned && (
-              <span className="hidden sm:inline text-[11px] px-1.5 py-0.5 rounded bg-red-50 text-red-600 font-medium whitespace-nowrap">
+              <span className="hidden sm:inline flex-shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-red-50 text-red-600 font-medium whitespace-nowrap">
                 该群已被封禁
               </span>
             )}
           </div>
           <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
+            {activeConv.type === 'group' &&
+              (activeConv.announcement || canPublishAnnouncement(activeConv)) && (
+                <button
+                  onClick={openAnnouncement}
+                  title={activeConv.announcement ? '查看群公告' : '发布群公告'}
+                  className="relative flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-full bg-orange-50 text-orange-600 text-xs font-medium hover:bg-orange-100 transition"
+                >
+                  <Megaphone className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">
+                    {activeConv.announcement ? '群公告' : '发公告'}
+                  </span>
+                  {activeConv.announcement?.createdAt &&
+                    (!seenAnnouncements[activeConv.id] ||
+                      new Date(seenAnnouncements[activeConv.id]).getTime() !==
+                        new Date(activeConv.announcement.createdAt).getTime()) && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-orange-500" />
+                    )}
+                </button>
+              )}
             {pending.length > 0 && (
               <button
                 onClick={() => setShowPendingModal(true)}
@@ -1423,7 +1547,11 @@ export default function ChatPage() {
         >
           {messages.length === 0 && (
             <div className="h-full flex flex-col items-center justify-center text-gray-400">
-              <div className="text-5xl mb-3">🦋</div>
+              <img
+                src="/icon.svg"
+                alt="萤火虫"
+                className="w-16 h-16 mb-3 opacity-90"
+              />
               <div className="text-sm">还没有人发言，打个招呼吧~</div>
             </div>
           )}
@@ -1853,6 +1981,53 @@ export default function ChatPage() {
               ))}
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* 群公告弹窗：成员查看，群主 / 管理员可编辑发布 */}
+      {showAnnouncement && activeConv && (
+        <Modal title="群公告" onClose={() => setShowAnnouncement(false)}>
+          {activeConv.announcement ? (
+            <div>
+              <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
+                {activeConv.announcement.content}
+              </div>
+              <div className="mt-3 text-xs text-gray-400">
+                {activeConv.announcement.by ?? '管理员'}
+                {activeConv.announcement.createdAt
+                  ? ` · ${new Date(activeConv.announcement.createdAt).toLocaleString('zh-CN', { hour12: false })}`
+                  : ''}
+              </div>
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-gray-400">本群暂无公告</p>
+          )}
+
+          {canPublishAnnouncement(activeConv) && (
+            <div className="mt-4 pt-4 border-t border-gray-100">
+              <textarea
+                value={announcementDraft}
+                onChange={(e) => setAnnouncementDraft(e.target.value)}
+                rows={4}
+                maxLength={500}
+                placeholder="输入公告内容，发布后全群可见"
+                className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none"
+              />
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-gray-400">
+                  {announcementDraft.length}/500 · 再次发布将覆盖原公告
+                </span>
+                <button
+                  onClick={saveAnnouncement}
+                  disabled={savingAnnouncement || !announcementDraft.trim()}
+                  className="px-4 py-1.5 text-xs font-medium rounded-lg text-white bg-orange-500 hover:bg-orange-600 disabled:opacity-50 transition"
+                >
+                  {savingAnnouncement ? '发布中…' : '发布公告'}
+                </button>
+              </div>
+            </div>
+          )}
+
         </Modal>
       )}
 
@@ -2445,7 +2620,7 @@ function FeedbackModal({
         </div>
 
         {tab === 'submit' ? (
-          <div className="space-y-4 flex-1 overflow-y-auto hover-scroll pr-1">
+          <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto hover-scroll pr-1">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1.5">标题</label>
               <input
@@ -2456,7 +2631,7 @@ function FeedbackModal({
                 className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none text-sm"
               />
             </div>
-            <div>
+            <div className="flex flex-col flex-1 min-h-0">
               <label className="block text-sm font-medium text-gray-700 mb-1.5">详细描述</label>
               <textarea
                 value={content}
@@ -2468,7 +2643,7 @@ function FeedbackModal({
                     ? '说明被举报的对象和具体情况（5~2000 字）'
                     : '详细描述问题或建议，可附截图说明（5~2000 字）'
                 }
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm"
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm flex-1 min-h-[96px]"
               />
             </div>
             <div>

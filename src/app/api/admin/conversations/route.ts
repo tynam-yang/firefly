@@ -30,6 +30,9 @@ export async function GET(req: NextRequest) {
         name: true,
         banned: true,
         updatedAt: true,
+        announcement: true,
+        announcementAt: true,
+        announcementBy: true,
         _count: { select: { members: true, messages: true } },
         messages: {
           take: 1,
@@ -84,6 +87,9 @@ export async function GET(req: NextRequest) {
         name: c.name,
         banned: c.banned,
         updatedAt: c.updatedAt,
+        announcement: c.announcement
+          ? { content: c.announcement, createdAt: c.announcementAt, by: c.announcementBy }
+          : null,
         memberCount: c._count.members,
         messageCount: c._count.messages,
         lastMessage: c.messages[0]
@@ -101,7 +107,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-// 封禁 / 解封群聊
+// 封禁 / 解封群聊，或发布群公告（萤火虫大群公告只能在这里发布）
 export async function PATCH(req: NextRequest) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: '未登录' }, { status: 401 });
@@ -109,7 +115,6 @@ export async function PATCH(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const id = typeof body.id === 'string' ? body.id : '';
-  const banned = !!body.banned;
   if (!id) {
     return NextResponse.json({ error: '缺少群 ID' }, { status: 400 });
   }
@@ -119,6 +124,28 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '群聊不存在' }, { status: 404 });
   }
 
+  // 发布 / 更新公告（每个群只保留一条）
+  if (typeof body.announcement === 'string') {
+    const content = body.announcement.trim();
+    if (!content) {
+      return NextResponse.json({ error: '公告内容不能为空' }, { status: 400 });
+    }
+    if (content.length > 500) {
+      return NextResponse.json({ error: '公告最多 500 个字' }, { status: 400 });
+    }
+    const updated = await prisma.conversation.update({
+      where: { id },
+      data: {
+        announcement: content,
+        announcementAt: new Date(),
+        announcementBy: '管理员',
+      },
+      select: { announcement: true, announcementAt: true, announcementBy: true },
+    });
+    return NextResponse.json({ ok: true, ...updated });
+  }
+
+  const banned = !!body.banned;
   const updated = await prisma.conversation.update({
     where: { id },
     data: { banned, bannedAt: banned ? new Date() : null },

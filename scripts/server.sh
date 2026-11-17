@@ -104,6 +104,11 @@ do_start() {
   local PORT HTTPS_PORT ENVS EXE
   mkdir -p .next
 
+  # 同步数据库结构并生成 Prisma Client：拉取新代码后直接 start / restart 即可
+  echo -e "${YELLOW}● 同步数据库结构 ...${NC}"
+  npx prisma db push --skip-generate
+  npx prisma generate
+
   # 端口 + 命令构造
   if [ "$MODE" = "dev" ]; then
     if   [ "$PROTO" = "http" ]; then
@@ -134,9 +139,9 @@ do_start() {
     fi
   fi
 
-  # 生产模式自动 build
-  if [ "$MODE" = "prod" ] && [ ! -d ".next" ]; then
-    echo -e "${YELLOW}● 生产模式但没 build，先执行 npm run build${NC}"
+  # 生产模式每次启动前构建，确保 git pull 后的新代码生效
+  if [ "$MODE" = "prod" ]; then
+    echo -e "${YELLOW}● 构建生产版本 ...${NC}"
     npm run build
   fi
 

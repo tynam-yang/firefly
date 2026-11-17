@@ -20,6 +20,7 @@ import {
   History,
   LifeBuoy,
   Flag,
+  Megaphone,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
 
@@ -81,6 +82,7 @@ type AdminConversation = {
   name: string | null;
   banned: boolean;
   updatedAt: string;
+  announcement: { content: string; createdAt: string | null; by: string | null } | null;
   memberCount: number;
   messageCount: number;
   lastMessage: { content: string; createdAt: string; senderName: string } | null;
@@ -137,6 +139,20 @@ function formatTime(value: string) {
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 
+// 最近登录：按距今时间归为几个区间展示
+function formatLoginBucket(value: string) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return '当日';
+  const diffDays = (now.getTime() - d.getTime()) / 86400000;
+  if (diffDays <= 3) return '近三天';
+  if (diffDays <= 7) return '近一周';
+  if (diffDays <= 30) return '近一个月';
+  if (diffDays <= 365) return '近一年';
+  return '一年以前';
+}
+
 export default function AdminPage() {
   const router = useRouter();
 
@@ -173,6 +189,10 @@ export default function AdminPage() {
   // 封禁群二次确认：确认后才真正调用封禁接口
   const [banConfirm, setBanConfirm] = useState<{ id: string; name: string } | null>(null);
   const [banSubmitting, setBanSubmitting] = useState(false);
+  // 发布/修改群公告（萤火虫大群公告只能由后台发布）
+  const [announcementConv, setAnnouncementConv] = useState<AdminConversation | null>(null);
+  const [announcementDraft, setAnnouncementDraft] = useState('');
+  const [announcementSaving, setAnnouncementSaving] = useState(false);
   const [alertCounts, setAlertCounts] = useState({ normal: 0, danger: 0, extreme: 0, political: 0 });
 
   // 反馈举报
@@ -438,6 +458,41 @@ export default function AdminPage() {
       void updateGroupBan(conv.id, false);
     } else {
       requestGroupBan(conv.id, conv.name);
+    }
+  }
+
+  // 打开公告编辑：带入已有公告内容
+  function openAnnouncement(conv: AdminConversation) {
+    setAnnouncementConv(conv);
+    setAnnouncementDraft(conv.announcement?.content ?? '');
+  }
+
+  // 发布 / 更新群公告（每个群仅保留一条）
+  async function saveAnnouncement() {
+    if (!announcementConv || announcementSaving) return;
+    const content = announcementDraft.trim();
+    if (!content) {
+      flash('error', '公告内容不能为空');
+      return;
+    }
+    setAnnouncementSaving(true);
+    try {
+      const res = await fetch('/api/admin/conversations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: announcementConv.id, announcement: content }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (handleUnauthorized(res)) return;
+      if (!res.ok) {
+        flash('error', data.error ?? '发布公告失败');
+        return;
+      }
+      flash('success', '公告已发布，群内右上角可查看');
+      setAnnouncementConv(null);
+      loadConversations(convPage, msgQ);
+    } finally {
+      setAnnouncementSaving(false);
     }
   }
 
@@ -743,9 +798,9 @@ export default function AdminPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-sm">
+              <table className="w-full min-w-[1000px] text-sm">
                 <thead>
-                  <tr className="bg-gray-50 text-gray-500 text-xs">
+                  <tr className="bg-gray-50 text-gray-500 text-xs whitespace-nowrap">
                     <th className="text-left font-medium px-4 py-3">昵称</th>
                     <th className="text-left font-medium px-4 py-3">手机号</th>
                     <th className="text-left font-medium px-4 py-3">真实姓名</th>
@@ -772,12 +827,14 @@ export default function AdminPage() {
                   ) : (
                     users.map((user) => (
                       <tr key={user.id} className="hover:bg-gray-50/70">
-                        <td className="px-4 py-3 font-medium text-gray-900">{user.name}</td>
+                        <td className="px-4 py-3 font-medium text-gray-900 min-w-[140px] whitespace-nowrap">
+                          {user.name}
+                        </td>
                         <td className="px-4 py-3 text-gray-600">{maskPhone(user.phone) ?? '—'}</td>
                         <td className="px-4 py-3 text-gray-600">{user.realName ?? '—'}</td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 whitespace-nowrap">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium ${
+                            className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap ${
                               user.isGuest
                                 ? 'bg-amber-50 text-amber-700'
                                 : 'bg-indigo-50 text-indigo-700'
@@ -786,9 +843,9 @@ export default function AdminPage() {
                             {user.isGuest ? '游客' : '注册用户'}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 whitespace-nowrap">
                           <span
-                            className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium ${
+                            className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap ${
                               user.banned
                                 ? 'bg-red-50 text-red-600'
                                 : 'bg-emerald-50 text-emerald-700'
@@ -802,36 +859,30 @@ export default function AdminPage() {
                         </td>
                         <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                           {user.loginLogs[0] ? (
-                            <>
-                              <div>{formatTime(user.loginLogs[0].createdAt)}</div>
-                              <div className="text-[11px] text-gray-400">
-                                {[user.loginLogs[0].browser, user.loginLogs[0].ip]
-                                  .filter(Boolean)
-                                  .join(' · ') || '—'}
-                              </div>
-                            </>
+                            <span title={formatTime(user.loginLogs[0].createdAt)}>
+                              {formatLoginBucket(user.loginLogs[0].createdAt)}
+                            </span>
                           ) : user.isGuest ? (
                             // 历史游客没有登录日志时，以注册时间作为首次进入时间
-                            <>
-                              <div>{formatTime(user.createdAt)}</div>
-                              <div className="text-[11px] text-gray-400">首次进入</div>
-                            </>
+                            <span title={formatTime(user.createdAt)}>
+                              {formatLoginBucket(user.createdAt)}
+                            </span>
                           ) : (
                             <span className="text-gray-300">从未登录</span>
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-2 flex-nowrap">
                             <button
                               onClick={() => openLogs(user)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-50 text-slate-600 hover:bg-slate-100 text-xs font-medium transition"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-50 text-slate-600 hover:bg-slate-100 text-xs font-medium whitespace-nowrap transition"
                             >
                               <History className="w-3.5 h-3.5" />
                               登录日志
                             </button>
                             <button
                               onClick={() => toggleBan(user)}
-                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
                                 user.banned
                                   ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                                   : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
@@ -851,7 +902,7 @@ export default function AdminPage() {
                             </button>
                             <button
                               onClick={() => deleteUser(user)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-medium transition"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 text-xs font-medium whitespace-nowrap transition"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               删除
@@ -1138,6 +1189,15 @@ export default function AdminPage() {
                               )}
                             </button>
                           )}
+                          {conv.id === 'public-firefly' && (
+                            <button
+                              onClick={() => openAnnouncement(conv)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-600 hover:bg-orange-100 text-xs font-medium transition"
+                            >
+                              <Megaphone className="w-3.5 h-3.5" />
+                              {conv.announcement ? '修改公告' : '发布公告'}
+                            </button>
+                          )}
                           <button
                             onClick={() => toggleGroupBan(conv)}
                             className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
@@ -1388,6 +1448,63 @@ export default function AdminPage() {
                 >
                   下一页
                   <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* 群公告编辑弹窗：萤火虫大群公告只能在此发布 */}
+        {announcementConv && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            onClick={() => {
+              if (!announcementSaving) setAnnouncementConv(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-orange-50 flex items-center justify-center shrink-0">
+                  <Megaphone className="w-5 h-5 text-orange-500" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-gray-900">
+                    {announcementConv.announcement ? '修改群公告' : '发布群公告'}
+                  </h3>
+                  <p className="text-sm text-gray-500 mt-1 break-words">
+                    「{announcementConv.name ?? '未命名群聊'}」· 每个群只保留一条公告，发布后覆盖原公告。
+                  </p>
+                </div>
+              </div>
+
+              <textarea
+                value={announcementDraft}
+                onChange={(e) => setAnnouncementDraft(e.target.value)}
+                rows={5}
+                maxLength={500}
+                placeholder="输入公告内容，发布后群成员可在群消息右上角查看"
+                className="mt-4 w-full px-3 py-2.5 text-sm rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none"
+              />
+              <div className="mt-1 text-[11px] text-gray-400 text-right">
+                {announcementDraft.length}/500
+              </div>
+
+              <div className="flex gap-2 mt-5">
+                <button
+                  onClick={() => setAnnouncementConv(null)}
+                  disabled={announcementSaving}
+                  className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 text-sm font-medium hover:bg-gray-200 disabled:opacity-50 transition"
+                >
+                  取消
+                </button>
+                <button
+                  onClick={saveAnnouncement}
+                  disabled={announcementSaving || !announcementDraft.trim()}
+                  className="flex-1 py-2.5 rounded-xl bg-orange-500 text-white text-sm font-semibold hover:bg-orange-600 disabled:opacity-50 transition"
+                >
+                  {announcementSaving ? '发布中…' : '确认发布'}
                 </button>
               </div>
             </div>
