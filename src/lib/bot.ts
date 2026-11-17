@@ -710,14 +710,47 @@ export async function buildBotReply(
     return `${at}不对哦，再想想～回复「答案」看正确答案。`;
   }
 
+  // 兜底闲聊：固定指令之外的话也按关键词接一句
+  const small = settings.chat ? smallTalk(body, at) : null;
+  if (small) return small;
+
   const tips: string[] = [];
   if (settings.chat) tips.push('陪你唠嗑');
   if (settings.games) tips.push('玩成语接龙 / 脑筋急转弯 / 讲笑话');
   if (settings.timeReport) tips.push('看下班倒计时');
   if (settings.points) tips.push('查积分');
-  return `${at}我在呢～我是${BOT_NAME} 🤖 ${
-    tips.length ? `可以${tips.join('、')}，` : ''
-  }也可以问我「能做什么」。`;
+  const snippet = body.replace(/@\S+/g, '').slice(0, 14);
+  return `${at}${
+    snippet ? `「${snippet}」这个我还接不太上，` : ''
+  }${tips.length ? `不过我可以${tips.join('、')}，` : ''}也可以问我「能做什么」看看。`;
+}
+
+// 兜底闲聊：补充前面规则没覆盖到的日常说法，尽量贴合语境
+function smallTalk(body: string, at: string) {
+  if (!body) return null;
+  const say = (s: string) => `${at}${s}`;
+
+  if (/(对不起|抱歉|不好意思|sorry)/.test(body)) {
+    return say('没关系，不用放在心上～');
+  }
+  if (/(再见|拜拜|先走了|我走了|下班回家|88)/.test(body)) {
+    return say('好，路上小心～有事随时回来找我。');
+  }
+  if (/(开心|高兴|太好了|顺利|舒服)/.test(body)) {
+    return say('看你心情不错，我也跟着高兴～');
+  }
+  if (/(星期几|几号|今天.*(周|号)|明天.*(周|号))/.test(body)) {
+    const today = new Date().toLocaleDateString('zh-CN', {
+      month: 'long',
+      day: 'numeric',
+      weekday: 'long',
+    });
+    return say(`今天是 ${today}。`);
+  }
+  if (/(bug|报错|代码|需求|开会|会议|老板|上线|测试)/i.test(body)) {
+    return say('听着像是一场硬仗。不方便在群里说的话，发「反馈 + 内容」，我记下来转给管理员。');
+  }
+  return null;
 }
 
 /**
