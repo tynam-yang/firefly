@@ -15,6 +15,7 @@ import {
   awardGamePoints,
   checkIn,
   findFriendByName,
+  findUserByName,
   getBalance,
   getLeaderboard,
   getMyRank,
@@ -282,14 +283,22 @@ async function gameBonus(
   return '';
 }
 
-// 解析消息里 @ 的注册好友（允许昵称后直接跟文字）
-async function resolveMentionedFriend(text: string) {
+// 取消息里最后一个 @ 后面的昵称（允许昵称后直接跟文字）
+function mentionedName(text: string) {
   const cleaned = text.replace(/@\s*(萤火虫小助手|小助手)/g, '');
   const index = cleaned.lastIndexOf('@');
-  if (index < 0) return null;
-  const rest = cleaned.slice(index + 1).trim();
-  if (!rest) return null;
-  return findFriendByName(rest);
+  if (index < 0) return '';
+  return cleaned.slice(index + 1).trim();
+}
+
+// 解析消息里 @ 的注册好友
+async function resolveMentionedFriend(text: string) {
+  return findFriendByName(mentionedName(text));
+}
+
+// 解析消息里 @ 的任意用户（含游客），用于给出更准确的提示
+async function resolveMentionedUser(text: string) {
+  return findUserByName(mentionedName(text));
 }
 
 /**
@@ -348,6 +357,16 @@ function isImplicitCommand(text: string, conversationId: string): boolean {
   }
   // 「答案」只在有题目等待揭晓时才响应
   if (/答案/.test(plain) && getRiddle(conversationId)) return true;
+
+  // 接龙进行中的收尾指令：停止 / 重开，不必再 @机器人
+  if (
+    getChain(conversationId) &&
+    /^(不玩了|不玩|别玩了|别接了|不接了|停止|停一下|停下|结束|结束吧|退出接龙|退出|取消|stop|重新开始|重开)$/.test(
+      plain,
+    )
+  ) {
+    return true;
+  }
 
   // 报时 / 下班倒计时
   if (/^(几点了?|现在几点|报个?时|还有多久下班|几点下班|下班倒计时)$/.test(plain)) return true;
@@ -415,6 +434,13 @@ export async function buildBotReply(
     if (isGuest) return guestTip('打劫好友抢积分');
     const friend = await resolveMentionedFriend(text);
     if (!friend) {
+      const someone = await resolveMentionedUser(text);
+      if (someone && someone.id === pointUser!.id) {
+        return `${at}打劫自己可不行 😂`;
+      }
+      if (someone) {
+        return `${at}${someone.name} 还是游客，打劫不到积分。等 TA 注册后再来～`;
+      }
       return `${at}想打劫谁？@一位注册好友试试，例如「@小明 打劫」或「打劫 @小明」。`;
     }
     if (friend.id === pointUser!.id) {

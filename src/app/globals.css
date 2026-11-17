@@ -965,6 +965,19 @@ html[data-theme='light'] .guest-badge {
   box-shadow: 0 0 0 1.5px #f7f7f3;
 }
 
+/* 机器人头像：深色为暗金底，白昼改为暖米底，避免出现纯黑方块 */
+.bot-avatar {
+  border: 1px solid rgba(242, 193, 78, 0.28);
+  background: linear-gradient(135deg, #2c2410, #1a1608);
+  color: var(--flame);
+}
+
+html[data-theme='light'] .bot-avatar {
+  border-color: rgba(154, 107, 22, 0.22);
+  background: linear-gradient(135deg, #fdf4dd, #f5e3bd);
+  color: #9a6b16;
+}
+
 /* 聊天消息区底色 */
 :root:not([data-theme='light']) .night-ui .msg-scroll {
   background-color: #0a110d;

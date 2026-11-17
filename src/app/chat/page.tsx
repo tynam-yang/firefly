@@ -286,11 +286,11 @@ function GroupAvatar({
   );
 }
 
-// 机器人头像：紫色渐变 + 机器人图标，和普通用户明显区分
+// 机器人头像：暖金底 + 机器人图标，和普通用户明显区分
 function BotAvatar({ size = 36 }: { size?: number }) {
   return (
     <div
-      className="rounded-md border border-flame/25 bg-gradient-to-br from-[#2c2410] to-[#1a1608] flex items-center justify-center flex-shrink-0 text-flame"
+      className="bot-avatar rounded-md flex items-center justify-center flex-shrink-0"
       style={{ width: size, height: size }}
       title="AI 机器人"
     >

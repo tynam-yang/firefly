@@ -118,6 +118,20 @@ export async function findFriendByName(name: string) {
   );
 }
 
+// 按昵称找任意用户（含游客），用于提示「对方还没注册」
+export async function findUserByName(name: string) {
+  if (!name) return null;
+  const candidates = await prisma.user.findMany({
+    where: { isBot: false },
+    select: { id: true, name: true, isGuest: true },
+  });
+  return (
+    candidates
+      .filter((c) => c.name && name.startsWith(c.name))
+      .sort((a, b) => b.name.length - a.name.length)[0] ?? null
+  );
+}
+
 // 送积分：余额不足时返回 null
 export async function giftPoints(
   fromId: number,
