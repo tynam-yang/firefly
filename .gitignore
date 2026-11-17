@@ -38,8 +38,10 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-# .env*
+# env files（含密码与密钥，禁止提交）
+.env
+.env.*
+!.env.example
 
 # vercel
 .vercel
