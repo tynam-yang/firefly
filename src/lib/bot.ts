@@ -392,7 +392,7 @@ export async function buildBotReply(
     if (/(排名|排行榜|榜单)/.test(t)) {
       const [mine, top] = await Promise.all([
         getMyRank(pointUser!.id),
-        getLeaderboard(5),
+        getLeaderboard(10),
       ]);
       const list = top
         .map((u, index) => `${index + 1}. ${u.name} ${u.points} 分`)

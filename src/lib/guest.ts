@@ -1,14 +1,19 @@
-// 游客随机身份生成器 —— 每次进入刷新不同的"打工仔"人设
+// 游客随机身份生成器 —— 每次进入换一个自然好记的昵称
 
-const FIRST_NAMES = [
-  '打工人', '摸鱼侠', '咸鱼', '加班狗', '卷王', '咸鱼翻身',
-  '996选手', '乙方杀手', '甲方克星', '需求粉碎机', 'bug制造机',
-  '改Bug小能手', '代码诗人', '产品克星', '测试狂魔', '运维大佬',
+// 修饰词：情绪、状态、性格，统一两个字，和后面的名词拼起来读着顺口
+const MODIFIERS = [
+  '温柔', '安静', '快乐', '元气', '慵懒', '好奇', '贪吃', '迷路',
+  '闪闪', '软糯', '清爽', '悠闲', '淡定', '甜甜', '小小', '迷糊',
+  '慢热', '爱笑', '挑食', '追风', '发呆', '散步',
 ];
 
-const ADJECTIVES = [
-  '佛系', '爆炸', '咸鱼', '崩溃', '淡定', '暴躁', '优雅', '狂野',
-  '温柔', '冷酷', '沙雕', '认真', '摸鱼', '内卷', '躺平', 'emo',
+// 名词：自然、动物、食物、日常，尽量贴近生活，避免程序员梗
+const THINGS = [
+  '海风', '晚风', '云朵', '星星', '月亮', '晚霞', '星河', '萤火',
+  '海浪', '薄荷', '青柠', '桂花', '麦田', '小鹿', '鲸鱼', '松鼠',
+  '小猫', '兔子', '橘子', '橙子', '柠檬', '西瓜', '桃子', '草莓',
+  '汽水', '布丁', '汤圆', '奶茶', '烤串', '火锅', '包子', '桃酥',
+  '花生', '拿铁', '乌龙', '糖果',
 ];
 
 const AVATAR_COLORS = [
@@ -24,17 +29,17 @@ function pick<T>(list: readonly T[]): T {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-/** 形容词 × 名词的全部昵称组合（16 × 16 = 256 种） */
+/** 修饰词 × 名词的全部昵称组合 */
 function allNames(): string[] {
   const names: string[] = [];
-  for (const adj of ADJECTIVES) {
-    for (const noun of FIRST_NAMES) names.push(`${adj}的${noun}`);
+  for (const modifier of MODIFIERS) {
+    for (const thing of THINGS) names.push(`${modifier}${thing}`);
   }
   return names;
 }
 
 /**
- * 生成随机昵称（形容词+的+名词，如「佛系的打工人」）
+ * 生成随机昵称（修饰词 + 名词，如「温柔海风」「贪吃小猫」）
  * 传入 exclude 时优先避开这些已用昵称；组合用尽后追加序号保证不重复
  */
 export function generateRandomName(exclude?: Set<string>): string {

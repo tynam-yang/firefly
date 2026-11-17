@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 加入群聊（公开群直接加入，需要审批的群生成申请）
@@ -56,12 +57,16 @@ export async function PATCH(
         },
       });
     }
+    // 通知群主/管理员：有新的入群申请待处理
+    publish({ type: 'pending' });
     return NextResponse.json({ ok: true, needApprove: true });
   }
 
   await prisma.groupMember.create({
     data: { conversationId: id, userId: user.id, role: 'member' },
   });
+  // 成员变动后同步刷新在线用户的会话信息
+  publish({ type: 'conversation' });
   return NextResponse.json({ ok: true, joined: true });
 }
 
@@ -91,6 +96,9 @@ export async function DELETE(
     where: { conversationId_userId: { conversationId: id, userId: user.id } },
     data: { hiddenAt: new Date(), pinnedAt: null },
   });
+
+  // 同一账号的其他在线端也同步移除该会话
+  publish({ type: 'conversation' });
 
   return NextResponse.json({ ok: true });
 }

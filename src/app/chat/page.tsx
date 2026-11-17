@@ -390,6 +390,8 @@ export default function ChatPage() {
   const suppressBottomTrackingUntilRef = useRef(0);
   // 向上翻页前记录的高度/位置，插入历史消息后据此校正，保持阅读位置不动
   const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
+  // 当前打开的会话 ID：SSE 事件回调里需要最新值，避免闭包拿不到
+  const activeConvIdRef = useRef<string | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
   // 上翻较远时显示“回到最新消息”按钮
@@ -436,6 +438,47 @@ export default function ChatPage() {
       if (prev?.preview.startsWith('blob:')) URL.revokeObjectURL(prev.preview);
       return null;
     });
+  }
+
+  // 拉取会话最新一页消息，并与已加载的历史消息合并（同时同步撤回）
+  async function refreshLatestMessages(convId: string) {
+    const res = await fetch(`/api/conversations/${convId}/messages`);
+    if (!res.ok) return;
+    const latest: MessageWithSender[] = await res.json();
+    markProgrammaticUpdate();
+    setMessages((prev) => {
+      const latestIds = new Set(latest.map((m) => m.id));
+      const oldestLatest = latest.length
+        ? new Date(latest[0].createdAt).getTime()
+        : 0;
+      // 最新一页时间范围内已不存在的消息视为被撤回，从本地移除
+      const kept = prev.filter(
+        (m) =>
+          latestIds.has(m.id) || new Date(m.createdAt).getTime() < oldestLatest,
+      );
+      return mergeMessages(kept, latest);
+    });
+  }
+
+  // 刷新会话列表，并清掉正在查看会话的未读数
+  async function refreshConversationList() {
+    const res = await fetch('/api/conversations');
+    if (!res.ok) return;
+    const list: ConversationItem[] = await res.json();
+    const viewingId = activeConvIdRef.current;
+    setConversations(
+      list.map((c) => (c.id === viewingId ? { ...c, unreadCount: 0 } : c)),
+    );
+    // 保持当前选中的会话，只同步最新信息
+    setActiveConv((prev) =>
+      prev ? list.find((c) => c.id === prev.id) ?? prev : prev,
+    );
+  }
+
+  // 待审批的入群申请
+  async function loadPendingRequests() {
+    const res = await fetch('/api/groups/pending');
+    if (res.ok) setPending(await res.json());
   }
 
   // 复制消息内容（局域网 http 环境 clipboard 不可用时降级）
@@ -557,16 +600,16 @@ export default function ChatPage() {
       .catch(() => {});
   }, [nowMs, nextChangeAt]);
 
-  // 待审批的入群申请
+  // 待审批的入群申请：首次加载由 SSE 推送后续变更
   useEffect(() => {
-    async function loadPending() {
-      const res = await fetch('/api/groups/pending');
-      if (res.ok) setPending(await res.json());
-    }
-    loadPending();
-    const timer = setInterval(loadPending, 10000);
-    return () => clearInterval(timer);
+    void loadPendingRequests();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 记录当前打开的会话 ID，供 SSE 事件回调判断是否需要刷新消息
+  useEffect(() => {
+    activeConvIdRef.current = activeConv?.id ?? null;
+  }, [activeConv?.id]);
 
   // 加载当前会话消息（只取最新一页，更早的向上翻页加载）
   useEffect(() => {
@@ -819,53 +862,96 @@ export default function ChatPage() {
     document.addEventListener('mouseup', onUp);
   }
 
-  // 定时刷新消息 + 会话列表（对方发起私聊/发消息时能及时看到）
+  // 实时长连接（SSE）：服务端推送新消息 / 会话变更 / 入群申请，替代定时轮询
   useEffect(() => {
-    if (!activeConv || disabled) return;
-    const convId = activeConv.id;
+    if (!user) return;
 
-    async function refresh() {
-      const [msgRes, convRes] = await Promise.all([
-        fetch(`/api/conversations/${convId}/messages`),
-        fetch('/api/conversations'),
-      ]);
-      if (msgRes.ok) {
-        const latest: MessageWithSender[] = await msgRes.json();
-        // 与已加载的历史消息合并，避免轮询把向上翻页的内容冲掉；
-        // 同时同步撤回：最新一批消息时间范围内已不存在的消息从本地移除
-        markProgrammaticUpdate();
-        setMessages((prev) => {
-          const latestIds = new Set(latest.map((m) => m.id));
-          const oldestLatest = latest.length
-            ? new Date(latest[0].createdAt).getTime()
-            : 0;
-          const kept = prev.filter(
-            (m) =>
-              latestIds.has(m.id) ||
-              new Date(m.createdAt).getTime() < oldestLatest,
-          );
-          return mergeMessages(kept, latest);
-        });
-      }
-      if (convRes.ok) {
-        const list: ConversationItem[] = await convRes.json();
-        // 正在查看的会话直接清零未读，避免自己发送/已见消息仍显示未读
-        setConversations(
-          list.map((c) =>
-            c.id === convId ? { ...c, unreadCount: 0 } : c,
-          ),
-        );
-        // 保持当前选中的会话，只同步最新信息
-        setActiveConv((prev) =>
-          prev ? list.find((c) => c.id === prev.id) ?? prev : prev,
-        );
-      }
-    }
+    let source: EventSource | null = null;
+    let stopped = false;
+    let opened = false;
+    let retryDelay = 1000;
+    let retryTimer: number | null = null;
+    let conversationTimer: number | null = null;
 
-    const timer = setInterval(refresh, 3000);
-    return () => clearInterval(timer);
+    // 合并短时间内的多次刷新，避免连续消息导致重复请求
+    const scheduleConversationRefresh = () => {
+      if (conversationTimer) return;
+      conversationTimer = window.setTimeout(() => {
+        conversationTimer = null;
+        void refreshConversationList();
+      }, 250);
+    };
+
+    const syncCurrentConversation = () => {
+      const convId = activeConvIdRef.current;
+      if (convId) void refreshLatestMessages(convId);
+    };
+
+    // 重新连上后补拉一次，覆盖断线期间漏掉的事件
+    const resync = () => {
+      scheduleConversationRefresh();
+      syncCurrentConversation();
+      void loadPendingRequests();
+    };
+
+    const connect = () => {
+      if (stopped) return;
+      source = new EventSource('/api/realtime');
+
+      source.onopen = () => {
+        retryDelay = 1000;
+        if (opened) resync();
+        opened = true;
+      };
+
+      source.onmessage = (e) => {
+        let event: { type?: string; conversationId?: string } | null = null;
+        try {
+          event = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (!event) return;
+
+        if (event.type === 'message') {
+          if (event.conversationId === activeConvIdRef.current) {
+            void refreshLatestMessages(event.conversationId);
+          }
+          scheduleConversationRefresh();
+        } else if (event.type === 'conversation') {
+          scheduleConversationRefresh();
+          syncCurrentConversation();
+        } else if (event.type === 'pending') {
+          void loadPendingRequests();
+        }
+      };
+
+      source.onerror = () => {
+        // 网络中断时浏览器会自动重连；连接已被彻底关闭时手动退避重连
+        if (stopped || !source || source.readyState !== EventSource.CLOSED) return;
+        source = null;
+        retryTimer = window.setTimeout(connect, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 15000);
+      };
+    };
+
+    // 标签页从后台恢复时，补拉一次期间错过的变更
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') resync();
+    };
+
+    connect();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      stopped = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (retryTimer) window.clearTimeout(retryTimer);
+      if (conversationTimer) window.clearTimeout(conversationTimer);
+      source?.close();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeConv?.id, disabled]);
+  }, [user?.id]);
 
   // 输入变化时检测 @ 关键词
   function handleInputChange(e: React.ChangeEvent<HTMLTextAreaElement>) {

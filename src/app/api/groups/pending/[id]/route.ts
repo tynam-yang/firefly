@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 审批入群申请
@@ -77,6 +78,10 @@ export async function PATCH(
       data: { status: 'rejected', processedAt: new Date() },
     });
   }
+
+  // 通知在线用户：待审批列表已变化；通过后群成员数与会话也需刷新
+  publish({ type: 'pending' });
+  if (action === 'approve') publish({ type: 'conversation' });
 
   return NextResponse.json({ ok: true });
 }

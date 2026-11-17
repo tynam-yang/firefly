@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { isWorkingHours } from '@/lib/work-hours';
+import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 创建/获取私聊
@@ -71,6 +72,9 @@ export async function POST(req: NextRequest) {
   if (!conv) {
     return NextResponse.json({ error: '发起私聊失败，请重试' }, { status: 500 });
   }
+
+  // 通知对方（以及其他在线端）会话列表出现新私聊
+  publish({ type: 'conversation' });
 
   return NextResponse.json({
     id: conv.id,

@@ -255,7 +255,7 @@ export async function getMyRank(userId: number) {
   return { points: me.points, rank: higher + 1, total };
 }
 
-export async function getLeaderboard(limit = 5) {
+export async function getLeaderboard(limit = 10) {
   return prisma.user.findMany({
     where: { isGuest: false, isBot: false },
     orderBy: [{ points: 'desc' }, { id: 'asc' }],

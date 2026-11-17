@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { publish } from '@/lib/realtime';
 
 // 撤回窗口：普通用户只能撤回自己 2 分钟内发送的消息
 const RECALL_WINDOW_MS = 2 * 60 * 1000;
@@ -35,6 +36,7 @@ export async function DELETE(
       prisma.message.delete({ where: { id } }),
     ]);
 
+    publish({ type: 'message', conversationId: groupMessage.conversationId });
     return NextResponse.json({ ok: true, conversationId: groupMessage.conversationId });
   }
 
@@ -61,5 +63,6 @@ export async function DELETE(
     prisma.privateMessage.delete({ where: { id } }),
   ]);
 
+  publish({ type: 'message', conversationId: privateMessage.conversationId });
   return NextResponse.json({ ok: true, conversationId: privateMessage.conversationId });
 }

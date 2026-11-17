@@ -5,6 +5,7 @@ import { moderateText, checkPolitical, checkSensitiveLink } from '@/lib/moderati
 import { getCustomBlockedWords } from '@/lib/blocked-words';
 import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban';
 import { ensureBotMembership, ensureDailyBotMessage, maybeBotReply } from '@/lib/bot';
+import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 公共大群 ID（系统默认）
@@ -316,6 +317,8 @@ export async function POST(
         data: { hiddenAt: null },
       });
     }
+    // 长连接推送：通知双方立即拉取这条私聊消息
+    publish({ type: 'message', conversationId: id });
     return NextResponse.json({ ...pm, moderated: moderated.hit });
   }
 
@@ -375,6 +378,9 @@ export async function POST(
     where: { conversationId: id, hiddenAt: { not: null } },
     data: { hiddenAt: null },
   });
+
+  // 长连接推送：在线成员收到后立即拉取新消息（含机器人回复）
+  publish({ type: 'message', conversationId: id });
 
   return NextResponse.json({ ...message, moderated: moderated.hit });
 }

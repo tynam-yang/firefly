@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 萤火虫大群公告只能由后台发布
@@ -58,6 +59,9 @@ export async function PATCH(
     },
     select: { announcement: true, announcementAt: true, announcementBy: true },
   });
+
+  // 推送公告变更，群成员无需刷新页面即可看到新公告
+  publish({ type: 'conversation' });
 
   return NextResponse.json({ ok: true, ...updated });
 }
