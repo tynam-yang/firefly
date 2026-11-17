@@ -85,6 +85,17 @@ type CurrentUser = {
   gender?: string;
 };
 
+// WebSocket 下发的事件与发送回执
+type SocketEvent = {
+  type?: string;
+  conversationId?: string;
+  requestId?: string;
+  ok?: boolean;
+  status?: number;
+  data?: { error?: string; moderated?: boolean } | null;
+  error?: string;
+};
+
 // 格式化为 HH:MM:SS 倒计时
 function formatCountdown(target: string | null, now: number): string {
   if (!target) return '';
@@ -390,8 +401,12 @@ export default function ChatPage() {
   const suppressBottomTrackingUntilRef = useRef(0);
   // 向上翻页前记录的高度/位置，插入历史消息后据此校正，保持阅读位置不动
   const prependAnchorRef = useRef<{ height: number; top: number } | null>(null);
-  // 当前打开的会话 ID：SSE 事件回调里需要最新值，避免闭包拿不到
+  // 当前打开的会话 ID：WebSocket 事件回调里需要最新值，避免闭包拿不到
   const activeConvIdRef = useRef<string | null>(null);
+  // 消息长连接：收发共用一条 WebSocket
+  const wsRef = useRef<WebSocket | null>(null);
+  // 已发出、等待服务端回执的消息：requestId -> 回调
+  const wsPendingRef = useRef(new Map<string, (ack: SocketEvent) => void>());
   const scrollTimerRef = useRef<number | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
   // 上翻较远时显示“回到最新消息”按钮
@@ -862,11 +877,11 @@ export default function ChatPage() {
     document.addEventListener('mouseup', onUp);
   }
 
-  // 实时长连接（SSE）：服务端推送新消息 / 会话变更 / 入群申请，替代定时轮询
+  // WebSocket 长连接：服务端推送消息 / 会话变更 / 入群申请，发送也走这条连接
   useEffect(() => {
     if (!user) return;
 
-    let source: EventSource | null = null;
+    let socket: WebSocket | null = null;
     let stopped = false;
     let opened = false;
     let retryDelay = 1000;
@@ -896,22 +911,35 @@ export default function ChatPage() {
 
     const connect = () => {
       if (stopped) return;
-      source = new EventSource('/api/realtime');
+      const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
+      const ws = new WebSocket(`${scheme}://${window.location.host}/ws`);
+      socket = ws;
+      wsRef.current = ws;
 
-      source.onopen = () => {
+      ws.onopen = () => {
         retryDelay = 1000;
         if (opened) resync();
         opened = true;
       };
 
-      source.onmessage = (e) => {
-        let event: { type?: string; conversationId?: string } | null = null;
+      ws.onmessage = (e) => {
+        let event: SocketEvent | null = null;
         try {
           event = JSON.parse(e.data);
         } catch {
           return;
         }
         if (!event) return;
+
+        // 发送回执：交给等待中的发送流程
+        if (event.type === 'send_ack') {
+          const waiter = event.requestId ? wsPendingRef.current.get(event.requestId) : null;
+          if (waiter && event.requestId) {
+            wsPendingRef.current.delete(event.requestId);
+            waiter(event);
+          }
+          return;
+        }
 
         if (event.type === 'message') {
           if (event.conversationId === activeConvIdRef.current) {
@@ -926,10 +954,14 @@ export default function ChatPage() {
         }
       };
 
-      source.onerror = () => {
-        // 网络中断时浏览器会自动重连；连接已被彻底关闭时手动退避重连
-        if (stopped || !source || source.readyState !== EventSource.CLOSED) return;
-        source = null;
+      ws.onclose = () => {
+        if (wsRef.current === ws) wsRef.current = null;
+        // 连接断开时，正在等待回执的消息立即失败，不必等超时
+        for (const [requestId, waiter] of wsPendingRef.current) {
+          wsPendingRef.current.delete(requestId);
+          waiter({ ok: false, error: '连接已断开，请重试' });
+        }
+        if (stopped) return;
         retryTimer = window.setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 15000);
       };
@@ -948,10 +980,36 @@ export default function ChatPage() {
       document.removeEventListener('visibilitychange', handleVisibility);
       if (retryTimer) window.clearTimeout(retryTimer);
       if (conversationTimer) window.clearTimeout(conversationTimer);
-      source?.close();
+      socket?.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  // 通过 WebSocket 发送消息并等待回执；连接不可用时返回 null，由调用方走 HTTP 兜底
+  function sendMessageViaSocket(payload: {
+    conversationId: string;
+    content: string;
+    imageUrl?: string | null;
+    replyToId?: string | null;
+  }): Promise<SocketEvent | null> {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.resolve(null);
+
+    const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return new Promise((resolve) => {
+      const timer = window.setTimeout(() => {
+        wsPendingRef.current.delete(requestId);
+        resolve({ ok: false, error: '发送超时，请重试' });
+      }, 10000);
+
+      wsPendingRef.current.set(requestId, (ack) => {
+        window.clearTimeout(timer);
+        resolve(ack);
+      });
+
+      socket.send(JSON.stringify({ type: 'send', requestId, ...payload }));
+    });
+  }
 
   // 输入变化时检测 @ 关键词
   function handleInputChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
@@ -1046,13 +1104,26 @@ export default function ChatPage() {
     setSending(true);
     try {
       setMentionQuery(null);
-      const res = await fetch(`/api/conversations/${convId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, imageUrl, replyToId: replyTo?.id }),
-      });
-      if (res.ok) {
-        const sent = await res.json().catch(() => null);
+      const payload = { content, imageUrl, replyToId: replyTo?.id };
+      // 优先走 WebSocket 长连接；连接未就绪时退回 HTTP 接口
+      const socketAck = await sendMessageViaSocket({ conversationId: convId, ...payload });
+      let ok: boolean;
+      let sent: SocketEvent['data'] = null;
+
+      if (socketAck) {
+        ok = !!socketAck.ok;
+        sent = socketAck.data ?? (socketAck.error ? { error: socketAck.error } : null);
+      } else {
+        const res = await fetch(`/api/conversations/${convId}/messages`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        ok = res.ok;
+        sent = await res.json().catch(() => null);
+      }
+
+      if (ok) {
         setInput('');
         setReplyTo(null);
         clearPendingImage();
@@ -1078,8 +1149,7 @@ export default function ChatPage() {
         }
         return true;
       }
-      const data = await res.json().catch(() => null);
-      showNotice(data?.error ?? '发送失败', 'error');
+      showNotice(sent?.error ?? '发送失败', 'error');
       return false;
     } finally {
       setSending(false);
