@@ -1438,7 +1438,7 @@ export default function ChatPage() {
       {/* 下班禁用遮罩 */}
       {disabled && (
         <div className="absolute inset-0 z-50 disabled-overlay flex flex-col items-center justify-center text-mist">
-          <MoonStar className="w-14 h-14 mb-5 text-flame firefly-glow" strokeWidth={1.4} />
+          <MoonStar className="w-14 h-14 mb-5 text-flame moon-glow" strokeWidth={1.4} />
           <div className="text-3xl font-medium mb-2 tracking-wide">萤火虫已归林</div>
           <div className="text-mist-2 mb-6">{disabledText}</div>
           <div className="text-ash text-sm max-w-md text-center leading-relaxed">
@@ -1883,7 +1883,7 @@ export default function ChatPage() {
             <div className="flex text-xs text-gray-400 items-center gap-1 whitespace-nowrap">
               {nextChangeAt && (
                 <span
-                  className="tabular-nums relative group cursor-default inline-block min-w-[128px] text-left"
+                  className="tabular-nums relative group cursor-default text-left"
                   title={`上班时间 ${workStart} · 下班时间 ${workEnd}`}
                 >
                   <span
@@ -1894,8 +1894,10 @@ export default function ChatPage() {
                         : 'text-gray-500'
                     }`}
                   >
-                    归林倒计时 {formatCountdown(nextChangeAt, nowMs)}
-                  </span>                
+                    {/* 移动端只显示时间本身，给群名留出空间 */}
+                    <span className="hidden md:inline">归林倒计时 </span>
+                    {formatCountdown(nextChangeAt, nowMs)}
+                  </span>
                 </span>
               )}
             </div>

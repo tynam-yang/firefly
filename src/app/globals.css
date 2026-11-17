@@ -250,6 +250,28 @@ a:focus-visible,
   animation: firefly-glow 2.8s ease-in-out infinite;
 }
 
+/* 图标光晕：用 drop-shadow 跟随图形轮廓，避免 box-shadow 在图标外圈出方框 */
+@keyframes moon-glow {
+  0%,
+  100% {
+    opacity: 0.82;
+    transform: scale(1);
+    filter: drop-shadow(0 0 5px rgba(242, 193, 78, 0.5))
+      drop-shadow(0 0 12px rgba(242, 193, 78, 0.28));
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+    filter: drop-shadow(0 0 10px rgba(242, 193, 78, 0.95))
+      drop-shadow(0 0 26px rgba(242, 193, 78, 0.55));
+  }
+}
+
+.moon-glow {
+  animation: moon-glow 2.8s ease-in-out infinite;
+  will-change: filter, transform, opacity;
+}
+
 /* 首页背景的装饰萤火虫：压暗亮度与光晕，避免盖住正文 */
 @keyframes firefly-drift {
   0%,
@@ -295,6 +317,7 @@ a:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .firefly-glow,
+  .moon-glow,
   .reveal {
     animation: none !important;
   }
@@ -1300,10 +1323,10 @@ html[data-theme='light'] .msg-scroll.is-scrolling::-webkit-scrollbar-thumb {
   overscroll-behavior: contain;
 }
 
-/* 标题换行更均衡 */
-h1,
-h2,
-h3 {
+/* 标题换行更均衡；带 truncate 的标题需要单行省略，不能被 balance 重新换行 */
+h1:not(.truncate),
+h2:not(.truncate),
+h3:not(.truncate) {
   text-wrap: balance;
 }
 
