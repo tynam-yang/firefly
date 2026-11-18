@@ -156,14 +156,17 @@ export default function HomePage() {
                 <Sparkles className="w-4 h-4" strokeWidth={1.8} />
                 {entering ? '正在点亮萤火…' : '点亮萤火 · 游客进入'}
               </button>
-              <Link href="/login" className="btn-ghost">
-                <LogIn className="w-4 h-4" strokeWidth={1.7} />
-                登录
-              </Link>
-              <Link href="/register" className="btn-ghost">
-                <UserPlus className="w-4 h-4" strokeWidth={1.7} />
-                注册
-              </Link>
+              {/* 移动端：登录 / 注册整体换到下一行，两个按钮等宽 */}
+              <div className="flex w-full items-center gap-3 sm:w-auto">
+                <Link href="/login" className="btn-ghost flex-1 sm:flex-none">
+                  <LogIn className="w-4 h-4" strokeWidth={1.7} />
+                  登录
+                </Link>
+                <Link href="/register" className="btn-ghost flex-1 sm:flex-none">
+                  <UserPlus className="w-4 h-4" strokeWidth={1.7} />
+                  注册
+                </Link>
+              </div>
             </div>
           </section>
 

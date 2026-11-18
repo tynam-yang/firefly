@@ -231,18 +231,20 @@ a:focus-visible,
   background-attachment: fixed;
 }
 
-/* 萤火虫闪烁 */
+/* 萤火虫闪烁：用 drop-shadow 跟随图形轮廓，避免 box-shadow 在部分浏览器下渲染成方形光框 */
 @keyframes firefly-glow {
   0%,
   100% {
     opacity: 0.5;
     transform: scale(1);
-    box-shadow: 0 0 6px 1px rgba(242, 193, 78, 0.35);
+    filter: drop-shadow(0 0 3px rgba(242, 193, 78, 0.45))
+      drop-shadow(0 0 8px rgba(242, 193, 78, 0.25));
   }
   50% {
     opacity: 1;
     transform: scale(1.18);
-    box-shadow: 0 0 16px 4px rgba(242, 193, 78, 0.6);
+    filter: drop-shadow(0 0 8px rgba(242, 193, 78, 0.95))
+      drop-shadow(0 0 18px rgba(242, 193, 78, 0.5));
   }
 }
 
@@ -278,16 +280,18 @@ a:focus-visible,
   100% {
     opacity: 0.16;
     transform: scale(1);
-    box-shadow: 0 0 3px 0 rgba(242, 193, 78, 0.16);
+    filter: drop-shadow(0 0 2px rgba(242, 193, 78, 0.35));
   }
   50% {
     opacity: 0.42;
     transform: scale(1.1);
-    box-shadow: 0 0 8px 1px rgba(242, 193, 78, 0.24);
+    filter: drop-shadow(0 0 6px rgba(242, 193, 78, 0.6));
   }
 }
 
+/* 光点是圆形：明确 50% 圆角，防止 Tailwind 的超大圆角在小元素上被渲染成方块 */
 .firefly-field .firefly-glow {
+  border-radius: 50%;
   animation: firefly-drift 3.6s ease-in-out infinite;
 }
 
@@ -499,6 +503,13 @@ a:focus-visible,
 /* 允许在需要的地方覆盖为自适应宽度 */
 .btn-flame.w-auto {
   width: auto;
+}
+
+/* 移动端：主按钮占满一行，登录/注册换行显示 */
+@media (max-width: 639px) {
+  .btn-flame.w-auto {
+    width: 100%;
+  }
 }
 
 .auth-error {
@@ -988,17 +999,24 @@ html[data-theme='light'] .guest-badge {
   box-shadow: 0 0 0 1.5px #f7f7f3;
 }
 
-/* 机器人头像：深色为暗金底，白昼改为暖米底，避免出现纯黑方块 */
+/* 机器人头像：中性玻璃底 + 暖金机器人，浅色主题下也不出现整块彩色底 */
 .bot-avatar {
-  border: 1px solid rgba(242, 193, 78, 0.28);
-  background: linear-gradient(135deg, #2c2410, #1a1608);
-  color: var(--flame);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(226, 240, 229, 0.14);
+}
+
+.bot-avatar svg {
+  filter: drop-shadow(0 1px 2px rgba(176, 124, 30, 0.3));
+}
+
+.bot-avatar .bot-antenna {
+  filter: drop-shadow(0 0 3px rgba(255, 215, 122, 0.9));
 }
 
 html[data-theme='light'] .bot-avatar {
-  border-color: rgba(154, 107, 22, 0.22);
-  background: linear-gradient(135deg, #fdf4dd, #f5e3bd);
-  color: #9a6b16;
+  background: #ffffff;
+  border-color: #e4eae2;
+  box-shadow: 0 4px 14px -8px rgba(24, 43, 33, 0.35);
 }
 
 /* 聊天消息区底色 */

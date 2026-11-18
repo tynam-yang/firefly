@@ -79,6 +79,8 @@ export async function GET() {
       type: 'private',
       deletedAt: null,
       members: { some: { userId: user.id } },
+      // 还没有任何消息的私聊不进入列表：只点了头像不算建立会话
+      privateMessages: { some: {} },
     },
     include: {
       members: {

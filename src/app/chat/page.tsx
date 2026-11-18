@@ -286,15 +286,66 @@ function GroupAvatar({
   );
 }
 
-// 机器人头像：暖金底 + 机器人图标，和普通用户明显区分
+// 机器人头像：暖金机器人 + 中性底色，不抢眼也不挑主题
 function BotAvatar({ size = 36 }: { size?: number }) {
   return (
     <div
-      className="bot-avatar rounded-md flex items-center justify-center flex-shrink-0"
-      style={{ width: size, height: size }}
+      className="bot-avatar flex items-center justify-center flex-shrink-0"
+      style={{ width: size, height: size, borderRadius: size * 0.3 }}
       title="AI 机器人"
     >
-      <Bot style={{ width: size * 0.55, height: size * 0.55 }} />
+      <svg
+        viewBox="0 0 32 32"
+        style={{ width: size * 0.74, height: size * 0.74 }}
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="botHead" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#FBE3A8" />
+            <stop offset="1" stopColor="#E7B45A" />
+          </linearGradient>
+          <linearGradient id="botScreen" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#3B2C15" />
+            <stop offset="1" stopColor="#241A0B" />
+          </linearGradient>
+        </defs>
+        {/* 天线 */}
+        <line
+          x1="16"
+          y1="5.6"
+          x2="16"
+          y2="9"
+          stroke="#D9A33A"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+        <circle cx="16" cy="4" r="1.9" fill="#FFD77A" className="bot-antenna" />
+        {/* 头部与耳朵 */}
+        <rect
+          x="5.6"
+          y="8.8"
+          width="20.8"
+          height="17.4"
+          rx="5.8"
+          fill="url(#botHead)"
+          stroke="#C8912F"
+          strokeWidth="0.9"
+        />
+        <rect x="3" y="14" width="2.6" height="6.4" rx="1.3" fill="#E7B45A" />
+        <rect x="26.4" y="14" width="2.6" height="6.4" rx="1.3" fill="#E7B45A" />
+        {/* 面屏 */}
+        <rect x="8.8" y="11.8" width="14.4" height="10" rx="3.6" fill="url(#botScreen)" />
+        {/* 眼睛与笑 */}
+        <rect x="11.9" y="14.4" width="2.4" height="3.8" rx="1.2" fill="#FFD77A" />
+        <rect x="17.7" y="14.4" width="2.4" height="3.8" rx="1.2" fill="#FFD77A" />
+        <path
+          d="M13.9 23.5c1.4 1 2.9 1 4.2 0"
+          stroke="#B07C1E"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+          fill="none"
+        />
+      </svg>
     </div>
   );
 }
@@ -1275,11 +1326,30 @@ export default function ChatPage() {
       if (convRes.ok) {
         const list = await convRes.json();
         setConversations(list);
-        const created = list.find((c: ConversationItem) => c.id === data.id);
-        if (created) {
-          clearPendingImage();
-          setActiveConv(created);
-        }
+        // 新建的私聊还没有消息，不会出现在会话列表里，这里本地补一条用于打开聊天
+        const created: ConversationItem =
+          list.find((c: ConversationItem) => c.id === data.id) ?? {
+            id: data.id,
+            type: 'private',
+            name: data.otherUser?.name ?? '私聊',
+            isPublic: false,
+            requireApprove: false,
+            memberCount: 2,
+            joined: true,
+            lastMessage: null,
+            unreadCount: 0,
+            memberAvatars: data.otherUser
+              ? [
+                  {
+                    id: data.otherUser.id,
+                    name: data.otherUser.name,
+                    avatar: data.otherUser.avatar ?? null,
+                  },
+                ]
+              : [],
+          };
+        clearPendingImage();
+        setActiveConv(created);
       }
       if (window.innerWidth < 768) setSidebarOpen(false);
     } finally {
