@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { banIpsOfUser, IP_BAN_DAYS } from '@/lib/ip-ban';
+import { isProtectedAdmin } from '@/lib/super-admin';
 
 // 聊天页直接封禁用户：仅最高权限用户可用，永久封禁并同步封禁最近登录 IP
 export async function POST(
@@ -28,6 +29,9 @@ export async function POST(
   }
   if (target.isBot) {
     return NextResponse.json({ error: '不能封禁系统机器人' }, { status: 400 });
+  }
+  if (isProtectedAdmin(target)) {
+    return NextResponse.json({ error: '该账号为系统管理员，不能封禁' }, { status: 400 });
   }
 
   await prisma.user.update({

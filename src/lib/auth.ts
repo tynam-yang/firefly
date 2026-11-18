@@ -59,7 +59,8 @@ export async function getSessionUser(): Promise<AuthUser | null> {
     const uid = Number(payload.uid);
     if (!Number.isInteger(uid) || uid <= 0) return null;
     const user = await prisma.user.findUnique({ where: { id: uid } });
-    if (!user) return null;
+    // 已注销的账号不再视为登录状态
+    if (!user || user.deletedAt) return null;
 
     // 临时封禁到期后自动恢复
     if (user.banned && user.bannedUntil && user.bannedUntil.getTime() <= Date.now()) {

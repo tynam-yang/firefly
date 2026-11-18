@@ -9,9 +9,9 @@ export async function GET() {
   }
 
   const [users, registered, guests, groups, messages] = await Promise.all([
-    prisma.user.count(),
-    prisma.user.count({ where: { isGuest: false } }),
-    prisma.user.count({ where: { isGuest: true } }),
+    prisma.user.count({ where: { deletedAt: null } }),
+    prisma.user.count({ where: { isGuest: false, deletedAt: null } }),
+    prisma.user.count({ where: { isGuest: true, deletedAt: null } }),
     prisma.conversation.count({ where: { type: 'group' } }),
     prisma.message.count(),
   ]);

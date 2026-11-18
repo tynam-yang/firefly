@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { isAdmin } from '@/lib/admin';
 import { banIpsOfUser, liftIpsOfUser, IP_BAN_DAYS } from '@/lib/ip-ban';
+import { isProtectedAdmin } from '@/lib/super-admin';
+import { publish } from '@/lib/realtime';
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +20,8 @@ export async function GET(req: NextRequest) {
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
 
   const where = {
+    // 已注销账号不再出现在用户管理中
+    deletedAt: null,
     ...(q
       ? {
           OR: [
@@ -78,6 +82,15 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '参数错误' }, { status: 400 });
   }
 
+  const target = await prisma.user.findUnique({ where: { id } });
+  if (!target) {
+    return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+  }
+  // 默认管理员不能被封禁
+  if (banned && isProtectedAdmin(target)) {
+    return NextResponse.json({ error: '该账号为系统管理员，不能封禁' }, { status: 400 });
+  }
+
   // 后台手动封禁按永久处理，清掉可能存在的临时封禁到期时间
   await prisma.user.update({
     where: { id },
@@ -94,7 +107,7 @@ export async function PATCH(req: NextRequest) {
   return NextResponse.json({ ok: true, bannedIps: [] });
 }
 
-// 删除用户（先清理所有关联数据）
+// 删除用户：保留聊天记录，群主自动转让；无成员时解散群
 export async function DELETE(req: NextRequest) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: '未登录' }, { status: 401 });
@@ -106,44 +119,74 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: '缺少用户 ID' }, { status: 400 });
   }
 
-  await prisma.$transaction(async (tx) => {
-    // 先解除其他用户对被删用户消息的引用，避免外键约束阻止删除
-    await tx.message.updateMany({
-      where: { replyTo: { senderId: id } },
-      data: { replyToId: null },
-    });
-    await tx.privateMessage.updateMany({
-      where: { replyTo: { senderId: id } },
-      data: { replyToId: null },
-    });
+  const target = await prisma.user.findUnique({ where: { id } });
+  if (!target) {
+    return NextResponse.json({ error: '用户不存在' }, { status: 404 });
+  }
+  // 默认管理员不能被删除
+  if (isProtectedAdmin(target)) {
+    return NextResponse.json({ error: '该账号为系统管理员，不能删除' }, { status: 400 });
+  }
 
-    // 用户直接关联的数据
-    await tx.privateMessage.deleteMany({
-      where: { OR: [{ senderId: id }, { receiverId: id }] },
+  await prisma.$transaction(async (tx) => {
+    // 1. 该用户作为群主的群：转让给最早进群的人，没人则解散
+    const ownedGroups = await tx.conversation.findMany({
+      where: { ownerId: id, type: 'group' },
+      select: { id: true },
     });
-    await tx.message.deleteMany({ where: { senderId: id } });
+    for (const conv of ownedGroups) {
+      const heir = await tx.groupMember.findFirst({
+        where: { conversationId: conv.id, userId: { not: id } },
+        orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+      });
+
+      if (!heir) {
+        // 没有其他成员了：解散群，连同群内消息一并清理
+        await tx.message.deleteMany({ where: { conversationId: conv.id } });
+        await tx.privateMessage.deleteMany({ where: { conversationId: conv.id } });
+        await tx.groupInvite.deleteMany({ where: { conversationId: conv.id } });
+        await tx.groupMember.deleteMany({ where: { conversationId: conv.id } });
+        await tx.conversation.delete({ where: { id: conv.id } });
+        continue;
+      }
+
+      await tx.groupMember.update({ where: { id: heir.id }, data: { role: 'owner' } });
+      await tx.conversation.update({
+        where: { id: conv.id },
+        data: { ownerId: heir.userId },
+      });
+    }
+
+    // 2. 只移除群成员关系；私聊成员关系保留，对方仍能查看聊天记录
+    await tx.groupMember.deleteMany({
+      where: { userId: id, conversation: { type: 'group' } },
+    });
     await tx.groupInvite.deleteMany({
       where: { OR: [{ inviterId: id }, { joinerId: id }] },
     });
-    await tx.groupMember.deleteMany({ where: { userId: id } });
-    // 反馈记录没有级联删除，需要先清理，否则外键会阻止删除用户
     await tx.feedback.deleteMany({ where: { userId: id } });
 
-    // 该用户作为群主的群，连同群内所有数据一起删除
-    const ownedConversations = await tx.conversation.findMany({
-      where: { ownerId: id },
-      select: { id: true },
+    // 3. 账号软删除：保留 User 行，历史消息的发送者仍能正常显示
+    await tx.user.update({
+      where: { id },
+      data: {
+        deletedAt: new Date(),
+        name: '已注销用户',
+        avatar: null,
+        realName: null,
+        email: null,
+        phone: null,
+        guestToken: null,
+        passwordHash: null,
+        isGuest: true,
+        isSuperAdmin: false,
+        banned: false,
+        bannedUntil: null,
+      },
     });
-    for (const conv of ownedConversations) {
-      await tx.message.deleteMany({ where: { conversationId: conv.id } });
-      await tx.privateMessage.deleteMany({ where: { conversationId: conv.id } });
-      await tx.groupInvite.deleteMany({ where: { conversationId: conv.id } });
-      await tx.groupMember.deleteMany({ where: { conversationId: conv.id } });
-      await tx.conversation.delete({ where: { id: conv.id } });
-    }
-
-    await tx.user.delete({ where: { id } });
   });
 
+  // 通知在线用户刷新会话列表（群主变更 / 群解散）
+  publish({ type: 'conversation' });
   return NextResponse.json({ ok: true });
 }

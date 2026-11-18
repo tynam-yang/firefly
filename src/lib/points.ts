@@ -261,9 +261,9 @@ export async function getMyRank(userId: number) {
 
   const [higher, total] = await Promise.all([
     prisma.user.count({
-      where: { isGuest: false, isBot: false, points: { gt: me.points } },
+      where: { isGuest: false, isBot: false, deletedAt: null, points: { gt: me.points } },
     }),
-    prisma.user.count({ where: { isGuest: false, isBot: false } }),
+    prisma.user.count({ where: { isGuest: false, isBot: false, deletedAt: null } }),
   ]);
 
   return { points: me.points, rank: higher + 1, total };
@@ -271,7 +271,7 @@ export async function getMyRank(userId: number) {
 
 export async function getLeaderboard(limit = 10) {
   return prisma.user.findMany({
-    where: { isGuest: false, isBot: false },
+    where: { isGuest: false, isBot: false, deletedAt: null },
     orderBy: [{ points: 'desc' }, { id: 'asc' }],
     take: limit,
     select: { id: true, name: true, points: true },

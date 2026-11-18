@@ -26,6 +26,7 @@ import {
   Check,
   X,
   Lock,
+  KeyRound,
   Send,
   Bot,
   Power,
@@ -37,6 +38,7 @@ import {
   Inbox,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
+import { validatePassword } from '@/lib/validate';
 import ThemeToggle from '@/components/ThemeToggle';
 
 const PAGE_SIZE = 20;
@@ -88,6 +90,80 @@ function PageJump({
 }
 
 type Notice = { type: 'success' | 'error'; text: string } | null;
+
+// 用户操作菜单：把重置密码、登录日志收进一个下拉按钮，避免操作列过宽
+function UserActionsMenu({
+  user,
+  onReset,
+  onLogs,
+}: {
+  user: AdminUser;
+  onReset: (user: AdminUser) => void;
+  onLogs: (user: AdminUser) => void;
+}) {
+  // 用 fixed 定位，避免被表格的横向滚动容器裁掉
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const MENU_WIDTH = 132;
+
+  const itemClass =
+    'w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-600 hover:bg-gray-50 transition text-left whitespace-nowrap';
+
+  return (
+    <>
+      <button
+        onClick={(e) => {
+          if (pos) {
+            setPos(null);
+            return;
+          }
+          const rect = e.currentTarget.getBoundingClientRect();
+          setPos({
+            top: rect.bottom + 4,
+            left: Math.max(8, rect.right - MENU_WIDTH),
+          });
+        }}
+        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 text-xs font-medium whitespace-nowrap transition"
+      >
+        操作
+        <ChevronDown
+          className={`w-3.5 h-3.5 transition-transform ${pos ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {pos && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setPos(null)} />
+          <div
+            className="fixed z-50 rounded-xl border border-gray-200 bg-white shadow-lg py-1"
+            style={{ top: pos.top, left: pos.left, width: MENU_WIDTH }}
+          >
+            {!user.isGuest && (
+              <button
+                onClick={() => {
+                  setPos(null);
+                  onReset(user);
+                }}
+                className={itemClass}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                重置密码
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setPos(null);
+                onLogs(user);
+              }}
+              className={itemClass}
+            >
+              <History className="w-3.5 h-3.5" />
+              登录日志
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
 
 // 开关按钮
 function Toggle({
@@ -350,6 +426,11 @@ export default function AdminPage() {
   const [loadingLogs, setLoadingLogs] = useState(false);
   const [logUser, setLogUser] = useState<AdminUser | null>(null);
 
+  // 重置密码弹窗
+  const [resetUser, setResetUser] = useState<AdminUser | null>(null);
+  const [resetPwd, setResetPwd] = useState('');
+  const [resetSaving, setResetSaving] = useState(false);
+
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   // 封禁群二次确认：确认后才真正调用封禁接口
   const [banConfirm, setBanConfirm] = useState<{ id: string; name: string } | null>(null);
@@ -564,6 +645,40 @@ export default function AdminPage() {
     } else {
       const data = await res.json().catch(() => ({}));
       flash('error', data.error ?? '删除失败');
+    }
+  }
+
+  function openResetPassword(user: AdminUser) {
+    setResetUser(user);
+    setResetPwd('');
+  }
+
+  async function submitResetPassword() {
+    if (!resetUser || resetSaving) return;
+    const passwordError = validatePassword(resetPwd);
+    if (passwordError) {
+      flash('error', passwordError);
+      return;
+    }
+
+    setResetSaving(true);
+    try {
+      const res = await fetch('/api/admin/users/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: resetUser.id, password: resetPwd }),
+      });
+      if (handleUnauthorized(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        flash('success', `已重置「${resetUser.name}」的密码`);
+        setResetUser(null);
+        setResetPwd('');
+      } else {
+        flash('error', data.error ?? '重置失败');
+      }
+    } finally {
+      setResetSaving(false);
     }
   }
 
@@ -1228,13 +1343,11 @@ export default function AdminPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-2 flex-nowrap">
-                            <button
-                              onClick={() => openLogs(user)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-50 text-slate-600 hover:bg-slate-100 text-xs font-medium whitespace-nowrap transition"
-                            >
-                              <History className="w-3.5 h-3.5" />
-                              登录日志
-                            </button>
+                            <UserActionsMenu
+                              user={user}
+                              onReset={openResetPassword}
+                              onLogs={openLogs}
+                            />
                             <button
                               onClick={() => toggleBan(user)}
                               className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
@@ -2150,6 +2263,66 @@ export default function AdminPage() {
             </div>
           </div>
         )}
+        {/* 重置密码弹窗 */}
+        {resetUser && (
+          <div
+            className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"
+            onClick={() => {
+              if (!resetSaving) setResetUser(null);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="modal-card-in bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-sm p-6"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-5 h-5 text-amber-600" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-gray-900">重置密码</h3>
+                  <p className="text-sm text-gray-500 mt-1 break-words">
+                    为「{resetUser.name}」设置新的登录密码。
+                  </p>
+                </div>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitResetPassword();
+                }}
+              >
+                <input
+                  value={resetPwd}
+                  onChange={(e) => setResetPwd(e.target.value)}
+                  type="password"
+                  autoFocus
+                  autoComplete="new-password"
+                  placeholder="请输入新密码（至少 6 位）"
+                  className="mt-5 w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition"
+                />
+                <div className="flex gap-2 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setResetUser(null)}
+                    disabled={resetSaving}
+                    className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 text-sm font-medium hover:bg-gray-200 disabled:opacity-50 transition"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetSaving}
+                    className="flex-1 py-2.5 rounded-xl bg-amber-400 text-[#1b1406] text-sm font-semibold hover:bg-amber-300 disabled:opacity-50 transition"
+                  >
+                    {resetSaving ? '处理中…' : '确认重置'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
         {/* 封禁群确认弹窗：点击确认后才调用封禁接口 */}
         {banConfirm && (
           <div

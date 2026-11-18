@@ -28,6 +28,7 @@ model User {
   lastCheckInAt    DateTime? // 最近一次签到时间，用于每天一次签到
   guestToken       String?   @unique
   passwordHash     String?
+  deletedAt        DateTime? // 后台注销时间：保留数据，仅隐藏账号
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
