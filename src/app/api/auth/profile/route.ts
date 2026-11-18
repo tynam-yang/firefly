@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { isBuiltInAdminAccount } from '@/lib/super-admin';
 import { isWorkingHours } from '@/lib/work-hours';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -28,6 +29,14 @@ export async function PATCH(req: NextRequest) {
     body.name !== undefined || body.realName !== undefined || body.phone !== undefined;
   const hasAvatarField = body.avatar !== undefined;
   const hasGenderField = body.gender !== undefined;
+
+  // 内置管理员账号的资料由系统维护，只允许修改密码
+  if (
+    isBuiltInAdminAccount(user) &&
+    (hasProfileFields || hasAvatarField || hasGenderField)
+  ) {
+    return NextResponse.json({ error: '管理员账号不允许修改个人信息' }, { status: 403 });
+  }
 
   const data: {
     name?: string;

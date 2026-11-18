@@ -1585,16 +1585,19 @@ export default function ChatPage() {
                       className="pop-in absolute right-0 top-9 z-40 w-36 py-1.5 rounded-xl bg-white border border-gray-100 shadow-lg"
                       style={{ '--pop-origin': 'top right' } as React.CSSProperties}
                     >
-                      <button
-                        onClick={() => {
-                          setShowSettingsMenu(false);
-                          setShowProfileModal(true);
-                        }}
-                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
-                      >
-                        <Pencil className="w-3.5 h-3.5 text-gray-400" />
-                        编辑资料
-                      </button>
+                      {/* 内置管理员账号资料由系统维护，不提供资料编辑入口 */}
+                      {user.phone !== '8888' && (
+                        <button
+                          onClick={() => {
+                            setShowSettingsMenu(false);
+                            setShowProfileModal(true);
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-gray-400" />
+                          编辑资料
+                        </button>
+                      )}
                       <a
                         href="/change-password"
                         onClick={() => setShowSettingsMenu(false)}

@@ -4,8 +4,8 @@ import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
 
 export const SUPER_ADMIN_PHONE = '8888';
-export const SUPER_ADMIN_NAME = 'admin';
-export const SUPER_ADMIN_REAL_NAME = 'admin';
+export const SUPER_ADMIN_NAME = '管理员';
+export const SUPER_ADMIN_REAL_NAME = '管理员';
 export const SUPER_ADMIN_PASSWORD = 'firefly-admin';
 // 默认头像使用站内萤火虫插画
 export const SUPER_ADMIN_AVATAR = '/icon.svg';
@@ -15,6 +15,11 @@ let seeded = false;
 // 受保护的默认管理员：封禁、删除都不生效
 export function isProtectedAdmin(user: { id?: number; phone?: string | null }) {
   return user.id === 1 || user.phone === SUPER_ADMIN_PHONE;
+}
+
+// 内置管理员账号：昵称固定，且不允许修改个人信息
+export function isBuiltInAdminAccount(user: { phone?: string | null }) {
+  return user.phone === SUPER_ADMIN_PHONE;
 }
 
 async function promote(user: { id: number; isSuperAdmin: boolean; isGuest: boolean; banned: boolean }) {
@@ -40,6 +45,15 @@ async function ensureAvatar(user: { id: number; avatar: string | null }) {
   await prisma.user.update({
     where: { id: user.id },
     data: { avatar: SUPER_ADMIN_AVATAR },
+  });
+}
+
+// 内置管理员昵称固定为「管理员」，每次启动都纠正
+async function ensureName(user: { id: number; name: string; realName: string | null }) {
+  if (user.name === SUPER_ADMIN_NAME && user.realName === SUPER_ADMIN_REAL_NAME) return;
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { name: SUPER_ADMIN_NAME, realName: SUPER_ADMIN_REAL_NAME },
   });
 }
 
@@ -70,6 +84,7 @@ export async function ensureSuperAdmin() {
       await promote(first);
       await ensurePassword(first);
       await ensureAvatar(first);
+      if (isBuiltInAdminAccount(first)) await ensureName(first);
     } else {
       // 空库（或历史数据缺 1 号）：固定创建 1 号管理员
       await createAdmin({ id: 1 });
@@ -81,6 +96,7 @@ export async function ensureSuperAdmin() {
       await promote(admin);
       await ensurePassword(admin);
       await ensureAvatar(admin);
+      await ensureName(admin);
     } else {
       await createAdmin();
     }
