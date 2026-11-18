@@ -7,6 +7,8 @@ export const SUPER_ADMIN_PHONE = '8888';
 export const SUPER_ADMIN_NAME = 'admin';
 export const SUPER_ADMIN_REAL_NAME = 'admin';
 export const SUPER_ADMIN_PASSWORD = 'firefly-admin';
+// 默认头像使用站内萤火虫插画
+export const SUPER_ADMIN_AVATAR = '/icon.svg';
 
 let seeded = false;
 
@@ -32,6 +34,15 @@ async function ensurePassword(user: { id: number; passwordHash: string | null })
   });
 }
 
+// 没有头像时补上萤火虫默认头像，不覆盖用户自定义头像
+async function ensureAvatar(user: { id: number; avatar: string | null }) {
+  if (user.avatar) return;
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { avatar: SUPER_ADMIN_AVATAR },
+  });
+}
+
 async function createAdmin(extra: { id?: number } = {}) {
   return prisma.user.create({
     data: {
@@ -39,6 +50,7 @@ async function createAdmin(extra: { id?: number } = {}) {
       name: SUPER_ADMIN_NAME,
       realName: SUPER_ADMIN_REAL_NAME,
       phone: SUPER_ADMIN_PHONE,
+      avatar: SUPER_ADMIN_AVATAR,
       role: 'employee',
       isGuest: false,
       isSuperAdmin: true,
@@ -57,6 +69,7 @@ export async function ensureSuperAdmin() {
     if (first) {
       await promote(first);
       await ensurePassword(first);
+      await ensureAvatar(first);
     } else {
       // 空库（或历史数据缺 1 号）：固定创建 1 号管理员
       await createAdmin({ id: 1 });
@@ -67,6 +80,7 @@ export async function ensureSuperAdmin() {
     if (admin) {
       await promote(admin);
       await ensurePassword(admin);
+      await ensureAvatar(admin);
     } else {
       await createAdmin();
     }

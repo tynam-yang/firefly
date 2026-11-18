@@ -2,7 +2,8 @@
 import type { CSSProperties } from 'react';
 
 export function isImageAvatar(avatar?: string | null) {
-  return !!avatar && (avatar.startsWith('/uploads/') || avatar.startsWith('http'));
+  // /uploads/ 为用户上传，http 为外链，其余以 / 开头的是站内静态图片（如内置管理员头像）
+  return !!avatar && (avatar.startsWith('/') || avatar.startsWith('http'));
 }
 
 export default function UserAvatar({
