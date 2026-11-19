@@ -83,6 +83,7 @@ model LoginLog {
 
   @@index([userId])
   @@index([createdAt])
+  @@index([ip, userAgent, createdAt])
 }
 
 // IP 封禁：管理员封禁用户时同步封禁其最近使用的 IP，到期自动失效

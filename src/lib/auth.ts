@@ -5,7 +5,7 @@ import { cookies, headers } from 'next/headers';
 import { prisma } from './prisma';
 import { generateGuestIdentity } from './guest';
 import { pickUniqueGuestName } from './guest-name';
-import { recordLogin } from './login-log';
+import { findReusableGuest, recordLogin } from './login-log';
 import { getAuthSecret } from './secret';
 
 const COOKIE_NAME = 'firefly-session';
@@ -90,12 +90,57 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   }
 }
 
+function toAuthUser(user: {
+  id: number;
+  name: string;
+  role: string;
+  isGuest: boolean;
+  isBot: boolean;
+  isSuperAdmin: boolean;
+  banned: boolean;
+  avatar: string | null;
+  email?: string | null;
+  phone?: string | null;
+  realName?: string | null;
+  gender?: string | null;
+}): AuthUser {
+  return {
+    id: user.id,
+    name: user.name,
+    role: (user.role as AuthUser['role']) ?? 'employee',
+    isGuest: user.isGuest,
+    isBot: user.isBot,
+    isSuperAdmin: user.isSuperAdmin,
+    banned: user.banned,
+    avatar: user.avatar ?? undefined,
+    email: user.email ?? undefined,
+    phone: user.phone ?? undefined,
+    realName: user.realName ?? undefined,
+    gender: user.gender ?? 'unknown',
+  };
+}
+
 /**
  * 获取当前用户，如果没有则自动创建游客
  */
 export async function getCurrentUser(): Promise<AuthUser> {
   const sessionUser = await getSessionUser();
   if (sessionUser) return sessionUser;
+
+  const reqHeaders = await headers();
+
+  // 同一 IP + 登录设备（User-Agent）命中过游客登录时，复用原有游客账号，
+  // 让同一设备/网络的游客保持同一身份；只有主动点「换个身份」才会新建。
+  const reusedId = await findReusableGuest(reqHeaders);
+  if (reusedId) {
+    const user = await prisma.user.findUnique({ where: { id: reusedId } });
+    if (user && user.isGuest && !user.deletedAt) {
+      await createSession(user.id);
+      // 复用账号也算一次登录，记录日志供管理后台查看
+      await recordLogin({ userId: user.id, method: 'guest', headers: reqHeaders });
+      return toAuthUser(user);
+    }
+  }
 
   // 创建新游客（昵称避开 30 天内已用过的，避免重名）
   const identity = generateGuestIdentity(await pickUniqueGuestName());
@@ -114,18 +159,8 @@ export async function getCurrentUser(): Promise<AuthUser> {
   await recordLogin({
     userId: user.id,
     method: 'guest',
-    headers: await headers(),
+    headers: reqHeaders,
   });
 
-  return {
-    id: user.id,
-    name: user.name,
-    role: user.role as AuthUser['role'],
-    isGuest: true,
-    isBot: user.isBot,
-    isSuperAdmin: user.isSuperAdmin,
-    banned: user.banned,
-    avatar: user.avatar ?? undefined,
-    gender: user.gender ?? 'unknown',
-  };
+  return toAuthUser(user);
 }

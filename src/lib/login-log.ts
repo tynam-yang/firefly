@@ -1,6 +1,7 @@
 // 登录日志：解析客户端信息并落库
 
 import { prisma } from './prisma';
+import { getClientIp } from './ip-ban';
 
 type ClientInfo = {
   screen?: string;
@@ -89,4 +90,33 @@ export async function recordLogin(params: {
   } catch {
     // 日志失败不影响正常登录
   }
+}
+
+/**
+ * 按 IP + 登录设备（User-Agent）查找最近一次游客登录对应的账号。
+ * 用于让同一网络、同一设备的游客保持同一身份：
+ *   - 命中且账号仍可用（游客、未注销、未被封禁）→ 复用，返回 userId
+ *   - 未命中或账号不可用 → 返回 null，由调用方新建游客
+ * 主动点击「换个身份」会创建新账号，新账号即成为下一次命中的最新记录。
+ */
+export async function findReusableGuest(headers: Headers): Promise<number | null> {
+  const ip = getClientIp(headers);
+  const ua = headers.get('user-agent');
+  if (!ip || !ua) return null;
+
+  const log = await prisma.loginLog.findFirst({
+    where: { method: 'guest', ip, userAgent: ua },
+    orderBy: { createdAt: 'desc' },
+    include: {
+      user: {
+        select: { id: true, isGuest: true, deletedAt: true, banned: true, bannedUntil: true },
+      },
+    },
+  });
+
+  const user = log?.user;
+  if (!user || !user.isGuest || user.deletedAt) return null;
+  // 被封禁（含未到期的临时封禁）的游客不复用，让其换一个新身份
+  if (user.banned && (!user.bannedUntil || user.bannedUntil.getTime() > Date.now())) return null;
+  return user.id;
 }
