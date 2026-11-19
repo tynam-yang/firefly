@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
+import { ensureWelcomeMessage } from '@/lib/bot';
 import { NextResponse } from 'next/server';
 
 // 获取群成员（用于 @ 提及联想）
@@ -30,6 +31,8 @@ export async function GET(
       await prisma.groupMember.create({
         data: { conversationId: id, userId: user.id, role: 'member' },
       });
+      // 新成员入群欢迎（仅公共大群生效，幂等）
+      await ensureWelcomeMessage(id, user.id, user.name).catch(() => {});
     } else {
       return NextResponse.json({ error: '无权访问' }, { status: 403 });
     }

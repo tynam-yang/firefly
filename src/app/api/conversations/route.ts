@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
-import { ensureBotMembership } from '@/lib/bot';
+import { ensureBotMembership, ensureWelcomeMessage } from '@/lib/bot';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 公共群聊 ID（系统默认）
@@ -46,6 +46,9 @@ export async function GET() {
 
   // 公共大群常驻一个机器人成员
   await ensureBotMembership(publicConv.id).catch(() => {});
+
+  // 新成员入群欢迎（幂等：已欢迎过会自动跳过，不重复发）
+  await ensureWelcomeMessage(publicConv.id, user.id, user.name).catch(() => {});
 
   // 群聊会话：我加入的 + 所有公开群（未加入也直接显示在列表中）
   const groupConvs = await prisma.conversation.findMany({

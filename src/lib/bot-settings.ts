@@ -12,6 +12,11 @@ export type BotSettings = {
   timeReport: boolean;
   collectIssue: boolean;
   dailyHint: boolean;
+  weather: boolean;
+  calendar: boolean;
+  fortune: boolean;
+  activity: boolean;
+  welcome: boolean;
 };
 
 export const BOT_SETTING_KEYS = [
@@ -23,6 +28,11 @@ export const BOT_SETTING_KEYS = [
   'timeReport',
   'collectIssue',
   'dailyHint',
+  'weather',
+  'calendar',
+  'fortune',
+  'activity',
+  'welcome',
 ] as const satisfies readonly (keyof BotSettings)[];
 
 const CACHE_TTL = 15_000; // 15 秒
@@ -36,6 +46,11 @@ const DEFAULT_SETTINGS: BotSettings = {
   timeReport: true,
   collectIssue: true,
   dailyHint: true,
+  weather: true,
+  calendar: true,
+  fortune: true,
+  activity: true,
+  welcome: true,
 };
 
 let cache: { settings: BotSettings; at: number } | null = null;
@@ -50,6 +65,11 @@ function pickSettings(row: Partial<BotSettings>): BotSettings {
     timeReport: row.timeReport ?? true,
     collectIssue: row.collectIssue ?? true,
     dailyHint: row.dailyHint ?? true,
+    weather: row.weather ?? true,
+    calendar: row.calendar ?? true,
+    fortune: row.fortune ?? true,
+    activity: row.activity ?? true,
+    welcome: row.welcome ?? true,
   };
 }
 

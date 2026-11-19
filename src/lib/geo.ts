@@ -12,6 +12,22 @@ export function isPrivateIp(ip: string) {
   return PRIVATE_IP.test(ip);
 }
 
+// 解析单个 IP 的归属城市（供机器人天气等场景使用）：命中缓存立即返回，否则在线解析，最多等 4 秒
+export async function resolveCity(ip: string): Promise<string> {
+  const trimmed = (ip ?? '').trim();
+  if (!trimmed || isPrivateIp(trimmed)) return '';
+  if (cache.has(trimmed)) return cache.get(trimmed) as string;
+  try {
+    const result = await Promise.race([
+      resolveOne(trimmed),
+      new Promise<string | null>((resolve) => setTimeout(() => resolve(null), 4000)),
+    ]);
+    return result ?? '';
+  } catch {
+    return '';
+  }
+}
+
 type IpApiItem = {
   status: string;
   country?: string;

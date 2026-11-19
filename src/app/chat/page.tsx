@@ -37,6 +37,7 @@ import {
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import ThemeToggle from '@/components/ThemeToggle';
 import type { MessageWithSender } from './types';
+import { getTitle } from '@/lib/title-ladder';
 
 type ConversationItem = {
   id: string;
@@ -283,6 +284,23 @@ function GroupAvatar({
         ))}
       </div>
     </div>
+  );
+}
+
+// 头衔徽章：仅在大群消息旁展示
+function TitleBadge({ exp }: { exp: number }) {
+  const t = getTitle(exp);
+  return (
+    <span
+      className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-700"
+      title={
+        t.next
+          ? `成长值 ${t.exp}，距「${t.next.name}」还差 ${t.remain}`
+          : `成长值 ${t.exp}（已满级）`
+      }
+    >
+      {t.name} Lv.{t.level}
+    </span>
   );
 }
 
@@ -2018,6 +2036,14 @@ export default function ChatPage() {
           )}
           {messages.map((msg, idx) => {
             const isMine = msg.senderId === user.id;
+            // 头衔仅在大群展示，且游客 / 机器人不展示
+            const titleExp =
+              activeConv?.id === 'public-firefly' &&
+              !msg.sender.isBot &&
+              !msg.sender.isGuest &&
+              typeof msg.sender.exp === 'number'
+                ? msg.sender.exp
+                : null;
             // 普通用户仅能撤回自己 2 分钟内的消息；最高权限可撤回任意消息
             const canRecall =
               !!user.isSuperAdmin ||
@@ -2097,12 +2123,18 @@ export default function ChatPage() {
                         <span className="text-xs text-gray-500">
                           {msg.sender.name}
                         </span>
+                        {titleExp !== null && <TitleBadge exp={titleExp} />}
                         {msg.sender.isBot && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-violet-700">
                             <Bot className="w-2.5 h-2.5" />
                             AI 机器人
                           </span>
                         )}
+                      </div>
+                    )}
+                    {isMine && titleExp !== null && (
+                      <div className="flex items-center justify-end gap-1 mb-1">
+                        <TitleBadge exp={titleExp} />
                       </div>
                     )}
                     {msg.replyTo && (

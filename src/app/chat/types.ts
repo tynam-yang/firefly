@@ -16,6 +16,7 @@ export type SenderUser = {
   isGuest: boolean;
   isBot?: boolean;
   avatar?: string | null;
+  exp?: number; // 成长值，用于在大群展示头衔
 };
 
 export type MessageWithSender = {

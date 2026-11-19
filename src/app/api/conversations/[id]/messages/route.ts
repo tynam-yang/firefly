@@ -4,8 +4,9 @@ import { isWorkingHours } from '@/lib/work-hours';
 import { moderateText, checkPolitical, checkSensitiveLink } from '@/lib/moderation';
 import { getCustomBlockedWords } from '@/lib/blocked-words';
 import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban';
-import { ensureBotMembership, ensureDailyBotMessage, isBotCommandText, maybeBotReply } from '@/lib/bot';
+import { ensureBotMembership, ensureDailyBotMessage, ensureWelcomeMessage, isBotCommandText, maybeBotReply } from '@/lib/bot';
 import { publish } from '@/lib/realtime';
+import { awardInteractionExp } from '@/lib/titles';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 公共大群 ID（系统默认）
@@ -55,6 +56,8 @@ export async function GET(
       await prisma.groupMember.create({
         data: { conversationId: id, userId: user.id, role: 'member' },
       });
+      // 新成员入群欢迎（仅公共大群生效，幂等）
+      await ensureWelcomeMessage(id, user.id, user.name).catch(() => {});
     } else {
       return NextResponse.json({ error: '无权访问' }, { status: 403 });
     }
@@ -244,6 +247,8 @@ export async function POST(
     await prisma.groupMember.create({
       data: { conversationId: id, userId: user.id, role: 'member' },
     });
+    // 新成员入群欢迎（仅公共大群生效，幂等）
+    await ensureWelcomeMessage(id, user.id, user.name).catch(() => {});
     isMember = { conversationId: id, userId: user.id, role: 'member' } as any;
   }
 
@@ -349,7 +354,11 @@ export async function POST(
     senderName: user.name,
     senderId: user.id,
     replyToId: message.id,
+    ip: getClientIp(req.headers),
   }).catch(() => {});
+
+  // 群内互动成长值：注册用户每天前 20 条群消息每条 +2
+  await awardInteractionExp(user.id).catch(() => {});
 
   // 仅违法乱纪类（极度危险）内容才生成后台预警，并保留该群会话用于取证
   if (moderated.hit && moderated.severity === 'extreme') {

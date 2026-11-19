@@ -20,6 +20,7 @@ import {
   findFriendByName,
   findUserByName,
   getBalance,
+  getCheckInProfile,
   getLeaderboard,
   getMyRank,
   getPointUser,
@@ -27,9 +28,30 @@ import {
   robPoints,
   type PointUser,
 } from './points';
+import {
+  EXP_RULES,
+  TITLE_LEVELS,
+  getTitle,
+  getTitleLeaderboard,
+  getTitleProfile,
+} from './titles';
+import { getWeatherByCity, getWeatherByIp } from './weather';
+import {
+  holidayOn,
+  nextHoliday,
+  nextHolidayByName,
+  isDayOff,
+  daysUntilWeekend,
+} from './holiday-data';
+import { fortuneText } from './fortune';
+import { publish } from './realtime';
 
 export const BOT_NAME = '萤火虫小助手';
 export const PUBLIC_GROUP_ID = 'public-firefly';
+
+// 日历 / 节日 / 放假 / 周末相关触发词（isImplicitCommand 与 buildBotReply 共用，避免漏匹配）
+const CALENDAR_RE =
+  /(节日|节假日|放假|过节|倒计时|周末|周几|星期几|几号|还有几天|还有多久|距离.*还有|距.*还有|过年|多久.*节|什么时候.*节)/;
 
 // 当前开启的能力列表（随后台设置变化）
 function capabilityList(settings: BotSettings) {
@@ -37,9 +59,15 @@ function capabilityList(settings: BotSettings) {
   if (settings.chat) list.push('陪你唠嗑、打招呼');
   if (settings.games) list.push('成语接龙、脑筋急转弯、讲笑话');
   if (settings.points) list.push('积分：签到、送好友积分、每天 5 次打劫、积分排行');
+  if (settings.points) list.push('头衔：签到 / 互动 / 游戏攒成长值升级，发「头衔规则」看等级表');
   if (settings.featureGuide) list.push('介绍群功能（发图、引用、@成员、群公告）');
   if (settings.timeReport) list.push('报时、提醒下班倒计时');
   if (settings.collectIssue) list.push('收集问题并转告管理员');
+  if (settings.weather) list.push('查天气（报城市名或直接问天气）');
+  if (settings.calendar) list.push('查日期、节日倒计时、放假安排');
+  if (settings.fortune) list.push('今日运势 / 抽签');
+  if (settings.activity) list.push('群活跃度速览');
+  if (settings.welcome) list.push('新成员入群自动欢迎');
   return list;
 }
 
@@ -255,6 +283,172 @@ function featureGuide(at: string) {
 · 群公告：在群聊顶部公告栏查看，萤火虫大群的公告由管理员发布`;
 }
 
+// 从「北京天气」「上海气温怎么样」里提取城市名；指代当地的词返回空（走 IP 定位）
+function extractCity(text: string): string {
+  const cleaned = text.replace(/@\s*(萤火虫小助手|小助手)/g, '');
+  if (/(我这儿|我这|当地|本地|这里|这儿|我所在|我现在|所在城市)/.test(cleaned)) return '';
+  const m = cleaned.match(/([\u4e00-\u9fa5A-Za-z]{2,8}?)\s*(?:天气|气温|温度|天气预报|下雨|带伞)/);
+  if (m) {
+    const c = m[1]
+      .replace(/(的|了|吗|呢|啊|呀|吧|今天|明天|现在|当前|请问|帮我|查一下|查|看看)/g, '')
+      .trim();
+    if (c.length >= 2) return c;
+  }
+  return '';
+}
+
+// 天气回复：指定城市则查城市，否则按 IP 归属地查
+async function weatherReply(at: string, text: string, ip?: string): Promise<string> {
+  const city = extractCity(text);
+  const w = city ? await getWeatherByCity(city) : ip ? await getWeatherByIp(ip) : null;
+  if (!w) {
+    return city
+      ? `${at}暂时查不到「${city}」的天气，换个城市名试试？`
+      : `${at}我暂时定位不到你的位置，告诉我城市名吧，比如「北京天气」～`;
+  }
+  // 不同数据源字段完整度不同，只展示有值的项
+  const parts: string[] = [];
+  if (w.temp != null) parts.push(`${w.temp}℃`);
+  if (w.feelsLike != null) parts.push(`体感 ${w.feelsLike}℃`);
+  if (w.high != null && w.low != null) parts.push(`${w.low}~${w.high}℃`);
+  const main =
+    `${at}${w.icon} ${w.city}：${w.desc}` + (parts.length ? `，${parts.join(' / ')}` : '');
+
+  const subs: string[] = [];
+  if (w.humidity != null) subs.push(`湿度 ${w.humidity}%`);
+  if (w.windText) subs.push(w.windText);
+  else if (w.wind != null) subs.push(`风速 ${w.wind} km/h`);
+  if (/雨/.test(w.desc)) subs.push('记得带伞 ☂️');
+  return subs.length ? `${main}\n${subs.join('，')}` : main;
+}
+
+// 日历 / 节日 / 放假 / 周末 回复
+function calendarReply(at: string, text: string): string {
+  const now = new Date();
+  const todayStr = now.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  });
+  // 单纯问今天几号 / 星期几
+  if (
+    /(星期几|周几|几号|今天是)/.test(text) &&
+    !/(节日|放假|过节|周末|倒计时)/.test(text)
+  ) {
+    return `${at}今天是 ${todayStr}。`;
+  }
+  const lines: string[] = [
+    `今天是 ${todayStr}${isDayOff(now) ? '（休息日）' : '（工作日）'}`,
+  ];
+  const todays = holidayOn(now);
+  if (todays) lines.push(`🎉 今天是${todays}！`);
+  // 指定节日倒计时
+  const named = text.match(/(春节|元旦|清明|劳动节|端午|中秋|国庆|元宵|圣诞)/);
+  if (named) {
+    const nh = nextHolidayByName(named[1], now);
+    if (nh && nh.days > 0) lines.push(`距离${nh.name}（${nh.date}）还有 ${nh.days} 天`);
+  } else {
+    const next = nextHoliday(now);
+    if (next && !next.isToday) {
+      lines.push(`距离下一个节日「${next.name}」还有 ${next.days} 天`);
+    }
+  }
+  const we = daysUntilWeekend(now);
+  lines.push(we > 0 ? `距离周末还有 ${we} 天` : '今天就是周末，好好休息～');
+  return `${at}${lines.join('\n')}`;
+}
+
+// 群活跃度速览：今日消息数 / 发言人数 / 发言榜
+async function activityReply(at: string, conversationId: string): Promise<string> {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const where = { conversationId, createdAt: { gte: start } };
+  const [msgCount, speakerRows, topRows, memberCount] = await Promise.all([
+    prisma.message.count({ where }),
+    prisma.message.groupBy({ by: ['senderId'], where }),
+    prisma.message.groupBy({
+      by: ['senderId'],
+      where,
+      _count: { _all: true },
+      orderBy: { _count: { senderId: 'desc' } },
+      take: 5,
+    }),
+    prisma.groupMember.count({ where: { conversationId } }),
+  ]);
+  const counts = topRows.map((r) => ({ id: r.senderId, n: r._count._all }));
+  let list = '（还没有人发言）';
+  if (counts.length > 0) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: counts.map((c) => c.id) } },
+      select: { id: true, name: true },
+    });
+    const nameMap = new Map(users.map((u) => [u.id, u.name]));
+    list = counts
+      .map((c, i) => `${i + 1}. ${nameMap.get(c.id) ?? '未知'} ${c.n} 条`)
+      .join('\n');
+  }
+  return (
+    `${at}📊 今日群活跃度（萤火虫大群）：\n` +
+    `群成员 ${memberCount} 人，今日消息 ${msgCount} 条，${speakerRows.length} 人发言\n\n` +
+    `今日发言榜：\n${list}`
+  );
+}
+
+// 头衔 / 成长值：规则、排行榜、我的头衔
+async function titleReply(at: string, text: string, userId?: number): Promise<string> {
+  const wantsRank = /(排名|排行|榜|第一|谁最)/.test(text);
+  const wantsRule = /(规则|说明|怎么|如何|获取|升级|等级表|列表|介绍|有哪些)/.test(text);
+
+  if (wantsRank) {
+    const list = await getTitleLeaderboard(10);
+    if (list.length === 0) return `${at}还没有人上榜，快去签到积累成长值吧～`;
+    const lines = list
+      .map(
+        (u, i) =>
+          `${i + 1}. ${u.name} — ${u.title.name} Lv.${u.title.level}（${u.exp} 成长值）`,
+      )
+      .join('\n');
+    return `${at}🏆 头衔排行榜（按成长值）：\n${lines}`;
+  }
+
+  if (wantsRule) {
+    const ladder = TITLE_LEVELS.map((l) => `Lv.${l.level} ${l.name} — ${l.exp}`).join('\n');
+    return (
+      `${at}👑 头衔等级规则（按成长值）：\n${ladder}\n\n` +
+      `成长值获取：\n` +
+      `· 每日签到 +${EXP_RULES.checkIn}（连续每满 7 天额外 +${EXP_RULES.streakBonus}）\n` +
+      `· 群内发言 +${EXP_RULES.interaction}（每天前 ${EXP_RULES.interactionDailyLimit} 条）\n` +
+      `· 游戏得分 +${EXP_RULES.game}\n` +
+      `成长值越高头衔越高，发「头衔」看自己的等级，发「头衔排名」看排行榜。`
+    );
+  }
+
+  if (!userId) {
+    return `${at}你现在是游客，注册后签到、互动就能积累成长值、提升头衔～\n发「头衔规则」查看完整等级表。`;
+  }
+
+  const [{ title, rank, total }, profile] = await Promise.all([
+    getTitleProfile(userId),
+    getCheckInProfile(userId),
+  ]);
+  const badgeLine =
+    profile.badges.length > 0
+      ? `🎖️ 成就 ${profile.badges.length} 个：${profile.badges
+          .map((b) => `${b.icon}${b.name}`)
+          .join('、')}`
+      : '🎖️ 还没有成就，签到就能点亮第一个徽章';
+  return [
+    `${at}👑 你的头衔：${title.name} Lv.${title.level}`,
+    title.next
+      ? `成长值 ${title.exp} / ${title.next.exp}（距「${title.next.name}」还差 ${title.remain}）`
+      : `成长值 ${title.exp}（已满级）`,
+    `全站头衔排名：第 ${rank} / ${total}`,
+    `🔥 连续签到 ${profile.streak} 天 · 累计 ${profile.total} 天`,
+    badgeLine,
+  ].join('\n');
+}
+
 // 游戏积分提示：游客不给分；当日达到上限时提示
 async function gameBonus(
   user: PointUser | null,
@@ -367,6 +561,26 @@ function isImplicitCommand(text: string, conversationId: string): boolean {
   // 功能介绍
   if (/^(你是谁|你能做什么|能做什么|会什么|帮助|help|怎么用)$/.test(plain)) return true;
 
+  // 天气查询
+  if (/(天气|气温|温度|天气预报|下雨|带伞)/.test(plain)) return true;
+
+  // 日历 / 节日 / 放假 / 周末
+  if (CALENDAR_RE.test(plain)) return true;
+
+  // 今日运势 / 抽签
+  if (/(运势|抽签|今日运势|今天运气|算一卦|卦象|运气|手气)/.test(plain)) return true;
+
+  // 群活跃度速览
+  if (
+    /(活跃度|今日活跃|群里.*活跃|谁最活跃|今日发言|今天.*发言|群里多少人|今天多少人|今天.*消息|群里.*消息)/.test(
+      plain,
+    )
+  )
+    return true;
+
+  // 头衔 / 成长值 / 等级
+  if (/(头衔|称号|成长值|等级|段位)/.test(plain)) return true;
+
   return false;
 }
 
@@ -383,6 +597,7 @@ export async function buildBotReply(
   senderName: string,
   conversationId = '',
   senderId?: number,
+  ip?: string,
 ): Promise<string | null> {
   const settings = await getBotSettings();
   // 总开关关闭时不产生任何回复
@@ -412,13 +627,38 @@ export async function buildBotReply(
     if (!settings.points) return null;
     if (isGuest) return guestTip('签到领积分');
     const result = await checkIn(pointUser!.id);
-    if (result.ok) {
-      return `${at}✅ 签到成功，积分 +${CHECK_IN_POINTS}，当前 ${result.points} 分。`;
+    if (!result.ok) {
+      // 账号异常
+      if (result.reason === 'nouser') return guestTip('签到领积分');
+      // 今天已签到：展示当前状态
+      const title = getTitle(result.exp);
+      return (
+        `${at}今天已经签到过啦～当前 ${result.points} 分。\n` +
+        `🔥 连续签到 ${result.streak} 天 · 累计 ${result.total} 天　👑 ${title.name} Lv.${title.level}\n` +
+        `明天再来～`
+      );
     }
-    if (result.reason === 'done') {
-      return `${at}今天已经签到过啦，当前 ${result.points} 分，明天再来～`;
+    const title = getTitle(result.exp);
+    const bonusText = result.bonus > 0 ? `，连续奖励 +${result.bonus}` : '';
+    const lines = [
+      `${at}✅ 签到成功，积分 +${CHECK_IN_POINTS}${bonusText}，成长值 +${result.expGain}，当前 ${result.points} 分。`,
+      `🔥 连续签到 ${result.streak} 天 · 累计 ${result.total} 天`,
+      title.next
+        ? `👑 头衔：${title.name} Lv.${title.level}（距「${title.next.name}」还差 ${title.remain} 成长值）`
+        : `👑 头衔：${title.name} Lv.${title.level}（已满级）`,
+    ];
+    if (result.unlocked.length > 0) {
+      lines.push(
+        `🎖️ 解锁成就：${result.unlocked.map((b) => `${b.icon}${b.name}`).join('、')}`,
+      );
     }
-    return guestTip('签到领积分');
+    return lines.join('\n');
+  }
+
+  // 头衔 / 成长值 / 等级规则与排名
+  if (/(头衔|称号|成长值|等级|段位)/.test(t)) {
+    if (!settings.points) return null;
+    return titleReply(at, t, isGuest ? undefined : pointUser?.id);
   }
 
   // 打劫好友：每天 5 次，随机抢到或损失积分
@@ -493,7 +733,16 @@ export async function buildBotReply(
       return `${at}🏆 积分排行榜：\n${list}\n\n你当前 ${mine.points} 分，排名第 ${mine.rank} / ${mine.total}。`;
     }
     const mine = await getMyRank(pointUser!.id);
-    return `${at}你当前有 ${mine.points} 分，排名第 ${mine.rank} / ${mine.total}。\n直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 脑筋急转弯也能赚积分～`;
+    const [{ title }, profile] = await Promise.all([
+      getTitleProfile(pointUser!.id),
+      getCheckInProfile(pointUser!.id),
+    ]);
+    return (
+      `${at}你当前有 ${mine.points} 分，积分排名第 ${mine.rank} / ${mine.total}。\n` +
+      `👑 头衔：${title.name} Lv.${title.level}（成长值 ${title.exp}）\n` +
+      `🔥 连续签到 ${profile.streak} 天 · 累计 ${profile.total} 天\n` +
+      `直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 脑筋急转弯也能赚积分～`
+    );
   }
 
   // 群内反馈 / 举报：放在打招呼、功能介绍之前，避免被「你好」「功能」等关键词抢先回复
@@ -582,13 +831,38 @@ export async function buildBotReply(
     if (!settings.timeReport) return null;
     return workStatusReply(at);
   }
+
+  // ——— 天气查询 ———
+  if (/(天气|气温|温度|天气预报|下雨|带伞)/.test(t)) {
+    if (!settings.weather) return null;
+    return weatherReply(at, text, ip);
+  }
+
+  // ——— 日历 / 节日 / 放假 / 周末 ———
+  if (CALENDAR_RE.test(t)) {
+    if (!settings.calendar) return null;
+    return calendarReply(at, text);
+  }
+
+  // ——— 今日运势 / 抽签 ———
+  if (/(运势|抽签|今日运势|今天运气|算一卦|卦象|运气|手气)/.test(t)) {
+    if (!settings.fortune) return null;
+    return `${at}${fortuneText(senderId ?? 0)}`;
+  }
+
+  // ——— 群活跃度速览 ———
+  if (
+    /(活跃度|今日活跃|群里.*活跃|谁最活跃|今日发言|今天.*发言|群里多少人|今天多少人|今天.*消息|群里.*消息)/.test(
+      t,
+    )
+  ) {
+    if (!settings.activity) return null;
+    return activityReply(at, conversationId);
+  }
+
   if (/(谢谢|感谢|辛苦|thx|thanks)/i.test(t)) {
     if (!settings.chat) return null;
     return `${at}不客气～能帮上忙就好，记得多摸鱼少加班 🐟`;
-  }
-  if (/天气/.test(t)) {
-    if (!settings.chat) return null;
-    return `${at}我暂时还看不到天气数据，出门前记得自己看一眼窗外～`;
   }
   // 陪你唠嗑：情绪、吃饭、疲惫、摸鱼等日常话题
   if (/(累|好烦|烦躁|困|难过|emo|压力|焦虑|不开心|郁闷|崩溃|撑不住)/i.test(t)) {
@@ -750,6 +1024,7 @@ export async function maybeBotReply(opts: {
   senderName: string;
   senderId?: number;
   replyToId?: string;
+  ip?: string;
 }) {
   if (opts.conversationId !== PUBLIC_GROUP_ID) return null;
   if (!isBotCommandText(opts.text, opts.conversationId)) return null;
@@ -767,6 +1042,7 @@ export async function maybeBotReply(opts: {
     opts.senderName,
     opts.conversationId,
     opts.senderId,
+    opts.ip,
   );
   // 对应功能已关闭时不回复
   if (!reply) return null;
@@ -784,6 +1060,46 @@ export async function maybeBotReply(opts: {
     .update({ where: { id: opts.conversationId }, data: { updatedAt: new Date() } })
     .catch(() => {});
   return message;
+}
+
+/**
+ * 新成员入群欢迎：幂等（每人只欢迎一次），落库为机器人消息并 WS 广播
+ * 用 welcomedAt 条件更新做原子去重：只有第一个把 welcomedAt 从 null 改成时间的请求会继续发消息
+ */
+export async function ensureWelcomeMessage(
+  conversationId: string,
+  userId: number,
+  userName: string,
+) {
+  if (conversationId !== PUBLIC_GROUP_ID) return;
+  try {
+    const settings = await getBotSettings();
+    if (!settings.enabled || !settings.welcome) return;
+
+    // 原子标记：并发入群时只有一个请求 count===1，避免重复欢迎
+    const marked = await prisma.groupMember.updateMany({
+      where: { conversationId, userId, welcomedAt: null },
+      data: { welcomedAt: new Date() },
+    });
+    if (marked.count === 0) return;
+
+    await ensureBotMembership(conversationId);
+    const bot = await ensureBotUser();
+    const name = (userName || '新朋友').trim();
+    const text =
+      `欢迎 @${name} 加入萤火虫大群 🎉\n` +
+      `我是萤火虫小助手 🤖 @我 就能聊天，发「签到」领积分，说「能做什么」看我都会啥～`;
+    await prisma.message.create({
+      data: { conversationId, senderId: bot.id, content: text },
+    });
+    await prisma.conversation
+      .update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
+      .catch(() => {});
+    publish({ type: 'message', conversationId });
+    publish({ type: 'conversation' });
+  } catch {
+    // 欢迎失败不影响入群主流程
+  }
 }
 
 /**

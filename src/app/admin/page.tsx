@@ -36,6 +36,11 @@ import {
   BookOpen,
   Clock,
   Inbox,
+  CloudSun,
+  CalendarDays,
+  Sparkles,
+  BarChart3,
+  UserPlus,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
 import { validatePassword } from '@/lib/validate';
@@ -309,6 +314,11 @@ type BotSettings = {
   timeReport: boolean;
   collectIssue: boolean;
   dailyHint: boolean;
+  weather: boolean;
+  calendar: boolean;
+  fortune: boolean;
+  activity: boolean;
+  welcome: boolean;
 };
 
 // 机器人各项能力：图标 + 名称 + 说明，与后端开关一一对应
@@ -359,6 +369,36 @@ const BOT_FEATURES: {
     label: '每日群提示',
     desc: '每天在萤火虫大群发一次自我介绍（只发一条）',
     icon: Megaphone,
+  },
+  {
+    key: 'weather',
+    label: '天气查询',
+    desc: '说「北京天气」查指定城市，或直接「天气」按 IP 归属地查询',
+    icon: CloudSun,
+  },
+  {
+    key: 'calendar',
+    label: '日历 / 节假日倒计时',
+    desc: '回复日期、节日倒计时、放假安排与周末倒计时',
+    icon: CalendarDays,
+  },
+  {
+    key: 'fortune',
+    label: '今日运势 / 抽签',
+    desc: '每人每天稳定结果，仅供群内娱乐',
+    icon: Sparkles,
+  },
+  {
+    key: 'activity',
+    label: '群活跃度速览',
+    desc: '回复今日消息数、发言人数与发言榜',
+    icon: BarChart3,
+  },
+  {
+    key: 'welcome',
+    label: '新成员入群欢迎',
+    desc: '新成员首次加入萤火虫大群时，机器人自动发一条欢迎语',
+    icon: UserPlus,
   },
 ];
 
