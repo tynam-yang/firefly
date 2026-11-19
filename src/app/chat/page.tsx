@@ -1960,7 +1960,7 @@ export default function ChatPage() {
                   title={`上班时间 ${workStart} · 下班时间 ${workEnd}`}
                 >
                   <span
-                    className={`font-medium ${
+                    className={`font-medium inline-flex items-baseline ${
                       !disabled &&
                       new Date(nextChangeAt).getTime() - nowMs < 30 * 60 * 1000
                         ? 'text-orange-500'
@@ -1969,7 +1969,11 @@ export default function ChatPage() {
                   >
                     {/* 移动端只显示时间本身，给群名留出空间 */}
                     <span className="hidden md:inline">归林倒计时 </span>
-                    {formatCountdown(nextChangeAt, nowMs)}
+                    {/* 时间部分固定宽度 + 右对齐：当前字体不支持等宽数字，
+                        秒数为 1/7 时会变窄，导致整块左右晃动，固定宽度可彻底消除 */}
+                    <span className="inline-block tabular-nums w-[4.5em] text-right">
+                      {formatCountdown(nextChangeAt, nowMs)}
+                    </span>
                   </span>
                 </span>
               )}
