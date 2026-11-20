@@ -20,7 +20,7 @@ const FEATURES = [
   {
     icon: Clock3,
     title: '仅上班可用',
-    desc: '8:30 提灯，17:30 归林',
+    desc: '上班提灯，下班归林',
   },
   {
     icon: Shuffle,
@@ -39,22 +39,30 @@ export default function HomePage() {
   const [entering, setEntering] = useState(false);
   // 已登录用户直接进入对话页，避免首页闪现
   const [checking, setChecking] = useState(true);
+  // 上下班时间来自 /api/work-status（服务端读 WORK_* env），不再写死在文案里
+  const [hours, setHours] = useState<{ start: string; end: string } | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/auth/me?peek=1')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((u) => {
-        if (!active) return;
-        if (u && !u.isGuest) {
-          router.replace('/chat');
-          return;
-        }
-        setChecking(false);
-      })
-      .catch(() => {
-        if (active) setChecking(false);
-      });
+    // 鉴权与工时并行请求：两者都回来再撤掉首屏骨架，避免先闪出旧的 8:30-17:30
+    Promise.all([
+      fetch('/api/auth/me?peek=1')
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch('/api/work-status')
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([u, ws]) => {
+      if (!active) return;
+      if (ws?.workStart && ws?.workEnd) {
+        setHours({ start: ws.workStart, end: ws.workEnd });
+      }
+      if (u && !u.isGuest) {
+        router.replace('/chat');
+        return;
+      }
+      setChecking(false);
+    });
     return () => {
       active = false;
     };
@@ -83,6 +91,21 @@ export default function HomePage() {
       </div>
     );
   }
+
+  // 去掉小时的前导零：08:00 → 8:00，贴合原有「8:30 提灯」的语感；
+  // 拿不到工时（接口失败）时退回兜底文案，不显示错误时间
+  const trimHour = (t: string) => t.replace(/^0(\d):/, '$1:');
+  const features =
+    hours === null
+      ? FEATURES
+      : FEATURES.map((f) =>
+          f.title === '仅上班可用'
+            ? {
+                ...f,
+                desc: `${trimHour(hours.start)} 提灯，${trimHour(hours.end)} 归林`,
+              }
+            : f,
+        );
 
   return (
     <div className="night-shell min-h-screen relative overflow-hidden flex flex-col">
@@ -134,7 +157,7 @@ export default function HomePage() {
 
             {/* 功能 */}
             <ul className="mt-9 space-y-3.5 max-w-md">
-              {FEATURES.map((f) => (
+              {features.map((f) => (
                 <li key={f.title} className="flex items-start gap-3.5">
                   <span className="mt-0.5 flex w-8 h-8 flex-shrink-0 items-center justify-center rounded-lg border border-hair bg-white/[0.03] text-flame">
                     <f.icon className="w-4 h-4" strokeWidth={1.6} />

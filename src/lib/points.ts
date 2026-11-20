@@ -385,16 +385,14 @@ export async function getMyRank(userId: number) {
     where: { id: userId },
     select: { points: true },
   });
-  if (!me) return { points: 0, rank: 0, total: 0 };
+  if (!me) return { points: 0, rank: 0 };
 
-  const [higher, total] = await Promise.all([
-    prisma.user.count({
-      where: { isGuest: false, isBot: false, deletedAt: null, points: { gt: me.points } },
-    }),
-    prisma.user.count({ where: { isGuest: false, isBot: false, deletedAt: null } }),
-  ]);
+  // 只算名次，不统计总人数：总数会暴露站内注册用户规模
+  const higher = await prisma.user.count({
+    where: { isGuest: false, isBot: false, deletedAt: null, points: { gt: me.points } },
+  });
 
-  return { points: me.points, rank: higher + 1, total };
+  return { points: me.points, rank: higher + 1 };
 }
 
 export async function getLeaderboard(limit = 10) {

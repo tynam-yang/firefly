@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
+import { uploadAbsDir, uploadRelDir, uploadUrl } from '@/lib/upload-paths';
 
 const IMAGE_TYPES: Record<string, string> = {
   'image/png': 'png',
@@ -37,11 +38,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '图片不能超过 5MB' }, { status: 400 });
   }
 
-  const dir = path.join(process.cwd(), 'uploads');
+  // 反馈截图按年月单独归档，避免与主目录混放
+  const relDir = uploadRelDir('feedback');
+  const dir = uploadAbsDir(relDir);
   await mkdir(dir, { recursive: true });
 
   const name = `fb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
   await writeFile(path.join(dir, name), Buffer.from(await file.arrayBuffer()));
 
-  return NextResponse.json({ url: `/uploads/${name}` });
+  return NextResponse.json({ url: uploadUrl(relDir, name) });
 }

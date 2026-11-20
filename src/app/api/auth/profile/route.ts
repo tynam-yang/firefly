@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { isBuiltInAdminAccount } from '@/lib/super-admin';
 import { isWorkingHours } from '@/lib/work-hours';
+import { isAvatarUrl } from '@/lib/upload-paths';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 
@@ -57,7 +58,7 @@ export async function PATCH(req: NextRequest) {
 
   if (hasAvatarField) {
     const avatar = typeof body.avatar === 'string' ? body.avatar.trim() : null;
-    if (avatar !== null && !/^\/(uploads|avatars)\/[\w.-]+$/.test(avatar)) {
+    if (avatar !== null && !isAvatarUrl(avatar)) {
       return NextResponse.json({ error: '头像地址不合法' }, { status: 400 });
     }
     data.avatar = avatar;

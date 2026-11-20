@@ -442,7 +442,11 @@ a:focus-visible,
 }
 
 .auth-input:hover {
-  border-color: rgba(226, 240, 229, 0.24);
+  border-color: rgba(242, 193, 78, 0.38);
+}
+
+html[data-theme='light'] .auth-input:hover {
+  border-color: rgba(198, 146, 34, 0.62);
 }
 
 .auth-input:focus {
@@ -1437,4 +1441,455 @@ button:disabled {
   .btn-flame:hover {
     transform: none;
   }
+}
+
+/* ============================================================
+   弹窗与菜单设计语言（夜林萤火 · 编辑感）
+   一律使用主题令牌，明暗两套主题下都保持一致的质感与对比度。
+   弹窗采用固定高度 + 内容区内部滚动，内容增减 / tab 切换不再撑动卡片。
+   ============================================================ */
+
+.ff-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(4, 8, 6, 0.55);
+  backdrop-filter: blur(4px);
+}
+html[data-theme='light'] .ff-backdrop {
+  background: rgba(24, 43, 33, 0.32);
+}
+
+.ff-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--hair-strong);
+  border-radius: 20px;
+  box-shadow: var(--shadow-float);
+}
+/* xs 用于确认类弹窗：内容固定（不存在有无数据/切 tab 的差异），按内容自适应高度更自然 */
+.ff-dialog[data-size='xs'] {
+  max-width: 372px;
+  height: auto;
+  max-height: calc(100dvh - 32px);
+}
+/* auto 用于内容长短不确定的单栏弹窗（如群公告）：宽度同 lg 的 480px，高度随内容，超出再滚动 */
+.ff-dialog[data-size='auto'] {
+  max-width: 480px;
+  height: auto;
+  max-height: calc(100dvh - 32px);
+}
+.ff-dialog[data-size='sm'] { max-width: 400px; height: min(440px, calc(100dvh - 32px)); }
+.ff-dialog[data-size='md'] { max-width: 440px; height: min(560px, calc(100dvh - 32px)); }
+.ff-dialog[data-size='lg'] { max-width: 480px; height: min(640px, calc(100dvh - 32px)); }
+
+.ff-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 22px 22px 15px;
+  border-bottom: 1px solid var(--hair);
+}
+.ff-dialog__mark {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: var(--flame);
+  background: rgba(242, 193, 78, 0.1);
+  border: 1px solid rgba(242, 193, 78, 0.26);
+}
+.ff-dialog__titles { flex: 1; min-width: 0; }
+.ff-dialog__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  color: var(--mist);
+}
+.ff-dialog__sub {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--ash);
+}
+.ff-dialog__close {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--ash);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+.ff-dialog__close:hover {
+  color: var(--mist);
+  background: var(--panel-2);
+  border-color: var(--hair-strong);
+}
+
+.ff-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px 22px;
+}
+.ff-dialog__body::-webkit-scrollbar { width: 6px; }
+.ff-dialog__body::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+.ff-dialog__body:hover::-webkit-scrollbar-thumb { background: var(--hair-strong); }
+
+/* 表单元素 */
+.ff-label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--mist-2);
+  margin-bottom: 0.45rem;
+  letter-spacing: 0.02em;
+}
+.ff-field {
+  width: 100%;
+  padding: 0.68rem 0.92rem;
+  border-radius: 12px;
+  border: 1px solid var(--hair-strong);
+  background: rgba(6, 11, 8, 0.35);
+  color: var(--mist);
+  font-size: 0.9rem;
+  outline: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+html[data-theme='light'] .ff-field { background: rgba(255, 255, 255, 0.72); }
+.ff-field::placeholder { color: var(--ash); opacity: 0.7; }
+.ff-field:hover { border-color: rgba(242, 193, 78, 0.38); }
+/* 浅色主题下琥珀在浅底上偏淡，加深一档保证 hover 仍然可辨 */
+html[data-theme='light'] .ff-field:hover { border-color: rgba(198, 146, 34, 0.62); }
+.ff-field:focus { border-color: rgba(242, 193, 78, 0.6); box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.14); }
+.ff-field:disabled { opacity: 0.55; cursor: not-allowed; }
+textarea.ff-field { resize: none; line-height: 1.6; }
+/* 左侧带图标的输入框：需要自己的左内距，避免被 .ff-field 的 padding 简写覆盖 */
+.ff-field--lead { padding-left: 2.4rem; }
+
+/* 按钮 */
+.ff-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.66rem 1rem;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, filter 160ms ease, box-shadow 160ms ease;
+}
+.ff-btn--primary {
+  background: linear-gradient(135deg, #f7d98b 0%, #f2c14e 52%, #dfa93b 100%);
+  color: #191207;
+  font-weight: 600;
+  border-color: rgba(242, 193, 78, 0.5);
+}
+.ff-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow: 0 8px 24px -12px rgba(242, 193, 78, 0.6);
+}
+.ff-btn--ghost {
+  background: transparent;
+  color: var(--mist-2);
+  border-color: var(--hair-strong);
+}
+.ff-btn--ghost:hover:not(:disabled) {
+  color: var(--mist);
+  border-color: rgba(242, 193, 78, 0.45);
+  background: rgba(242, 193, 78, 0.06);
+}
+.ff-btn--danger {
+  background: rgba(240, 139, 139, 0.12);
+  color: var(--danger);
+  border-color: rgba(240, 139, 139, 0.35);
+}
+.ff-btn--danger:hover:not(:disabled) { background: rgba(240, 139, 139, 0.2); }
+.ff-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ff-btn--block { width: 100%; }
+.ff-btn--sm { padding: 0.36rem 0.72rem; font-size: 0.75rem; }
+
+/* 弹窗底部操作条：固定在弹窗底部（不随内容滚动），内容右对齐。
+   次要操作是描边按钮（不填色），主操作紧凑实色——两者等高、宽度随文字，
+   避免两个等宽大按钮把底部撑成一条厚重的色带。 */
+.ff-dialog__foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: 14px 22px 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--hair);
+}
+.ff-btn--quiet {
+  padding: 0.58rem 0.92rem;
+  border-radius: 11px;
+  background: transparent;
+  /* 描边要看得见：默认 hair-strong(0.16) 在暗底上几乎隐形，这里单独提亮 */
+  border-color: rgba(226, 240, 229, 0.28);
+  color: var(--mist-2);
+}
+html[data-theme='light'] .ff-btn--quiet {
+  border-color: rgba(24, 43, 33, 0.22);
+}
+.ff-btn--quiet:hover:not(:disabled) {
+  color: var(--mist);
+  background: var(--panel-2);
+  border-color: rgba(226, 240, 229, 0.38);
+}
+html[data-theme='light'] .ff-btn--quiet:hover:not(:disabled) {
+  border-color: rgba(24, 43, 33, 0.32);
+}
+/* 主操作：略收窄的内边距 + 轻微上浮，比等宽大按钮更克制 */
+.ff-btn--cta {
+  padding: 0.58rem 1.05rem;
+  border-radius: 11px;
+  box-shadow: 0 6px 16px -12px rgba(242, 193, 78, 0.7);
+  transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
+}
+.ff-btn--cta:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -14px rgba(242, 193, 78, 0.85);
+}
+.ff-btn--cta:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* 分段选择 / 标签页 */
+.ff-seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+}
+.ff-seg__item {
+  padding: 0.4rem 0.85rem;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ash);
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+.ff-seg__item:hover { color: var(--mist); }
+.ff-seg__item[data-active='true'] {
+  background: var(--panel);
+  color: var(--flame);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+.ff-seg--full { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.ff-seg--full .ff-seg__item { text-align: center; }
+
+/* 开关：滑块统一用浅色（关=浅灰、开=暖白），轨道负责表达状态。
+   不用深色滑块——浅色主题下会变成一颗纯黑圆点，压在琥珀轨道上很脏。 */
+.ff-switch {
+  flex: 0 0 auto;
+  position: relative;
+  width: 44px;
+  height: 25px;
+  border-radius: 99px;
+  border: 1px solid rgba(226, 240, 229, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.ff-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: #ccd8cf;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+  transition: transform 200ms var(--ff-ease-out), background-color 180ms ease, box-shadow 180ms ease;
+}
+.ff-switch[data-on='true'] {
+  background: rgba(242, 193, 78, 0.92);
+  border-color: rgba(242, 193, 78, 0.95);
+  box-shadow: none;
+}
+.ff-switch[data-on='true']::after {
+  transform: translateX(19px);
+  background: #fffdf6;
+  box-shadow: 0 1px 3px rgba(72, 50, 6, 0.32);
+}
+.ff-switch:focus-visible {
+  outline: 2px solid rgba(242, 193, 78, 0.7);
+  outline-offset: 2px;
+}
+
+/* 浅色主题：轨道要靠"灰底 + 白滑块"拉开层次，开态用更深的琥珀托住白滑块 */
+html[data-theme='light'] .ff-switch {
+  border-color: rgba(24, 43, 33, 0.14);
+  background: rgba(24, 43, 33, 0.09);
+}
+html[data-theme='light'] .ff-switch::after {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(24, 43, 33, 0.24);
+}
+html[data-theme='light'] .ff-switch[data-on='true'] {
+  background: #cf9718;
+  border-color: #bd8812;
+  box-shadow: none;
+}
+html[data-theme='light'] .ff-switch[data-on='true']::after {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(90, 62, 6, 0.3);
+}
+
+/* 列表行 */
+.ff-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.ff-row:hover { background: var(--panel-2); border-color: var(--hair); }
+.ff-row__name {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--mist);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ff-row__meta { font-size: 0.7rem; color: var(--ash); }
+.ff-empty { text-align: center; padding: 40px 12px; color: var(--ash); font-size: 0.85rem; }
+.ff-hint { font-size: 0.72rem; color: var(--ash); line-height: 1.65; }
+/* 骨架占位：用呼吸感代替转圈，加载中也有结构感 */
+.ff-skeleton {
+  display: block;
+  border-radius: 6px;
+  background: var(--hair-strong);
+  animation: ff-skeleton-pulse 1.3s ease-in-out infinite;
+}
+@keyframes ff-skeleton-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-skeleton { animation: none; opacity: 0.7; }
+}
+
+/* 小标签 */
+.ff-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.46rem;
+  border-radius: 6px;
+  font-size: 0.66rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ff-tag--amber { color: var(--flame); background: rgba(242, 193, 78, 0.12); }
+.ff-tag--moss { color: var(--moss); background: rgba(127, 227, 161, 0.12); }
+.ff-tag--danger { color: var(--danger); background: rgba(240, 139, 139, 0.12); }
+.ff-tag--muted { color: var(--ash); background: var(--panel-2); }
+
+/* 确认弹窗正文 */
+.ff-confirm-text { font-size: 0.9rem; line-height: 1.75; color: var(--mist-2); }
+.ff-confirm-text strong { color: var(--mist); font-weight: 600; }
+.ff-confirm-actions { display: flex; gap: 10px; margin-top: 22px; }
+.ff-confirm-actions > .ff-btn { flex: 1; }
+
+/* 设置下拉菜单 */
+.ff-menu {
+  min-width: 178px;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--panel);
+  border: 1px solid var(--hair-strong);
+  box-shadow: var(--shadow-float);
+}
+.ff-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  color: var(--mist-2);
+  cursor: pointer;
+  text-align: left;
+  transition: color 150ms ease, background-color 150ms ease;
+}
+.ff-menu__item svg { color: var(--ash); flex: 0 0 auto; transition: color 150ms ease; }
+.ff-menu__item:hover { background: var(--panel-2); color: var(--mist); }
+.ff-menu__item:hover svg { color: var(--flame); }
+.ff-menu__item--danger { color: var(--danger); }
+.ff-menu__item--danger svg { color: var(--danger); }
+.ff-menu__item--danger:hover { background: rgba(240, 139, 139, 0.1); color: var(--danger); }
+.ff-menu__item--danger:hover svg { color: var(--danger); }
+.ff-menu__sep { height: 1px; margin: 5px 4px; background: var(--hair); }
+
+/* ============================================================
+   即时提示（替代浏览器原生 title 的 ~1s 延迟）
+   用 position:fixed 的全局单例节点渲染，脱离所有 overflow 容器，
+   不会被列表/消息区的滚动裁剪，也不受层级遮挡。
+   用法：给元素加 data-tip="文案"；可选 data-tip-pos 指定偏好方向。
+   ============================================================ */
+.ff-tooltip {
+  position: fixed;
+  z-index: 9999;
+  width: max-content;
+  max-width: min(260px, 70vw);
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--night-800);
+  border: 1px solid var(--hair-strong);
+  box-shadow: var(--shadow-card);
+  color: var(--mist);
+  font-size: 0.72rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  white-space: normal;
+  word-break: break-word;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.ff-tooltip[data-show='true'] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-btn, .ff-seg__item, .ff-switch, .ff-switch::after,
+  .ff-menu__item, .ff-menu__item svg, .ff-dialog__close { transition: none; }
+  .ff-tooltip { transition: none; }
 }

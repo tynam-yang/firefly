@@ -159,6 +159,7 @@ model GroupMember {
   pinnedAt        DateTime? // 会话置顶时间
   hiddenAt        DateTime? // 用户从会话列表移除的时间
   welcomedAt     DateTime? // 机器人已发送过入群欢迎的时间（幂等，避免重复欢迎）
+  announcementSeenAt DateTime? // 该成员已读群公告的时间：>= 公告发布时间即视为已读
 
   conversation    Conversation @relation(fields: [conversationId], references: [id])
   user            User         @relation(fields: [userId], references: [id])

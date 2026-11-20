@@ -219,8 +219,8 @@ Consistent two-column layout (brand panel on the left, form on the right), colla
 
 ### 💬 Chat (Core Page)
 
-Left sidebar: avatar / nickname + settings menu, conversation list (unread counts, pinning, hover-only actions and scrollbar).
-Main area: conversation header, message list with day dividers, high-contrast quote blocks, hover-reveal time and copy button, plus a composer supporting @-mentions, emoji picker, image upload and paste-to-send.
+Left sidebar: avatar (hover to open the settings menu) / nickname, conversation list (unread counts, member counts, pinning, hover-only actions and scrollbar).
+Main area: conversation header (group name / description / today's speakers), message list with day dividers, high-contrast quote blocks, hover-reveal timestamp plus copy / quote buttons, and a composer supporting @-mentions, emoji picker, image upload and paste-to-send.
 
 **Desktop**
 
@@ -231,6 +231,14 @@ Main area: conversation header, message list with day dividers, high-contrast qu
 Fully responsive on mobile: sidebar collapses, conversation list fills the screen, composer sits above the safe-area inset.
 
 ![Chat (mobile)](public/screenshots/05-chat-mobile.png)
+
+### 🌙 Closed for the Night (No Chatting)
+
+Once the workday ends, the whole chat page is covered by a "fireflies have gone back to the forest" overlay: the composer, sending and image upload are all disabled, leaving only "it's after hours — go spend time with your family". It is not just a visual layer: the message, speed-chat and upload APIs also return 403 on the server, so calling them directly gets you nowhere.
+
+Open hours come from `WORK_START_HOUR` / `WORK_END_HOUR` / `WORK_DAYS`, and both the overlay and its copy follow the configuration (the screenshot below was taken with 08:00–18:00).
+
+![Closed for the night — no chatting](public/screenshots/07-closed.png)
 
 ### 📊 Admin Dashboard
 
@@ -247,9 +255,9 @@ The dark dashboard also supports light mode: user management (filters, ban/unban
 | Guest enter | No registration, random "adjective + 的 + noun" nickname, one-click join |
 | Sign in / up | Phone + real name sign-up, bcryptjs-hashed passwords |
 | Forgot password | Reset by matching phone + real name |
-| Group chats | Create public (visible to everyone) or private groups with join approvals |
+| Group chats | Create public (visible to everyone) or private groups with join approvals; owners can edit name, description, visibility and approval, and publish announcements |
 | Direct messages | Click an avatar to start a DM; each user pair maps to exactly one conversation |
-| Messages | Text / image / reply-to; quote blocks stay legible in both themes; hover a message to see the full timestamp and a copy button |
+| Messages | Text / image / reply-to; quote blocks stay legible in both themes; hover a message to see the full timestamp plus copy / quote buttons |
 | Message recall | Recall your own messages within 2 minutes; the super admin can recall any message |
 | Mentions | Highlighted @-mentions; typing @ suggests the assistant first |
 | Group bot | Check-in, heist, points, leaderboard, idiom chain, riddles and time reporting work without @-mentioning it; mention the assistant for small talk, feature guide and issue collection |

@@ -102,7 +102,67 @@ for (const idiom of IDIOM_POOL) {
 // 成语接龙状态：按会话保存，多人共玩一条龙
 type ChainState = { last: string; used: Set<string>; expiresAt: number };
 const chainGames = new Map<string, ChainState>();
-const CHAIN_TTL = 2 * 60 * 60 * 1000; // 2 小时
+// 无人响应超时：机器人出题后 3 分钟内没人接龙，本局自动结束
+const CHAIN_TTL = 3 * 60 * 1000; // 3 分钟
+// 巡检间隔：定时扫描超时会话，主动结束（不必等到下一位用户发言才惰性发现）
+const CHAIN_SWEEP_INTERVAL = 15 * 1000; // 15 秒
+
+// 单例巡检定时器：挂在 globalThis 上，避免热重载 / 多实例重复注册
+const chainSweepGlobal = globalThis as unknown as {
+  __fireflyChainSweeper?: ReturnType<typeof setInterval>;
+};
+
+/**
+ * 结束一局超时的接龙：清理内存状态，并让机器人在群里播报本局自动结束。
+ * 主动巡检与惰性检查都走这里，保证两条路径行为一致。
+ */
+function endTimedOutChain(conversationId: string) {
+  if (!chainGames.delete(conversationId)) return;
+  void (async () => {
+    try {
+      const settings = await getBotSettings();
+      if (!settings.enabled || !settings.games) return;
+      const bot = await ensureBotUser();
+      await prisma.message.create({
+        data: {
+          conversationId,
+          senderId: bot.id,
+          content: `成语接龙 3 分钟没人接，本局自动结束啦～想再玩说「成语接龙」。`,
+        },
+      });
+      await prisma.conversation
+        .update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
+        .catch(() => {});
+      publish({ type: 'message', conversationId });
+      publish({ type: 'conversation' });
+    } catch {
+      // 播报失败不影响状态清理
+    }
+  })();
+}
+
+/**
+ * 主动巡检超时的成语接龙：用定时任务而非纯惰性检查，
+ * 保证"没人响应"时也能真正退出并给出反馈。
+ */
+async function sweepExpiredChains() {
+  const now = Date.now();
+  const expired: string[] = [];
+  for (const [conversationId, state] of chainGames) {
+    if (state.expiresAt <= now) expired.push(conversationId);
+  }
+  for (const conversationId of expired) endTimedOutChain(conversationId);
+}
+
+// 确保巡检定时器只启动一次（bot 模块被首次加载时惰性启动）
+function ensureChainSweeper() {
+  if (chainSweepGlobal.__fireflyChainSweeper) return;
+  chainSweepGlobal.__fireflyChainSweeper = setInterval(() => {
+    void sweepExpiredChains();
+  }, CHAIN_SWEEP_INTERVAL);
+  // 不阻止进程退出
+  chainSweepGlobal.__fireflyChainSweeper.unref?.();
+}
 
 // 脑筋急转弯
 type RiddleState = { riddle: Riddle; expiresAt: number };
@@ -138,14 +198,17 @@ function pickFresh<T>(
 function getChain(key: string) {
   const state = chainGames.get(key);
   if (!state) return null;
-  if (state.expiresAt < Date.now()) {
-    chainGames.delete(key);
+  if (state.expiresAt <= Date.now()) {
+    // 惰性发现超时也走统一的结束流程（清理 + 播报）
+    endTimedOutChain(key);
     return null;
   }
   return state;
 }
 
 function startChain(key: string) {
+  // 开局即启动超时巡检（单例，重复调用无副作用）
+  ensureChainSweeper();
   // 开局只用常用成语，并优先选尾字还有下文的，避免一开局就卡死
   const common = IDIOM_POOL.slice(0, IDIOM_COMMON_COUNT);
   const alive = common.filter((idiom) => (IDIOM_BY_FIRST.get(idiom.slice(-1)) ?? []).length > 0);
@@ -429,7 +492,7 @@ async function titleReply(at: string, text: string, userId?: number): Promise<st
     return `${at}你现在是游客，注册后签到、互动就能积累成长值、提升头衔～\n发「头衔规则」查看完整等级表。`;
   }
 
-  const [{ title, rank, total }, profile] = await Promise.all([
+  const [{ title, rank }, profile] = await Promise.all([
     getTitleProfile(userId),
     getCheckInProfile(userId),
   ]);
@@ -444,7 +507,7 @@ async function titleReply(at: string, text: string, userId?: number): Promise<st
     title.next
       ? `成长值 ${title.exp} / ${title.next.exp}（距「${title.next.name}」还差 ${title.remain}）`
       : `成长值 ${title.exp}（已满级）`,
-    `全站头衔排名：第 ${rank} / ${total}`,
+    `全站头衔排名：第 ${rank} 名`,
     `🔥 连续签到 ${profile.streak} 天 · 累计 ${profile.total} 天`,
     badgeLine,
   ].join('\n');
@@ -731,7 +794,7 @@ export async function buildBotReply(
       const list = top
         .map((u, index) => `${index + 1}. ${u.name} ${u.points} 分`)
         .join('\n');
-      return `${at}🏆 积分排行榜：\n${list}\n\n你当前 ${mine.points} 分，排名第 ${mine.rank} / ${mine.total}。`;
+      return `${at}🏆 积分排行榜：\n${list}\n\n你当前 ${mine.points} 分，排名第 ${mine.rank} 名。`;
     }
     const mine = await getMyRank(pointUser!.id);
     const [{ title }, profile] = await Promise.all([
@@ -739,7 +802,7 @@ export async function buildBotReply(
       getCheckInProfile(pointUser!.id),
     ]);
     return (
-      `${at}你当前有 ${mine.points} 分，积分排名第 ${mine.rank} / ${mine.total}。\n` +
+      `${at}你当前有 ${mine.points} 分，积分排名第 ${mine.rank} 名。\n` +
       `👑 头衔：${title.name} Lv.${title.level}（成长值 ${title.exp}）\n` +
       `🔥 连续签到 ${profile.streak} 天 · 累计 ${profile.total} 天\n` +
       `直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 脑筋急转弯也能赚积分～`

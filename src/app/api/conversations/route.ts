@@ -146,6 +146,27 @@ export async function GET() {
     if (me?.hiddenAt) hiddenIds.add(c.id);
   }
 
+  // 群公告已读时间：用原生 SQL 单独取。
+  // 这一列是后加的，走 Prisma 类型化字段会依赖客户端是否已重新生成（未重启时读不到），
+  // 原生查询不依赖生成的 datamodel，新老客户端都能取到。
+  const announcementSeenMap = new Map<string, Date | null>();
+  try {
+    const seenRows = await prisma.$queryRawUnsafe<
+      Array<{ conversationId: string; announcementSeenAt: Date | string | null }>
+    >(
+      'SELECT "conversationId", "announcementSeenAt" FROM "GroupMember" WHERE "userId" = ?',
+      user.id,
+    );
+    for (const row of seenRows) {
+      announcementSeenMap.set(
+        row.conversationId,
+        row.announcementSeenAt ? new Date(row.announcementSeenAt) : null,
+      );
+    }
+  } catch {
+    // 老库还没有这一列时忽略：前端会回落到本地记录，不影响其他功能
+  }
+
   const all = allConvs
     // 用户主动删除的会话不再展示
     .filter((c) => !hiddenIds.has(c.id))
@@ -187,6 +208,8 @@ export async function GET() {
               by: c.announcementBy,
             }
           : null,
+      // 我已读公告的时间（服务端持久化，重启 / 换设备后依然有效）
+      announcementSeenAt: announcementSeenMap.get(c.id) ?? null,
       lastActivity: c.updatedAt,
       // 最后一条消息预览
       lastMessage: lastMsg

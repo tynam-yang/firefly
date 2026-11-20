@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { uploadAbsDir, uploadRelDir, uploadUrl } from '@/lib/upload-paths';
 import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/auth';
@@ -108,11 +109,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const dir = path.join(process.cwd(), 'uploads');
+  // 按用途分类存放：头像 → avatars/；聊天图片 → chat/<会话>/<年月>/
+  const relDir = uploadRelDir(context, conversationId);
+  const dir = uploadAbsDir(relDir);
   await mkdir(dir, { recursive: true });
 
   const name = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${outExt}`;
   await writeFile(path.join(dir, name), data);
 
-  return NextResponse.json({ url: `/uploads/${name}` });
+  return NextResponse.json({ url: uploadUrl(relDir, name) });
 }

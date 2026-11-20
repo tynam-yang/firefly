@@ -7,6 +7,7 @@ import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban'
 import { ensureBotMembership, ensureDailyBotMessage, ensureWelcomeMessage, isBotCommandText, maybeBotReply, speedChatBotReply } from '@/lib/bot';
 import { anonymizePrivateMessage } from '@/lib/speed-chat';
 import { hasBlockBetween } from '@/lib/blocks';
+import { isUploadUrl } from '@/lib/upload-paths';
 import { publish } from '@/lib/realtime';
 import { awardInteractionExp } from '@/lib/titles';
 import { NextRequest, NextResponse } from 'next/server';
@@ -133,14 +134,16 @@ export async function POST(
   const { content, imageUrl, replyToId } = await req.json();
 
   const text = typeof content === 'string' ? content.trim() : '';
-  // 仅允许站内上传的图片路径，避免外部链接注入
-  const image =
-    typeof imageUrl === 'string' && /^\/uploads\/[\w.-]+$/.test(imageUrl)
-      ? imageUrl
-      : null;
+  // 仅允许站内上传的图片路径（支持 chat/<会话>/<年月>/ 这类多级目录），避免外部链接注入
+  const image = isUploadUrl(imageUrl) ? imageUrl : null;
+  const providedImage = typeof imageUrl === 'string' && imageUrl.trim().length > 0;
 
+  // 纯图片消息合法：正文可为空，只要有图片即可
   if (text.length === 0 && !image) {
-    return NextResponse.json({ error: '消息不能为空' }, { status: 400 });
+    return NextResponse.json(
+      { error: providedImage ? '图片地址不合法，请重新上传' : '消息不能为空' },
+      { status: 400 },
+    );
   }
 
   // 敏感词屏蔽（内置词库 + 后台自定义屏蔽词）

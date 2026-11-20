@@ -90,3 +90,12 @@ export function getWorkStatusText(): string {
   }
   return `非上班时间 · ${formatHour(workStart)}-${formatHour(workEnd)} 可用`;
 }
+
+/**
+ * 获取 HH:MM 格式的上班 / 下班时间，供接口与页面展示，
+ * 避免各处各写一份默认值与格式化逻辑导致和 env 配置脱节
+ */
+export function getWorkHourLabels(): { workStart: string; workEnd: string } {
+  const { workStart, workEnd } = getConfig();
+  return { workStart: formatHour(workStart), workEnd: formatHour(workEnd) };
+}

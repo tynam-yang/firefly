@@ -18,6 +18,7 @@ import {
   Smile,
   MessageCircle,
   Copy,
+  Quote,
   ImagePlus,
   Loader2,
   Pencil,
@@ -28,7 +29,6 @@ import {
   Undo2,
   Ban,
   LifeBuoy,
-  Settings,
   Megaphone,
   Bot,
   X,
@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import ThemeToggle from '@/components/ThemeToggle';
+import GlobalTooltip from '@/components/GlobalTooltip';
 import type { MessageWithSender } from './types';
 import { getTitle } from '@/lib/title-ladder';
 
@@ -67,6 +68,8 @@ type ConversationItem = {
     createdAt: string | null;
     by: string | null;
   } | null;
+  // 我已读群公告的时间（服务端记录，重启 / 换设备后依然有效）
+  announcementSeenAt?: string | null;
   memberAvatars?: { id: number; name: string; avatar?: string | null }[];
   // 匿名速聊：双方真实身份互不可见，会话当天有效
   anonymous?: boolean;
@@ -77,6 +80,20 @@ function isAnonymousPartner(conv: ConversationItem | null) {
   if (!conv?.anonymous) return false;
   const avatar = conv.memberAvatars?.[0];
   return !avatar || avatar.id === -1;
+}
+
+// 群公告是否有未读红点：公告发布时间晚于「我最后查看的时间」才算未读。
+// 已读时间取两处来源的最大值——服务端记录（跨设备 / 重启有效）+ 本地记录（老数据兜底）。
+function isAnnouncementUnread(conv: ConversationItem, localSeen?: string) {
+  const published = conv.announcement?.createdAt;
+  if (!published) return false;
+  const publishedAt = new Date(published).getTime();
+  if (Number.isNaN(publishedAt)) return false;
+  const seenAt = Math.max(
+    conv.announcementSeenAt ? new Date(conv.announcementSeenAt).getTime() || 0 : 0,
+    localSeen ? new Date(localSeen).getTime() || 0 : 0,
+  );
+  return publishedAt > seenAt;
 }
 
 type PendingRequest = {
@@ -303,7 +320,7 @@ function TitleBadge({ exp }: { exp: number }) {
   return (
     <span
       className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-700"
-      title={
+      data-tip={
         t.next
           ? `成长值 ${t.exp}，距「${t.next.name}」还差 ${t.remain}`
           : `成长值 ${t.exp}（已满级）`
@@ -320,7 +337,7 @@ function BotAvatar({ size = 36 }: { size?: number }) {
     <div
       className="bot-avatar flex items-center justify-center flex-shrink-0"
       style={{ width: size, height: size, borderRadius: size * 0.3 }}
-      title="AI 机器人"
+      data-tip="AI 机器人"
     >
       <svg
         viewBox="0 0 32 32"
@@ -474,6 +491,17 @@ export default function ChatPage() {
   const [feedbackModal, setFeedbackModal] = useState<null | 'feedback' | 'report'>(null);
   // 头像旁设置菜单（编辑资料 / 更换头像 / 问题反馈 / 举报）
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  // hover 头像时展开设置菜单（桌面）；点击用于触屏 / 无 hover 场景，二者共用一个菜单
+  const [settingsHover, setSettingsHover] = useState(false);
+  // 通用确认弹窗（封禁、结束速聊等操作），替代浏览器原生 confirm
+  const [confirmAction, setConfirmAction] = useState<null | {
+    title: string;
+    message: string;
+    confirmText: string;
+    danger: boolean;
+    run: () => void | Promise<void>;
+  }>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; type: 'info' | 'error' } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -493,6 +521,14 @@ export default function ChatPage() {
   // 已发出、等待服务端回执的消息：requestId -> 回调
   const wsPendingRef = useRef(new Map<string, (ack: SocketEvent) => void>());
   const scrollTimerRef = useRef<number | null>(null);
+  // 会话列表滚动容器：用于观察"进入视野即已读"
+  const convListRef = useRef<HTMLDivElement>(null);
+  const readObserverRef = useRef<IntersectionObserver | null>(null);
+  // 每个会话上次标记已读的时间戳，避免滚动/观察器抖动造成重复请求
+  const lastReadMarkRef = useRef(new Map<string, number>());
+  // 观察器回调需要读取最新会话状态，避免闭包拿到旧值
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
   const [isScrolling, setIsScrolling] = useState(false);
   // 上翻较远时显示“回到最新消息”按钮
   const [showJumpLatest, setShowJumpLatest] = useState(false);
@@ -500,6 +536,8 @@ export default function ChatPage() {
   const [showAnnouncement, setShowAnnouncement] = useState(false);
   const [announcementDraft, setAnnouncementDraft] = useState('');
   const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+  // 群设置弹窗：群主编辑自己创建的群（名称 / 简介 / 公开 / 需审批）
+  const [settingsConv, setSettingsConv] = useState<ConversationItem | null>(null);
   // 已读公告：convId -> 已查看的公告发布时间，用于控制未读红点
   const [seenAnnouncements, setSeenAnnouncements] = useState<Record<string, string>>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -558,6 +596,36 @@ export default function ChatPage() {
       );
       return mergeMessages(kept, latest);
     });
+    // 用户正停留在底部、能看到最新一条消息时，视为整会话已读。
+    // 若正在翻看历史（不在底部）则不标记，等滚回底部再标记。
+    // 走强制标记：消息到达是低频事件，不能被"滚动防抖"的节流窗口挡掉。
+    if (activeConvIdRef.current === convId && isAtBottomRef.current) {
+      markConversationRead(convId, true);
+    }
+  }
+
+  // 标记会话已读：服务端以 lastReadAt 统计未读，更新时间戳即"该会话所有现存消息已读"。
+  // 带节流：同一会话短时间内的重复触发（滚动、观察器抖动、多次事件）只发一次请求。
+  const READ_MARK_THROTTLE_MS = 1500;
+  function markConversationRead(convId: string, force = false) {
+    if (!convId) return;
+    const now = Date.now();
+    // 本地角标总是清掉（不受节流影响），避免服务端列表回填旧未读数时瞬间闪烁。
+    // 已是 0 时返回原引用，不触发无谓重渲染。
+    setConversations((prev) => {
+      const target = prev.find((x) => x.id === convId);
+      if (!target || (target.unreadCount ?? 0) <= 0) return prev;
+      return prev.map((x) => (x.id === convId ? { ...x, unreadCount: 0 } : x));
+    });
+    // 节流只约束网络请求：短时间内的重复触发只打一次服务端
+    if (
+      !force &&
+      now - (lastReadMarkRef.current.get(convId) ?? 0) < READ_MARK_THROTTLE_MS
+    ) {
+      return;
+    }
+    lastReadMarkRef.current.set(convId, now);
+    fetch(`/api/conversations/${convId}/read`, { method: 'POST' }).catch(() => {});
   }
 
   // 刷新会话列表，并清掉正在查看会话的未读数
@@ -613,17 +681,22 @@ export default function ChatPage() {
   }
 
   // 最高权限：封禁发送者（永久封禁并同步封禁 IP）
-  async function banSender(msg: MessageWithSender) {
-    if (!window.confirm(`确定永久封禁「${msg.sender.name}」？封禁后该用户将无法登录和使用聊天。`)) {
-      return;
-    }
-    const res = await fetch(`/api/users/${msg.sender.id}/ban`, { method: 'POST' });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showNotice(data.error ?? '封禁失败', 'error');
-      return;
-    }
-    showNotice(`已封禁「${msg.sender.name}」`);
+  function banSender(msg: MessageWithSender) {
+    setConfirmAction({
+      title: '永久封禁用户',
+      message: `确定永久封禁「${msg.sender.name}」吗？封禁后该用户将无法登录和使用聊天，且会同步封禁其 IP。`,
+      confirmText: '确认封禁',
+      danger: true,
+      run: async () => {
+        const res = await fetch(`/api/users/${msg.sender.id}/ban`, { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showNotice(data.error ?? '封禁失败', 'error');
+          return;
+        }
+        showNotice(`已封禁「${msg.sender.name}」`);
+      },
+    });
   }
 
   // 初始化
@@ -696,6 +769,9 @@ export default function ChatPage() {
         setDisabled(!ws.isWorking);
         setDisabledText(ws.text);
         setNextChangeAt(ws.nextChangeAt ?? null);
+        // 跨班次 / 服务端改过 WORK_* 后，文案里的时间也要跟着更新
+        if (ws.workStart) setWorkStart(ws.workStart);
+        if (ws.workEnd) setWorkEnd(ws.workEnd);
       })
       .catch(() => {});
   }, [nowMs, nextChangeAt]);
@@ -722,6 +798,8 @@ export default function ChatPage() {
         markProgrammaticUpdate();
         setMessages(data);
         setHasMore(data.length >= MESSAGE_PAGE_SIZE);
+        // 首次进入即停留在最新消息处 → 视为整会话已读
+        markConversationRead(convId, true);
       }
     }
     loadMessages();
@@ -770,22 +848,56 @@ export default function ChatPage() {
     return conv.myRole === 'owner' || conv.myRole === 'admin';
   }
 
+  // 是否可以编辑群设置：只开放给群主，且仅限自己创建的群（萤火虫大群归后台）
+  function canEditGroupSettings(conv: ConversationItem | null) {
+    if (!conv || conv.type !== 'group' || conv.id === 'public-firefly' || conv.banned) {
+      return false;
+    }
+    return conv.myRole === 'owner' && conv.joined !== false;
+  }
+
+  // 群设置保存成功后：同步会话列表与当前会话，避免要刷新才看到新群名
+  function applyGroupSettings(updated: {
+    id: string;
+    name: string;
+    description: string;
+    isPublic: boolean;
+    requireApprove: boolean;
+  }) {
+    const patch = (c: ConversationItem) => (c.id === updated.id ? { ...c, ...updated } : c);
+    setConversations((prev) => prev.map(patch));
+    setActiveConv((prev) => (prev ? patch(prev) : prev));
+  }
+
+  // 记录群公告已读：服务端持久化 + 本地兜底，并即时清掉红点。
+  // announcedAt 是「这一版公告」的发布时间，用于本地记录做精确比对。
+  function markAnnouncementSeen(convId: string, announcedAt: string) {
+    const seenAt = new Date().toISOString();
+    setSeenAnnouncements((prev) => {
+      const next = { ...prev, [convId]: announcedAt };
+      try {
+        localStorage.setItem('firefly_seen_announcements', JSON.stringify(next));
+      } catch {
+        // localStorage 不可用时仅本次会话内生效
+      }
+      return next;
+    });
+    // 列表项与当前会话是两份对象，都要更新，否则切走再切回来红点会复活
+    const patch = (c: ConversationItem) =>
+      c.id === convId ? { ...c, announcementSeenAt: seenAt } : c;
+    setConversations((prev) => prev.map(patch));
+    setActiveConv((prev) => (prev ? patch(prev) : prev));
+    fetch(`/api/conversations/${convId}/announcement/seen`, { method: 'POST' }).catch(() => {
+      // 服务端不可用时靠本地记录兜底，不影响本次使用
+    });
+  }
+
   function openAnnouncement() {
     setAnnouncementDraft(activeConv?.announcement?.content ?? '');
     setShowAnnouncement(true);
-    // 点开即视为已读：记录当前公告的发布时间，红点消失；新公告发布后时间变化会再次出现
+    // 点开即视为已读：时间写进服务端，重启 / 换设备后不会再提示
     const at = activeConv?.announcement?.createdAt;
-    if (activeConv && at) {
-      setSeenAnnouncements((prev) => {
-        const next = { ...prev, [activeConv.id]: at };
-        try {
-          localStorage.setItem('firefly_seen_announcements', JSON.stringify(next));
-        } catch {
-          // localStorage 不可用时仅本次会话内生效
-        }
-        return next;
-      });
-    }
+    if (activeConv && at) markAnnouncementSeen(activeConv.id, at);
   }
 
   // 发布 / 更新公告：每个群只保留一条，再次发布即覆盖
@@ -817,6 +929,8 @@ export default function ChatPage() {
       setConversations((prev) =>
         prev.map((c) => (c.id === activeConv.id ? { ...c, announcement: next } : c)),
       );
+      // 自己刚发布的公告不该再给自己弹红点
+      if (next.createdAt) markAnnouncementSeen(activeConv.id, next.createdAt);
       setShowAnnouncement(false);
       showNotice('公告已发布');
     } finally {
@@ -862,6 +976,37 @@ export default function ChatPage() {
     if (el) el.scrollTop = el.scrollHeight - anchor.height + anchor.top;
   }, [messages]);
 
+  // 会话列表项进入视野即已读：只有真正被用户看到的会话才清掉未读角标。
+  // 每次列表变化后重新绑定（覆盖新增会话与状态变化）；标记会把未读清零并再次触发本 effect，
+  // 但已为零的项会被跳过，不会形成循环。
+  useEffect(() => {
+    const root = convListRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target as HTMLElement;
+          const id = el.getAttribute('data-conv-id');
+          if (!id) continue;
+          const conv = conversationsRef.current.find((c) => c.id === id);
+          if (!conv || conv.joined === false || (conv.unreadCount ?? 0) <= 0) continue;
+          markConversationRead(id);
+        }
+      },
+      // 以浏览器视口为 root：元素被侧栏容器裁剪、或移动端抽屉关闭时都不算"看见"，
+      // 只有真正出现在用户视野里的会话项才标记已读。
+      { threshold: 0.01 },
+    );
+    readObserverRef.current = observer;
+    root.querySelectorAll<HTMLElement>('[data-conv-id]').forEach((el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      readObserverRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversations, sidebarOpen]);
+
   // 切换会话时回到最新消息位置
   useEffect(() => {
     isAtBottomRef.current = true;
@@ -902,6 +1047,8 @@ export default function ChatPage() {
       const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (gap <= BOTTOM_THRESHOLD) {
         isAtBottomRef.current = true;
+        // 用户滚动到（或停留在）底部看到最新消息 → 整会话已读
+        if (activeConvIdRef.current) markConversationRead(activeConvIdRef.current);
       } else if (performance.now() > suppressBottomTrackingUntilRef.current) {
         // 只有在非程序性更新期间，才把“离开底部”判定为用户主动上翻
         isAtBottomRef.current = false;
@@ -1461,13 +1608,8 @@ export default function ChatPage() {
     clearPendingImage();
     setActiveConv(c);
     if (window.innerWidth < 768) setSidebarOpen(false);
-    // 标记已读
-    if (c.joined !== false) {
-      fetch(`/api/conversations/${c.id}/read`, { method: 'POST' }).catch(() => {});
-      setConversations((prev) =>
-        prev.map((x) => (x.id === c.id ? { ...x, unreadCount: 0 } : x)),
-      );
-    }
+    // 进入会话：无论此前积压多少条未读，全部标记为已读（强制，绕开节流）
+    if (c.joined !== false) markConversationRead(c.id, true);
   }
 
   // 置顶 / 取消置顶会话
@@ -1514,32 +1656,37 @@ export default function ChatPage() {
   }
 
   // 手动结束匿名速聊：销毁会话与聊天记录，双方列表同时移除
-  async function endSpeedChat() {
+  function endSpeedChat() {
     if (!activeConv?.anonymous) return;
-    if (!window.confirm('结束速聊后，会话和聊天记录都会被销毁，且双方都无法找回，确定结束吗？')) {
-      return;
-    }
     const convId = activeConv.id;
-    const res = await fetch('/api/speed-chat/end', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ conversationId: convId }),
+    setConfirmAction({
+      title: '结束匿名速聊',
+      message: '结束后会话和聊天记录都会被销毁，且双方都无法找回，确定结束吗？',
+      confirmText: '确认结束',
+      danger: true,
+      run: async () => {
+        const res = await fetch('/api/speed-chat/end', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ conversationId: convId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showNotice(data.error ?? '结束速聊失败，请重试', 'error');
+          return;
+        }
+        const remaining = conversations.filter((x) => x.id !== convId);
+        setConversations(remaining);
+        const next =
+          remaining.find((x) => x.id === 'public-firefly') ??
+          remaining.find((x) => x.joined !== false) ??
+          remaining[0] ??
+          null;
+        clearPendingImage();
+        setActiveConv(next);
+        showNotice('已结束匿名速聊，会话已销毁');
+      },
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showNotice(data.error ?? '结束速聊失败，请重试', 'error');
-      return;
-    }
-    const remaining = conversations.filter((x) => x.id !== convId);
-    setConversations(remaining);
-    const next =
-      remaining.find((x) => x.id === 'public-firefly') ??
-      remaining.find((x) => x.joined !== false) ??
-      remaining[0] ??
-      null;
-    clearPendingImage();
-    setActiveConv(next);
-    showNotice('已结束匿名速聊，会话已销毁');
   }
 
   // 审批入群申请
@@ -1610,6 +1757,18 @@ export default function ChatPage() {
           .sort((a, b) => Number(!!b.isBot) - Number(!!a.isBot))
           .slice(0, 8);
 
+  // 执行通用确认弹窗里的动作，期间锁定按钮避免重复触发
+  async function executeConfirm() {
+    if (!confirmAction || confirmBusy) return;
+    setConfirmBusy(true);
+    try {
+      await confirmAction.run();
+    } finally {
+      setConfirmBusy(false);
+      setConfirmAction(null);
+    }
+  }
+
   return (
     <div className="night-ui night-shell h-dvh flex relative">
       {/* 下班禁用遮罩 */}
@@ -1619,7 +1778,7 @@ export default function ChatPage() {
           <div className="text-3xl font-medium mb-2 tracking-wide">萤火虫已归林</div>
           <div className="text-mist-2 mb-6">{disabledText}</div>
           <div className="text-ash text-sm max-w-md text-center leading-relaxed">
-            工具仅限上班时间（8:30-17:30）可用<br />
+            工具仅限上班时间（{workStart}-{workEnd}）可用<br />
             现在是下班时间，请好好陪陪家人~
           </div>
         </div>
@@ -1644,10 +1803,31 @@ export default function ChatPage() {
         onMouseEnter={() => setEdgeHover(true)}
         onMouseLeave={() => setEdgeHover(false)}
       >
-        {/* 用户头部：头像 + 昵称 + 设置 */}
+        {/* 用户头部：头像 + 昵称；hover 头像展开设置菜单（游客无设置项） */}
         <div className="relative px-4 pt-3.5 pb-3 border-b border-gray-100">
-          <div className="flex items-center gap-2.5 pr-7">
-            <div className="relative flex-shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div
+              className={`relative flex-shrink-0 ${user.isGuest ? '' : 'cursor-pointer'}`}
+              onMouseEnter={() => {
+                if (!user.isGuest) setSettingsHover(true);
+              }}
+              onMouseLeave={() => setSettingsHover(false)}
+              role={user.isGuest ? undefined : 'button'}
+              tabIndex={user.isGuest ? undefined : 0}
+              aria-haspopup={user.isGuest ? undefined : 'menu'}
+              aria-expanded={user.isGuest ? undefined : settingsHover || showSettingsMenu}
+              aria-label={user.isGuest ? undefined : '设置'}
+              onClick={() => {
+                if (!user.isGuest) setShowSettingsMenu((v) => !v);
+              }}
+              onKeyDown={(e) => {
+                if (user.isGuest) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setShowSettingsMenu((v) => !v);
+                }
+              }}
+            >
               <UserAvatar
                 name={user.name}
                 avatar={user.avatar}
@@ -1658,100 +1838,99 @@ export default function ChatPage() {
                 className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white transition ${
                   disabled ? 'bg-gray-400' : 'bg-emerald-500'
                 }`}
-                title={disabled ? disabledText : `上班时间中 · 下班 ${workEnd}`}
+                data-tip={disabled ? disabledText : `上班时间中 · 下班 ${workEnd}`}
               />
+
+              {/* 设置菜单：hover 头像即展开，菜单是头像容器的子节点，移到菜单上不会收起；
+                  触屏 / 无 hover 时点头像切换。点空白处收起。
+                  遮罩只在「点击打开」时挂载：hover 态若铺一层全屏遮罩，鼠标移出永远
+                  触发不到 mouseleave，菜单会一直挂着关不掉。 */}
+              {!user.isGuest && (settingsHover || showSettingsMenu) && (
+                <>
+                  {showSettingsMenu && (
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowSettingsMenu(false);
+                        setSettingsHover(false);
+                      }}
+                    />
+                  )}
+                  <div
+                    className="ff-menu pop-in absolute left-0 top-full z-40"
+                    style={{ '--pop-origin': 'top left' } as React.CSSProperties}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {/* 内置管理员账号资料由系统维护，不提供资料编辑入口 */}
+                    {user.phone !== '8888' && (
+                      <button
+                        onClick={() => {
+                          setShowSettingsMenu(false);
+                          setSettingsHover(false);
+                          setShowProfileModal(true);
+                        }}
+                        className="ff-menu__item"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        编辑资料
+                      </button>
+                    )}
+                    <a
+                      href="/change-password"
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setSettingsHover(false);
+                      }}
+                      className="ff-menu__item"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      修改密码
+                    </a>
+                    <div className="ff-menu__sep" />
+                    <button
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setSettingsHover(false);
+                        setShowBlacklistModal(true);
+                      }}
+                      className="ff-menu__item"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      黑名单
+                    </button>
+                    <div className="ff-menu__sep" />
+                    <button
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setSettingsHover(false);
+                        setFeedbackModal('feedback');
+                      }}
+                      className="ff-menu__item"
+                    >
+                      <LifeBuoy className="w-3.5 h-3.5" />
+                      反馈与举报
+                    </button>
+                    <div className="ff-menu__sep" />
+                    <button
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setSettingsHover(false);
+                        handleLogout();
+                      }}
+                      className="ff-menu__item ff-menu__item--danger"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      退出登录
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
             <div className="flex-1 min-w-0">
               <span className="block font-semibold text-gray-900 truncate">{user.name}</span>
             </div>
           </div>
-
-          {/* 设置入口：右下角（仅登录用户） */}
-          {!user.isGuest && (
-            <div className="absolute right-3 bottom-3">
-              <div className="relative flex-shrink-0">
-                <button
-                  onClick={() => setShowSettingsMenu((v) => !v)}
-                  title="设置"
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition ${
-                    showSettingsMenu
-                      ? 'bg-amber-50 text-amber-600'
-                      : 'text-gray-400 hover:text-gray-600 hover:bg-gray-100'
-                  }`}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                </button>
-                {showSettingsMenu && (
-                  <>
-                    {/* 点击空白处关闭菜单 */}
-                    <div
-                      className="fixed inset-0 z-30"
-                      onClick={() => setShowSettingsMenu(false)}
-                    />
-                    <div
-                      className="pop-in absolute right-0 top-9 z-40 w-36 py-1.5 rounded-xl bg-white border border-gray-100 shadow-lg"
-                      style={{ '--pop-origin': 'top right' } as React.CSSProperties}
-                    >
-                      {/* 内置管理员账号资料由系统维护，不提供资料编辑入口 */}
-                      {user.phone !== '8888' && (
-                        <button
-                          onClick={() => {
-                            setShowSettingsMenu(false);
-                            setShowProfileModal(true);
-                          }}
-                          className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
-                        >
-                          <Pencil className="w-3.5 h-3.5 text-gray-400" />
-                          编辑资料
-                        </button>
-                      )}
-                      <a
-                        href="/change-password"
-                        onClick={() => setShowSettingsMenu(false)}
-                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
-                      >
-                        <KeyRound className="w-3.5 h-3.5 text-gray-400" />
-                        修改密码
-                      </a>
-                      <div className="my-1 border-t border-gray-100" />
-                      <button
-                        onClick={() => {
-                          setShowSettingsMenu(false);
-                          setShowBlacklistModal(true);
-                        }}
-                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
-                      >
-                        <Ban className="w-3.5 h-3.5 text-gray-400" />
-                        黑名单
-                      </button>
-                      <div className="my-1 border-t border-gray-100" />
-                      <button
-                        onClick={() => {
-                          setShowSettingsMenu(false);
-                          setFeedbackModal('feedback');
-                        }}
-                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
-                      >
-                        <LifeBuoy className="w-3.5 h-3.5 text-gray-400" />
-                        反馈与举报
-                      </button>
-                      <div className="my-1 border-t border-gray-100" />
-                      <button
-                        onClick={() => {
-                          setShowSettingsMenu(false);
-                          handleLogout();
-                        }}
-                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-rose-600 hover:bg-rose-50 transition"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        退出登录
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* 第二行：游客身份胶囊按钮，占满整行不再挤压换行 */}
           {user.isGuest && (
@@ -1761,7 +1940,6 @@ export default function ChatPage() {
               </span>
               <button
                 onClick={changeIdentity}
-                title="随机换一个新的游客身份"
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gray-100 text-gray-600 text-[11px] font-medium whitespace-nowrap hover:bg-gray-200 hover:text-gray-800 transition"
               >
                 <RefreshCw className="w-3 h-3" />
@@ -1769,7 +1947,7 @@ export default function ChatPage() {
               </button>
               <a
                 href="/login"
-                className="inline-flex items-center px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 text-[11px] font-semibold whitespace-nowrap shadow-sm hover:shadow hover:from-amber-300 hover:to-yellow-300 transition"
+                className="inline-flex items-center px-3 py-1 rounded-full border border-amber-300 bg-amber-50 text-amber-700 text-[11px] font-medium whitespace-nowrap hover:bg-amber-100 hover:border-amber-400 transition"
               >
                 登录
               </a>
@@ -1778,10 +1956,11 @@ export default function ChatPage() {
         </div>
 
         {/* 会话列表 */}
-        <div className="flex-1 overflow-y-auto hover-scroll px-3 pb-3 pt-3">
+        <div ref={convListRef} className="flex-1 overflow-y-auto hover-scroll px-3 pb-3 pt-3">
           {conversations.map((c) => (
             <div
               key={c.id}
+              data-conv-id={c.id}
               role="button"
               tabIndex={0}
               onClick={() => openConversation(c)}
@@ -1811,7 +1990,7 @@ export default function ChatPage() {
                 // 匿名速聊：不展示对方真实头像
                 <div
                   className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-900 to-slate-800 ring-1 ring-violet-300/40 flex items-center justify-center flex-shrink-0"
-                  title="匿名速聊，身份保密"
+                  data-tip="匿名速聊，身份保密"
                 >
                   <Sparkles className="w-4 h-4 text-violet-200" />
                 </div>
@@ -1828,15 +2007,15 @@ export default function ChatPage() {
                   <User className="w-4 h-4" />
                 </div>
               )}
-              <div className="flex-1 min-w-0 max-md:pr-14">
+              {/* 移动端 hover 操作常显，右侧按按钮数量预留宽度，避免压住文字 */}
+              <div
+                className={`flex-1 min-w-0 ${
+                  canEditGroupSettings(c) ? 'max-md:pr-[88px]' : 'max-md:pr-14'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="font-medium text-sm truncate flex items-center gap-1 min-w-0">
                     <span className="truncate">{c.name}</span>
-                    {c.type === 'group' && c.joined !== false && (c.todaySpeakers ?? 0) > 0 && (
-                      <span className="flex-shrink-0 text-[10px] px-1 py-0.5 rounded bg-emerald-50 text-emerald-600 whitespace-nowrap">
-                        {c.todaySpeakers} 人发言
-                      </span>
-                    )}
                     {c.banned && (
                       <span className="flex-shrink-0 text-[10px] px-1 py-0.5 rounded bg-red-50 text-red-500">
                         封禁
@@ -1850,21 +2029,32 @@ export default function ChatPage() {
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-2 mt-0.5">
-                  <div className="text-[11px] text-gray-400 truncate flex-1 min-w-0">
-                    {c.joined === false ? (
-                      <span className="flex items-center gap-1">
-                        <Users className="w-2.5 h-2.5" />
-                        {c.memberCount} 人
-                        {c.requireApprove && <EyeOff className="w-2.5 h-2.5 ml-1" />}
-                      </span>
-                    ) : c.lastMessage ? (
-                      <span className="truncate">
-                        <span className="text-gray-500">{c.lastMessage.senderName}：</span>
-                        {c.lastMessage.content}
-                      </span>
-                    ) : (
-                      <span className="italic">暂无消息</span>
-                    )}
+                  <div className="text-[11px] text-gray-400 flex-1 min-w-0 flex items-center gap-2">
+                    <div className="truncate min-w-0 flex-1">
+                      {c.joined === false ? (
+                        <span className="flex items-center gap-1">
+                          <Users className="w-2.5 h-2.5" />
+                          {c.memberCount} 人
+                          {c.requireApprove && <EyeOff className="w-2.5 h-2.5 ml-1" />}
+                        </span>
+                      ) : c.lastMessage ? (
+                        <span className="truncate">
+                          <span className="text-gray-500">{c.lastMessage.senderName}：</span>
+                          {c.lastMessage.content}
+                        </span>
+                      ) : (
+                        <span className="italic">暂无消息</span>
+                      )}
+                    </div>
+                    {/* 已加入的群同样显示成员数：游客视角（未加入）本就有，登录后不该消失。
+                        萤火虫大群是系统大群，人数没有意义，不显示。 */}
+                    {c.type === 'group' &&
+                      c.joined !== false &&
+                      c.id !== 'public-firefly' && (
+                        <span className="flex-shrink-0 tabular-nums text-gray-400">
+                          · {c.memberCount} 人
+                        </span>
+                      )}
                   </div>
                   {c.joined !== false && (c.unreadCount ?? 0) > 0 && (
                     <span className="flex-shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-medium flex items-center justify-center">
@@ -1879,18 +2069,30 @@ export default function ChatPage() {
                 </div>
               </div>
 
-              {/* hover 操作：置顶 / 删除（未加入的公开群不显示，需先加入） */}
+              {/* hover 操作：群设置（仅自己建的群）/ 置顶 / 删除（未加入的公开群不显示） */}
               {c.joined !== false && (
                 <div className="absolute right-2 top-1/2 -translate-y-1/2 md:top-2 md:translate-y-0 flex items-center gap-1 md:gap-0.5 opacity-100 md:opacity-0 md:pointer-events-none md:group-hover/conv:opacity-100 md:group-hover/conv:pointer-events-auto transition">
+                  {canEditGroupSettings(c) && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsConv(c);
+                      }}
+                      data-tip="群设置"
+                      className="w-6 h-6 md:w-5 md:h-5 rounded flex items-center justify-center text-gray-400 hover:text-amber-600 transition"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                  )}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       togglePin(c);
                     }}
-                    title={c.pinned ? '取消置顶' : '置顶会话'}
-                    className={`w-6 h-6 md:w-5 md:h-5 rounded flex items-center justify-center bg-white/90 transition ${
+                    data-tip={c.pinned ? '取消置顶' : '置顶会话'}
+                    className={`w-6 h-6 md:w-5 md:h-5 rounded flex items-center justify-center transition ${
                       c.pinned ? 'text-amber-500' : 'text-gray-400'
-                    } hover:text-amber-600 hover:bg-amber-50`}
+                    } hover:text-amber-600`}
                   >
                     <Pin className="w-3 h-3" />
                   </button>
@@ -1899,8 +2101,8 @@ export default function ChatPage() {
                       e.stopPropagation();
                       deleteConversation(c);
                     }}
-                    title="删除会话"
-                    className="w-6 h-6 md:w-5 md:h-5 rounded flex items-center justify-center bg-white/90 text-gray-400 hover:text-red-500 hover:bg-red-50 transition"
+                    data-tip="删除会话"
+                    className="w-6 h-6 md:w-5 md:h-5 rounded flex items-center justify-center text-gray-400 hover:text-red-500 transition"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -1911,59 +2113,58 @@ export default function ChatPage() {
         </div>
 
         {/* 底部工具按钮：仅图标，hover 显示文字提示 */}
+        {/* 悬浮提示统一走 GlobalTooltip（data-tip 挂在容器上）：
+            容器而非按钮承载提示，按钮 disabled 时也能正常出现；disabled 按钮
+            设为 pointer-events-none，避免吞掉指针事件导致提示不触发。 */}
         <div className="border-t border-gray-100 p-3 grid grid-cols-4 gap-1.5">
-          <div className="relative group/btn">
+          <div
+            className="relative"
+            data-tip={user.isGuest ? '登录后才可使用' : '新建群'}
+          >
             <button
               onClick={() => setShowCreateModal(true)}
               className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
                 user.isGuest
                   ? 'text-gray-400 cursor-not-allowed'
                   : 'text-amber-600 hover:bg-gray-100'
-              } disabled:opacity-50`}
+              } disabled:opacity-50 disabled:pointer-events-none`}
               disabled={disabled || user.isGuest}
             >
               <MessageSquarePlus className="w-4 h-4" />
               <span className="md:hidden">新建群</span>
             </button>
-            <span className="hidden md:block pointer-events-none absolute -top-8 left-0 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
-              {user.isGuest ? '登录后才可使用' : '新建群'}
-            </span>
           </div>
-          <div className="relative group/btn">
+          <div className="relative" data-tip="发现群">
             <button
               onClick={() => setShowGroupsModal(true)}
-              className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-indigo-600 hover:bg-gray-100 transition text-xs font-medium"
+              className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-indigo-600 hover:bg-gray-100 transition text-xs font-medium disabled:pointer-events-none"
               disabled={disabled}
             >
               <Users className="w-4 h-4" />
               <span className="md:hidden">发现群</span>
             </button>
-            <span className="hidden md:block pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
-              发现群
-            </span>
           </div>
-          <div className="relative group/btn">
+          <div className="relative" data-tip="私聊">
             <button
               onClick={() => setShowFindUserModal(true)}
-              className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-emerald-600 hover:bg-gray-100 transition text-xs font-medium"
+              className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-emerald-600 hover:bg-gray-100 transition text-xs font-medium disabled:pointer-events-none"
               disabled={disabled}
             >
               <MessageCircle className="w-4 h-4" />
               <span className="md:hidden">私聊</span>
             </button>
-            <span className="hidden md:block pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
-              私聊
-            </span>
           </div>
-          <div className="relative group/btn">
+          <div
+            className="relative"
+            data-tip={user.isGuest ? '注册后才可使用' : '随机匿名速聊'}
+          >
             <button
               onClick={startSpeedChat}
-              title="随机匿名速聊"
               className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
                 user.isGuest
                   ? 'text-gray-400 cursor-not-allowed'
                   : 'text-violet-600 hover:bg-gray-100'
-              } disabled:opacity-50`}
+              } disabled:opacity-50 disabled:pointer-events-none`}
               disabled={disabled || user.isGuest || matching}
             >
               {matching ? (
@@ -1973,19 +2174,23 @@ export default function ChatPage() {
               )}
               <span className="md:hidden">{matching ? '匹配中' : '速聊'}</span>
             </button>
-            <span className="hidden md:block pointer-events-none absolute -top-8 right-0 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
-              {user.isGuest ? '注册后才可使用' : '随机匿名速聊'}
-            </span>
           </div>
         </div>
 
-        {/* 右侧拖拽调整宽度：hover 时只显示 1px 边界线 */}
+        {/* 右侧拖拽调整宽度：hover / 拖拽时显示 1px 边界线，中间实、两端淡出 */}
         <div
           onMouseDown={startSidebarResize}
-          title="拖动调整侧栏宽度"
           className="hidden md:block absolute right-0 inset-y-0 w-1.5 cursor-col-resize z-20 group/resize"
         >
-          <div className="absolute right-0 inset-y-0 w-px bg-amber-400 opacity-0 group-hover/resize:opacity-100 transition-opacity" />
+          <div
+            className={`absolute right-0 inset-y-0 w-px opacity-0 transition-opacity duration-200 group-hover/resize:opacity-100 ${
+              resizing ? 'opacity-100' : ''
+            }`}
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(251,191,36,0) 0%, rgba(251,191,36,0.32) 22%, rgba(251,191,36,0.95) 50%, rgba(251,191,36,0.32) 78%, rgba(251,191,36,0) 100%)',
+            }}
+          />
         </div>
       </aside>
 
@@ -2003,7 +2208,7 @@ export default function ChatPage() {
         onClick={() => setSidebarOpen(!sidebarOpen)}
         onMouseEnter={() => setEdgeHover(true)}
         onMouseLeave={() => setEdgeHover(false)}
-        title={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+        aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
         className={`hidden md:flex absolute z-40 top-1/2 -translate-y-1/2 w-6 h-6 items-center justify-center rounded-full bg-white/95 border border-gray-200 text-gray-400 shadow-sm hover:text-gray-600 hover:border-gray-300 transition-opacity duration-200 ${
           sidebarOpen
             ? 'left-[calc(18rem-12px)] md:left-[calc(var(--sw)-12px)]'
@@ -2027,7 +2232,7 @@ export default function ChatPage() {
             <button
               onClick={() => setSidebarOpen(true)}
               className="md:hidden flex-shrink-0 w-8 h-8 -ml-1 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 transition"
-              title="会话列表"
+              data-tip="会话列表"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -2047,7 +2252,7 @@ export default function ChatPage() {
               // 匿名速聊：头部同样不展示对方真实头像
               <div
                 className="w-8 h-8 md:w-10 md:h-10 rounded-lg bg-gradient-to-br from-indigo-900 to-slate-800 ring-1 ring-violet-300/40 flex items-center justify-center flex-shrink-0"
-                title="匿名速聊，身份保密"
+                data-tip="匿名速聊，身份保密"
               >
                 <Sparkles className="w-4 h-4 md:w-5 md:h-5 text-violet-200" />
               </div>
@@ -2058,22 +2263,30 @@ export default function ChatPage() {
                 className="w-8 h-8 md:w-10 md:h-10 rounded-lg text-xs font-bold"
               />
             )}
-            <div className="flex items-baseline gap-2 min-w-0">
-              <h2 className="font-bold text-gray-900 truncate text-sm md:text-base min-w-0">
-                {activeConv.name}
-              </h2>
-              {activeConv.anonymous && (
-                <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 border border-violet-100 whitespace-nowrap">
-                  匿名 · 当天有效
-                </span>
-              )}
-              {activeConv.type === 'group' && (
-                <span
-                  title={`今日 ${activeConv.todaySpeakers ?? 0} 人发言`}
-                  className="flex-shrink-0 text-[10px] text-gray-400 whitespace-nowrap cursor-default"
-                >
-                  {activeConv.todaySpeakers ?? 0}人
-                </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-2 min-w-0">
+                <h2 className="font-bold text-gray-900 truncate text-sm md:text-base min-w-0">
+                  {activeConv.name}
+                </h2>
+                {activeConv.anonymous && (
+                  <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 border border-violet-100 whitespace-nowrap">
+                    匿名 · 当天有效
+                  </span>
+                )}
+                {activeConv.type === 'group' && (
+                  <span
+                    data-tip={`今日 ${activeConv.todaySpeakers ?? 0} 人发言`}
+                    className="flex-shrink-0 text-[10px] text-gray-400 whitespace-nowrap cursor-default"
+                  >
+                    {activeConv.todaySpeakers ?? 0}人
+                  </span>
+                )}
+              </div>
+              {/* 群简介：紧贴群名下方，字号比群名小一档；没有简介时不占位（保持原样） */}
+              {activeConv.type === 'group' && activeConv.description?.trim() && (
+                <p className="mt-0.5 truncate text-[11px] leading-tight text-gray-400">
+                  {activeConv.description.trim()}
+                </p>
               )}
             </div>
             {activeConv.banned && (
@@ -2086,7 +2299,7 @@ export default function ChatPage() {
             {activeConv.anonymous && (
               <button
                 onClick={endSpeedChat}
-                title="结束匿名速聊并销毁会话"
+                data-tip="结束匿名速聊并销毁会话"
                 className="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 text-xs font-medium transition"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -2097,19 +2310,16 @@ export default function ChatPage() {
               (activeConv.announcement || canPublishAnnouncement(activeConv)) && (
                 <button
                   onClick={openAnnouncement}
-                  title={activeConv.announcement ? '查看群公告' : '发布群公告'}
+                  data-tip={activeConv.announcement ? '查看群公告' : '发布群公告'}
                   className="relative flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-full bg-orange-50 text-orange-600 text-xs font-medium hover:bg-orange-100 transition"
                 >
                   <Megaphone className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">
                     {activeConv.announcement ? '群公告' : '发公告'}
                   </span>
-                  {activeConv.announcement?.createdAt &&
-                    (!seenAnnouncements[activeConv.id] ||
-                      new Date(seenAnnouncements[activeConv.id]).getTime() !==
-                        new Date(activeConv.announcement.createdAt).getTime()) && (
-                      <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-orange-500" />
-                    )}
+                  {isAnnouncementUnread(activeConv, seenAnnouncements[activeConv.id]) && (
+                    <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-orange-500" />
+                  )}
                 </button>
               )}
             {pending.length > 0 && (
@@ -2128,7 +2338,7 @@ export default function ChatPage() {
               {nextChangeAt && (
                 <span
                   className="tabular-nums relative group cursor-default text-left"
-                  title={`上班时间 ${workStart} · 下班时间 ${workEnd}`}
+                  data-tip={`上班时间 ${workStart} · 下班时间 ${workEnd}`}
                 >
                   <span
                     className={`font-medium inline-flex items-baseline ${
@@ -2226,7 +2436,7 @@ export default function ChatPage() {
                   className={`group flex gap-3 ${isMine ? 'flex-row-reverse' : ''}`}
                 >
                   {isMine ? (
-                    <div className="relative w-9 h-9 flex-shrink-0" title={user.name}>
+                    <div className="relative w-9 h-9 flex-shrink-0" data-tip={user.name}>
                       <div className="w-full h-full rounded-md overflow-hidden">
                         <UserAvatar
                           name={user.name}
@@ -2236,19 +2446,14 @@ export default function ChatPage() {
                         />
                       </div>
                       {user.isGuest && (
-                        <span
-                          className="guest-badge"
-                          title="游客身份"
-                        >
-                          游
-                        </span>
+                        <span className="guest-badge">游</span>
                       )}
                     </div>
                   ) : msg.sender.isBot ? (
                     <button
                       onClick={(e) => handleAvatarClick(e, msg.sender)}
                       disabled={disabled}
-                      title="单击 @ TA"
+                      data-tip="单击 @ TA"
                       className="w-9 h-9 rounded-md overflow-hidden flex-shrink-0 hover:opacity-80 transition"
                     >
                       <BotAvatar size={36} />
@@ -2257,7 +2462,7 @@ export default function ChatPage() {
                     // 匿名速聊：对方消息不展示真实头像，也不可点击
                     <div
                       className="w-9 h-9 rounded-md bg-gradient-to-br from-indigo-900 to-slate-800 ring-1 ring-violet-300/40 flex items-center justify-center flex-shrink-0"
-                      title="匿名速聊，身份保密"
+                      data-tip="匿名速聊，身份保密"
                     >
                       <Sparkles className="w-4 h-4 text-violet-200" />
                     </div>
@@ -2266,7 +2471,7 @@ export default function ChatPage() {
                       <button
                         onClick={(e) => handleAvatarClick(e, msg.sender)}
                         disabled={disabled}
-                        title={
+                        data-tip={
                           activeConv?.type === 'group'
                             ? '单击 @ TA，双击私聊'
                             : '和 TA 私聊'
@@ -2276,16 +2481,11 @@ export default function ChatPage() {
                         <UserAvatar
                           name={msg.sender.name}
                           avatar={msg.sender.avatar}
-                          className="w-full h-full text-xs font-bold"
+                          className="w-full h-full rounded-md text-xs font-bold"
                         />
                       </button>
                       {msg.sender.isGuest && (
-                        <span
-                          className="guest-badge"
-                          title="游客身份"
-                        >
-                          游
-                        </span>
+                        <span className="guest-badge">游</span>
                       )}
                     </div>
                   )}
@@ -2337,7 +2537,7 @@ export default function ChatPage() {
                         <div
                           onClick={() => window.open(msg.imageUrl!, '_blank')}
                           className="rounded-lg overflow-hidden border border-gray-100 bg-gray-100 cursor-zoom-in transition hover:opacity-95"
-                          title="查看大图"
+                          data-tip="查看大图"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -2345,7 +2545,7 @@ export default function ChatPage() {
                             alt="图片消息"
                             loading="lazy"
                             decoding="async"
-                            className="block max-w-[200px] md:max-w-[240px] max-h-[240px] object-contain"
+                            className="block max-w-[200px] md:max-w-[240px] max-h-[240px] object-contain rounded-lg"
                           />
                         </div>
                       )}
@@ -2371,7 +2571,7 @@ export default function ChatPage() {
                             e.stopPropagation();
                             banSender(msg);
                           }}
-                          title="封禁该用户"
+                          data-tip="封禁该用户"
                           className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 transition"
                         >
                           <Ban className="w-3 h-3" />
@@ -2383,7 +2583,7 @@ export default function ChatPage() {
                             e.stopPropagation();
                             recallMessage(msg);
                           }}
-                          title={user.isSuperAdmin ? '撤回消息' : '撤回（2 分钟内有效）'}
+                          data-tip={user.isSuperAdmin ? '撤回消息' : '撤回（2 分钟内有效）'}
                           className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-red-500 hover:bg-red-50 transition"
                         >
                           <Undo2 className="w-3 h-3" />
@@ -2395,12 +2595,23 @@ export default function ChatPage() {
                             e.stopPropagation();
                             copyMessage(msg.content);
                           }}
-                          title="复制消息"
+                          data-tip="复制消息"
                           className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition"
                         >
                           <Copy className="w-3 h-3" />
                         </button>
                       )}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setReplyTo(msg);
+                          textareaRef.current?.focus();
+                        }}
+                        data-tip="引用回复"
+                        className="flex-shrink-0 p-1 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition"
+                      >
+                        <Quote className="w-3 h-3" />
+                      </button>
                       <span className="text-[11px] text-gray-400 leading-none">
                         {formatMsgHoverTime(msg.createdAt)}
                       </span>
@@ -2426,7 +2637,7 @@ export default function ChatPage() {
             <button
               type="button"
               onClick={jumpToLatest}
-              title="回到最新消息"
+              data-tip="回到最新消息"
               aria-label="回到最新消息"
               className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 w-9 h-9 flex items-center justify-center rounded-full bg-white/95 border border-gray-200 text-gray-500 shadow-md hover:text-gray-700 hover:border-gray-300 transition"
             >
@@ -2438,9 +2649,9 @@ export default function ChatPage() {
         {/* 输入区 */}
         <div className="p-3 md:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-4 border-t border-gray-100 bg-white flex-shrink-0">
           {replyTo && (
-            <div className="mb-2 flex items-center gap-2 rounded-lg border-l-[3px] border-amber-400 bg-gray-50 px-3 py-2">
+            <div className="mb-2 flex items-center gap-2 rounded-lg bg-gray-50 px-3 py-2">
               <div className="min-w-0 flex-1 text-xs">
-                <div className="font-medium text-amber-600">
+                <div className="font-medium text-gray-700">
                   回复 {replyTo.sender.name}
                 </div>
                 <div className="truncate text-gray-500">
@@ -2474,7 +2685,7 @@ export default function ChatPage() {
                 <button
                   type="button"
                   onClick={clearPendingImage}
-                  title="移除图片"
+                  data-tip="移除图片"
                   className="absolute -top-1.5 -right-1.5 w-5 h-5 flex items-center justify-center rounded-full bg-gray-700 text-white text-xs leading-none hover:bg-red-500 transition"
                 >
                   ×
@@ -2504,7 +2715,7 @@ export default function ChatPage() {
                           type="button"
                           onClick={() => insertEmoji(emoji)}
                           className="w-full h-8 flex items-center justify-center rounded-lg text-lg hover:bg-amber-50 transition"
-                          title={emoji}
+                          aria-label={emoji}
                         >
                           {emoji}
                         </button>
@@ -2625,7 +2836,7 @@ export default function ChatPage() {
                   onClick={() => fileInputRef.current?.click()}
                   disabled={disabled || uploading || sending || activeConv.banned}
                   className="w-7 h-7 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-amber-500 hover:bg-amber-50 disabled:opacity-30 transition"
-                  title={uploading ? '图片上传中…' : '发送图片'}
+                  aria-label={uploading ? '图片上传中' : '发送图片'}
                 >
                   {uploading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2641,7 +2852,7 @@ export default function ChatPage() {
                   }}
                   disabled={disabled || activeConv.banned}
                   className="w-7 h-7 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-amber-500 hover:bg-amber-50 disabled:opacity-30 transition"
-                  title="表情"
+                  aria-label="表情"
                 >
                   <Smile className="w-4 h-4" />
                 </button>
@@ -2650,7 +2861,7 @@ export default function ChatPage() {
                   onClick={insertAtSign}
                   disabled={disabled || activeConv.banned}
                   className="w-7 h-7 md:w-8 md:h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-amber-500 hover:bg-amber-50 disabled:opacity-30 transition"
-                  title="提及群成员"
+                  aria-label="提及群成员"
                 >
                   <AtSign className="w-4 h-4" />
                 </button>
@@ -2665,7 +2876,7 @@ export default function ChatPage() {
                     (!!pendingImage && !pendingImage.url)
                   }
                   className="press w-8 h-8 flex items-center justify-center rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 shadow-sm hover:shadow-md hover:shadow-amber-400/30 disabled:opacity-30 disabled:shadow-none transition"
-                  title="发送"
+                  aria-label="发送"
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -2686,6 +2897,16 @@ export default function ChatPage() {
             setActiveConv(conv);
             setShowCreateModal(false);
           }}
+        />
+      )}
+
+      {/* 群设置弹窗：群主编辑自己创建的群 */}
+      {settingsConv && (
+        <GroupSettingsModal
+          conv={settingsConv}
+          onClose={() => setSettingsConv(null)}
+          onSaved={applyGroupSettings}
+          onNotice={showNotice}
         />
       )}
 
@@ -2738,42 +2959,39 @@ export default function ChatPage() {
 
       {/* 入群申请弹窗 */}
       {showPendingModal && (
-        <Modal title="入群申请" onClose={() => setShowPendingModal(false)}>
+        <Modal
+          title="入群申请"
+          subtitle="等待你的审批"
+          size="md"
+          icon={<UserCheck className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+          onClose={() => setShowPendingModal(false)}
+        >
           {pending.length === 0 ? (
-            <p className="py-8 text-center text-sm text-gray-400">暂无待审批的申请</p>
+            <p className="ff-empty">暂无待审批的申请</p>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2">
               {pending.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gray-50"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <UserAvatar
-                      name={p.joiner.name}
-                      avatar={p.joiner.avatar}
-                      fallback="#F8B500"
-                      className="w-8 h-8 rounded-full text-xs flex-shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-gray-800 truncate">
-                        {p.joiner.name}
-                      </div>
-                      <div className="text-xs text-gray-400 truncate">
-                        申请加入「{p.conversationName}」
-                      </div>
-                    </div>
+                <div key={p.id} className="ff-row">
+                  <UserAvatar
+                    name={p.joiner.name}
+                    avatar={p.joiner.avatar}
+                    fallback="#F8B500"
+                    className="w-8 h-8 rounded-full text-xs flex-shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="ff-row__name">{p.joiner.name}</div>
+                    <div className="ff-row__meta truncate">申请加入「{p.conversationName}」</div>
                   </div>
                   <div className="flex gap-2 flex-shrink-0">
                     <button
                       onClick={() => handleProcess(p.id, 'reject')}
-                      className="px-3 py-1.5 text-xs rounded-lg text-gray-600 bg-white border border-gray-200 hover:bg-gray-50"
+                      className="ff-btn ff-btn--ghost ff-btn--sm"
                     >
                       拒绝
                     </button>
                     <button
                       onClick={() => handleProcess(p.id, 'approve')}
-                      className="px-3 py-1.5 text-xs rounded-lg text-white bg-emerald-500 hover:bg-emerald-600"
+                      className="ff-btn ff-btn--primary ff-btn--sm"
                     >
                       同意
                     </button>
@@ -2787,13 +3005,42 @@ export default function ChatPage() {
 
       {/* 群公告弹窗：成员查看，群主 / 管理员可编辑发布 */}
       {showAnnouncement && activeConv && (
-        <Modal title="群公告" onClose={() => setShowAnnouncement(false)}>
+        <Modal
+          title="群公告"
+          subtitle={activeConv.name ?? '本群'}
+          size="auto"
+          icon={<Megaphone className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+          footer={
+            canPublishAnnouncement(activeConv) ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowAnnouncement(false)}
+                  disabled={savingAnnouncement}
+                  className="ff-btn ff-btn--quiet"
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  onClick={saveAnnouncement}
+                  disabled={savingAnnouncement || !announcementDraft.trim()}
+                  className="ff-btn ff-btn--primary ff-btn--cta"
+                >
+                  {savingAnnouncement && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {savingAnnouncement ? '发布中…' : '发布公告'}
+                </button>
+              </>
+            ) : undefined
+          }
+          onClose={() => setShowAnnouncement(false)}
+        >
           {activeConv.announcement ? (
             <div>
-              <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
+              <div className="text-sm text-mist leading-relaxed whitespace-pre-wrap">
                 {activeConv.announcement.content}
               </div>
-              <div className="mt-3 text-xs text-gray-400">
+              <div className="mt-3 ff-row__meta">
                 {activeConv.announcement.by ?? '管理员'}
                 {activeConv.announcement.createdAt
                   ? ` · ${new Date(activeConv.announcement.createdAt).toLocaleString('zh-CN', { hour12: false })}`
@@ -2801,31 +3048,23 @@ export default function ChatPage() {
               </div>
             </div>
           ) : (
-            <p className="py-6 text-center text-sm text-gray-400">本群暂无公告</p>
+            <p className="ff-empty">本群暂无公告</p>
           )}
 
           {canPublishAnnouncement(activeConv) && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
+            <div className="mt-4 pt-4 border-t border-hair">
+              <label className="ff-label">发布新公告</label>
               <textarea
                 value={announcementDraft}
                 onChange={(e) => setAnnouncementDraft(e.target.value)}
                 rows={4}
                 maxLength={500}
                 placeholder="输入公告内容，发布后全群可见"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-200 resize-none"
+                className="ff-field"
               />
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <span className="text-[11px] text-gray-400">
-                  {announcementDraft.length}/500 · 再次发布将覆盖原公告
-                </span>
-                <button
-                  onClick={saveAnnouncement}
-                  disabled={savingAnnouncement || !announcementDraft.trim()}
-                  className="px-4 py-1.5 text-xs font-medium rounded-lg text-white bg-orange-500 hover:bg-orange-600 disabled:opacity-50 transition"
-                >
-                  {savingAnnouncement ? '发布中…' : '发布公告'}
-                </button>
-              </div>
+              <p className="ff-hint mt-2">
+                {announcementDraft.length}/500 · 再次发布将覆盖原公告
+              </p>
             </div>
           )}
 
@@ -2840,6 +3079,19 @@ export default function ChatPage() {
         />
       )}
 
+      {/* 通用确认弹窗（封禁 / 结束速聊等） */}
+      {confirmAction && (
+        <ConfirmDialog
+          title={confirmAction.title}
+          message={confirmAction.message}
+          confirmText={confirmAction.confirmText}
+          danger={confirmAction.danger}
+          busy={confirmBusy}
+          onConfirm={executeConfirm}
+          onClose={() => !confirmBusy && setConfirmAction(null)}
+        />
+      )}
+
       {/* 轻提示 */}
       {notice && (
         <div
@@ -2850,6 +3102,9 @@ export default function ChatPage() {
           {notice.text}
         </div>
       )}
+
+      {/* 全局即时提示：fixed 定位，脱离 overflow 容器，不会被遮挡 */}
+      <GlobalTooltip />
     </div>
   );
 }
@@ -2895,66 +3150,225 @@ function CreateGroupModal({
   }
 
   return (
-    <Modal title="新建群聊" onClose={onClose}>
+    <Modal
+      title="新建群聊"
+      subtitle="点亮一盏灯，召集同伴"
+      size="md"
+      icon={<Users className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+      footer={
+        <>
+          <button type="button" onClick={onClose} disabled={submitting} className="ff-btn ff-btn--quiet">
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={name.trim().length < 2 || submitting}
+            className="ff-btn ff-btn--primary ff-btn--cta"
+          >
+            {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {submitting ? '创建中…' : '创建'}
+          </button>
+        </>
+      }
+      onClose={onClose}
+    >
       <div className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">群名称</label>
+          <label className="ff-label">群名称</label>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="给你的群起个名字"
-            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none"
+            className="ff-field"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">简介（可选）</label>
+          <label className="ff-label">简介（可选）</label>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="简单描述一下这个群是干嘛的"
-            rows={2}
-            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none"
+            rows={3}
+            className="ff-field min-h-[96px]"
           />
         </div>
 
         <div className="space-y-2 pt-2">
           <label className="flex items-center justify-between">
-            <span className="text-sm text-gray-700">公开群（任何人可发现）</span>
+            <span className="text-sm text-mist-2">公开群（任何人可发现）</span>
             <button
+              type="button"
               onClick={() => setIsPublic(!isPublic)}
-              className={`w-11 h-6 rounded-full transition ${isPublic ? 'bg-amber-400' : 'bg-gray-200'} relative`}
-            >
-              <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition ${isPublic ? 'left-5' : 'left-0.5'}`} />
-            </button>
+              className="ff-switch"
+              data-on={isPublic}
+              aria-pressed={isPublic}
+            />
           </label>
           {isPublic && (
             <label className="flex items-center justify-between">
-              <span className="text-sm text-gray-700">加入需要审批</span>
+              <span className="text-sm text-mist-2">加入需要审批</span>
               <button
+                type="button"
                 onClick={() => setRequireApprove(!requireApprove)}
-                className={`w-11 h-6 rounded-full transition ${requireApprove ? 'bg-amber-400' : 'bg-gray-200'} relative`}
-              >
-                <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition ${requireApprove ? 'left-5' : 'left-0.5'}`} />
-              </button>
+                className="ff-switch"
+                data-on={requireApprove}
+                aria-pressed={requireApprove}
+              />
             </label>
           )}
         </div>
+      </div>
+    </Modal>
+  );
+}
 
-        <div className="flex gap-2 pt-4">
-          <button
-            onClick={onClose}
-            disabled={submitting}
-            className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50"
-          >
+/* ========= 群设置（仅群主，编辑自己创建的群） ========= */
+function GroupSettingsModal({
+  conv,
+  onClose,
+  onSaved,
+  onNotice,
+}: {
+  conv: ConversationItem;
+  onClose: () => void;
+  onSaved: (updated: {
+    id: string;
+    name: string;
+    description: string;
+    isPublic: boolean;
+    requireApprove: boolean;
+  }) => void;
+  onNotice: (text: string, type?: 'info' | 'error') => void;
+}) {
+  const [name, setName] = useState(conv.name ?? '');
+  const [description, setDescription] = useState(conv.description ?? '');
+  const [isPublic, setIsPublic] = useState(conv.isPublic);
+  const [requireApprove, setRequireApprove] = useState(conv.requireApprove);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
+  const dirty =
+    name.trim() !== (conv.name ?? '') ||
+    description.trim() !== (conv.description ?? '') ||
+    isPublic !== conv.isPublic ||
+    requireApprove !== conv.requireApprove;
+
+  async function handleSubmit() {
+    if (savingRef.current) return;
+    if (name.trim().length < 2) {
+      onNotice('群名至少 2 个字', 'error');
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/conversations/${conv.id}/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          description: description.trim(),
+          isPublic,
+          // 非公开群不保留审批开关，避免出现「私密但需审批」的矛盾状态
+          requireApprove: isPublic ? requireApprove : false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        onSaved({
+          id: conv.id,
+          name: data.name ?? name.trim(),
+          description: data.description ?? description.trim(),
+          isPublic: data.isPublic ?? isPublic,
+          requireApprove: data.requireApprove ?? (isPublic ? requireApprove : false),
+        });
+        onNotice('群设置已更新');
+        onClose();
+      } else {
+        onNotice(data.error ?? '保存失败', 'error');
+      }
+    } catch {
+      onNotice('保存失败，请稍后再试', 'error');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title="群设置"
+      subtitle="仅群主可见，保存后立即生效"
+      size="md"
+      icon={<Pencil className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} disabled={saving} className="ff-btn ff-btn--quiet">
             取消
           </button>
           <button
+            type="button"
             onClick={handleSubmit}
-            disabled={name.trim().length < 2 || submitting}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 font-semibold disabled:opacity-50"
+            disabled={saving || !dirty || name.trim().length < 2}
+            className="ff-btn ff-btn--primary ff-btn--cta"
           >
-            {submitting ? '创建中…' : '创建'}
+            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {saving ? '保存中…' : '保存'}
           </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="ff-label">群名称</label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={30}
+            placeholder="给你的群起个名字"
+            className="ff-field"
+          />
+        </div>
+        <div>
+          <label className="ff-label">简介（可选）</label>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="简单描述一下这个群是干嘛的"
+            rows={3}
+            maxLength={120}
+            className="ff-field min-h-[96px]"
+          />
+        </div>
+
+        <div className="space-y-2 pt-2">
+          <label className="flex items-center justify-between">
+            <span className="text-sm text-mist-2">公开群（任何人可发现）</span>
+            <button
+              type="button"
+              onClick={() => setIsPublic(!isPublic)}
+              className="ff-switch"
+              data-on={isPublic}
+              aria-pressed={isPublic}
+            />
+          </label>
+          {isPublic && (
+            <label className="flex items-center justify-between">
+              <span className="text-sm text-mist-2">加入需要审批</span>
+              <button
+                type="button"
+                onClick={() => setRequireApprove(!requireApprove)}
+                className="ff-switch"
+                data-on={requireApprove}
+                aria-pressed={requireApprove}
+              />
+            </label>
+          )}
+          <p className="ff-hint pt-1">
+            关闭公开后，群不再出现在「发现群」列表，已加入的成员不受影响。
+          </p>
         </div>
       </div>
     </Modal>
@@ -3009,57 +3423,48 @@ function DiscoverGroupsModal({
   }
 
   return (
-    <Modal title="发现群聊" onClose={onClose}>
-      <div className="mb-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索群聊名称"
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none"
-          />
-        </div>
+    <Modal
+      title="发现群聊"
+      subtitle="找到属于你的那片林子"
+      size="md"
+      icon={<Search className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+      onClose={onClose}
+    >
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ash" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索群聊名称"
+          className="ff-field ff-field--lead"
+        />
       </div>
-      <div className="space-y-2 max-h-80 overflow-y-auto">
+      <div className="space-y-2">
         {groups.map((g) => (
-          <div
-            key={g.id}
-            className="p-3 rounded-xl border border-gray-100 hover:border-amber-200 hover:bg-amber-50/30 transition"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="font-medium text-gray-900 flex items-center gap-2">
-                  {g.name}
-                  {g.requireApprove && (
-                    <span className="text-[10px] px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded">
-                      需审批
-                    </span>
-                  )}
-                </div>
-                <div className="text-xs text-gray-500">
-                  {g.description || '暂无简介'} · {g.memberCount} 人
-                </div>
+          <div key={g.id} className="ff-row">
+            <div className="flex-1 min-w-0">
+              <div className="ff-row__name flex items-center gap-2">
+                <span className="truncate">{g.name}</span>
+                {g.requireApprove && <span className="ff-tag ff-tag--amber">需审批</span>}
               </div>
-              {currentGroups.includes(g.id) ? (
-                <span className="text-xs text-emerald-600">已加入</span>
-              ) : (
-                <button
-                  onClick={() => joinGroup(g)}
-                  disabled={joiningId === g.id}
-                  className="px-3 py-1.5 text-xs rounded-lg bg-amber-400 text-indigo-950 font-medium hover:bg-amber-500 disabled:opacity-50"
-                >
-                  {joiningId === g.id ? '加入中…' : '加入'}
-                </button>
-              )}
+              <div className="ff-row__meta mt-0.5">
+                {g.description || '暂无简介'} · {g.memberCount} 人
+              </div>
             </div>
+            {currentGroups.includes(g.id) ? (
+              <span className="ff-tag ff-tag--moss">已加入</span>
+            ) : (
+              <button
+                onClick={() => joinGroup(g)}
+                disabled={joiningId === g.id}
+                className="ff-btn ff-btn--primary ff-btn--sm"
+              >
+                {joiningId === g.id ? '加入中…' : '加入'}
+              </button>
+            )}
           </div>
         ))}
-        {groups.length === 0 && (
-          <div className="text-center py-8 text-gray-400 text-sm">
-            没有找到群聊
-          </div>
-        )}
+        {groups.length === 0 && <div className="ff-empty">没有找到群聊</div>}
       </div>
     </Modal>
   );
@@ -3088,33 +3493,31 @@ function FindUserModal({
   }, [query]);
 
   return (
-    <Modal title="发起私聊" onClose={onClose}>
-      <div className="mb-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索昵称"
-            autoFocus
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 outline-none"
-          />
-        </div>
+    <Modal
+      title="发起私聊"
+      subtitle="找个人，悄悄说两句"
+      size="md"
+      icon={<MessageCircle className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+      onClose={onClose}
+    >
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ash" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="搜索昵称"
+          autoFocus
+          className="ff-field ff-field--lead"
+        />
       </div>
-      <div className="space-y-1 max-h-80 overflow-y-auto">
+      <div className="space-y-1">
         {loading ? (
-          <div className="text-center py-8 text-gray-400 text-sm">加载中…</div>
+          <div className="ff-empty">加载中…</div>
         ) : users.length === 0 ? (
-          <div className="text-center py-8 text-gray-400 text-sm">
-            {query ? '没有找到相关用户' : '暂无用户'}
-          </div>
+          <div className="ff-empty">{query ? '没有找到相关用户' : '暂无用户'}</div>
         ) : (
           users.map((u) => (
-            <button
-              key={u.id}
-              onClick={() => onPick(u.id)}
-              className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-emerald-50 transition text-left"
-            >
+            <button key={u.id} onClick={() => onPick(u.id)} className="ff-row w-full text-left">
               <UserAvatar
                 name={u.name}
                 avatar={u.avatar}
@@ -3122,14 +3525,10 @@ function FindUserModal({
                 className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
               />
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-gray-900 truncate">
-                  {u.name}
-                </div>
-                <div className="text-[11px] text-gray-400">
-                  {u.isGuest ? '游客' : '注册用户'}
-                </div>
+                <div className="ff-row__name">{u.name}</div>
+                <div className="ff-row__meta">{u.isGuest ? '游客' : '注册用户'}</div>
               </div>
-              <MessageCircle className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+              <MessageCircle className="w-4 h-4 text-moss flex-shrink-0" />
             </button>
           ))
         )}
@@ -3159,6 +3558,8 @@ function BlacklistModal({
   const [users, setUsers] = useState<UserItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [blocking, setBlocking] = useState<number | null>(null);
+  // 拉黑二次确认：使用应用内弹窗，不再调用浏览器原生 confirm
+  const [pendingBlock, setPendingBlock] = useState<UserItem | null>(null);
 
   async function load() {
     setLoading(true);
@@ -3191,15 +3592,16 @@ function BlacklistModal({
       .finally(() => setSearching(false));
   }, [query]);
 
-  async function block(u: UserItem) {
+  // 点击拉黑：先弹出应用内二次确认，确认后再真正提交
+  function requestBlock(u: UserItem) {
     if (blocking) return;
-    if (
-      !window.confirm(
-        `拉黑「${u.name}」后，你们将互相搜索不到，也无法再发送任何私聊消息。确定拉黑吗？`,
-      )
-    ) {
-      return;
-    }
+    setPendingBlock(u);
+  }
+
+  async function confirmBlock() {
+    const u = pendingBlock;
+    if (!u || blocking) return;
+    setPendingBlock(null);
     setBlocking(u.id);
     try {
       const res = await fetch('/api/blocks', {
@@ -3243,56 +3645,52 @@ function BlacklistModal({
   const showSearch = query.trim().length > 0;
 
   return (
-    <Modal title="黑名单" onClose={onClose}>
-      {/* 固定高度：列表长短、搜索切换都不改变弹窗大小 */}
-      <div className="h-[420px] flex flex-col">
-        <p className="mb-3 text-xs text-gray-400 leading-relaxed">
-          拉黑后你们将互相搜索不到，也无法发送任何私聊消息，群聊不受影响。解除后恢复正常。
+    <>
+      <Modal
+        title="黑名单"
+        subtitle="管理你不想再接触的用户"
+        size="md"
+        icon={<Ban className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+        onClose={onClose}
+      >
+        <p className="ff-hint mb-3">
+          拉黑后你们将互相搜索不到，也无法发送私聊消息，群聊不受影响；解除后恢复正常。
         </p>
-        <div className="relative mb-3 flex-shrink-0">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+        <div className="relative mb-3">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ash" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索昵称进行拉黑"
             autoFocus
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 focus:border-rose-300 focus:ring-2 focus:ring-rose-100 outline-none text-sm"
+            className="ff-field ff-field--lead"
           />
         </div>
-        <div className="mb-1 flex-shrink-0 text-[11px] font-medium text-gray-400">
+        <div className="mb-1.5 text-[11px] font-medium text-ash">
           {showSearch ? '搜索结果' : '已拉黑用户'}
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+        <div className="space-y-1">
           {showSearch ? (
             searching ? (
-              <div className="text-center py-8 text-gray-400 text-sm">搜索中…</div>
+              <div className="ff-empty">搜索中…</div>
             ) : users.length === 0 ? (
-              <div className="text-center py-8 text-gray-400 text-sm">
-                没有找到相关用户
-              </div>
+              <div className="ff-empty">没有找到相关用户</div>
             ) : (
               users.map((u) => (
-                <div
-                  key={u.id}
-                  className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 transition"
-                >
+                <div key={u.id} className="ff-row">
                   <UserAvatar
                     name={u.name}
                     avatar={u.avatar}
                     className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
                   />
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium text-gray-900 truncate">
-                      {u.name}
-                    </div>
-                    <div className="text-[11px] text-gray-400">
-                      {u.isGuest ? '游客' : '注册用户'}
-                    </div>
+                    <div className="ff-row__name">{u.name}</div>
+                    <div className="ff-row__meta">{u.isGuest ? '游客' : '注册用户'}</div>
                   </div>
                   <button
-                    onClick={() => block(u)}
+                    onClick={() => requestBlock(u)}
                     disabled={blocking === u.id}
-                    className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-60"
+                    className="ff-btn ff-btn--danger ff-btn--sm"
                   >
                     <Ban className="w-3 h-3" />
                     {blocking === u.id ? '拉黑中…' : '拉黑'}
@@ -3301,34 +3699,25 @@ function BlacklistModal({
               ))
             )
           ) : loading ? (
-            <div className="text-center py-8 text-gray-400 text-sm">加载中…</div>
+            <div className="ff-empty">加载中…</div>
           ) : items.length === 0 ? (
-            <div className="text-center py-8 text-gray-400 text-sm">
-              暂无拉黑用户，可在上方搜索昵称进行拉黑
-            </div>
+            <div className="ff-empty">暂无拉黑用户，可在上方搜索昵称进行拉黑</div>
           ) : (
             items.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 transition"
-              >
+              <div key={item.id} className="ff-row">
                 <UserAvatar
                   name={item.user.name}
                   avatar={item.user.avatar}
                   className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-gray-900 truncate">
-                    {item.user.name}
-                  </div>
-                  <div className="text-[11px] text-gray-400">
-                    {item.user.isGuest ? '游客' : '注册用户'}
-                  </div>
+                  <div className="ff-row__name">{item.user.name}</div>
+                  <div className="ff-row__meta">{item.user.isGuest ? '游客' : '注册用户'}</div>
                 </div>
                 <button
                   onClick={() => unblock(item.user.id)}
                   disabled={removing === item.user.id}
-                  className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium hover:bg-emerald-50 hover:text-emerald-600 transition disabled:opacity-60"
+                  className="ff-btn ff-btn--ghost ff-btn--sm"
                 >
                   {removing === item.user.id ? '解除中…' : '解除'}
                 </button>
@@ -3336,8 +3725,24 @@ function BlacklistModal({
             ))
           )}
         </div>
-      </div>
-    </Modal>
+      </Modal>
+      {pendingBlock && (
+        <ConfirmDialog
+          title="拉黑用户"
+          subtitle="此操作会立即生效"
+          danger
+          confirmText="确定拉黑"
+          busy={blocking === pendingBlock.id}
+          message={
+            <>
+              确定拉黑 <strong>{pendingBlock.name}</strong> 吗？拉黑后你们将互相搜索不到，也无法再发送任何私聊消息。
+            </>
+          }
+          onConfirm={confirmBlock}
+          onClose={() => setPendingBlock(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -3415,7 +3820,29 @@ function ProfileModal({
   }
 
   return (
-    <Modal title="编辑个人资料" onClose={onClose}>
+    <Modal
+      title="编辑个人资料"
+      subtitle="让大家更容易认出你"
+      size="auto"
+      icon={<User className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="ff-btn ff-btn--quiet">
+            取消
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={saving || uploadingAvatar}
+            className="ff-btn ff-btn--primary ff-btn--cta"
+          >
+            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {saving ? '保存中…' : '保存'}
+          </button>
+        </>
+      }
+      onClose={onClose}
+    >
       <div className="space-y-4">
         {/* 头像：上传后即时预览，保存时一并提交 */}
         <div className="flex items-center gap-3 pb-1">
@@ -3430,7 +3857,7 @@ function ProfileModal({
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
                 disabled={uploadingAvatar}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-xs font-medium hover:bg-gray-200 disabled:opacity-50 transition"
+                className="ff-btn ff-btn--ghost ff-btn--sm"
               >
                 {uploadingAvatar ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3443,15 +3870,13 @@ function ProfileModal({
                 <button
                   type="button"
                   onClick={() => setAvatar('')}
-                  className="text-xs text-gray-400 hover:text-gray-600 transition"
+                  className="text-xs text-ash hover:text-mist transition"
                 >
                   恢复默认
                 </button>
               )}
             </div>
-            <p className="text-[11px] text-gray-400 mt-1.5">
-              PNG / JPG / GIF / WEBP，不超过 5MB
-            </p>
+            <p className="ff-hint mt-1.5">PNG / JPG / GIF / WEBP，不超过 5MB</p>
           </div>
           <input
             ref={avatarInputRef}
@@ -3463,17 +3888,17 @@ function ProfileModal({
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">昵称</label>
+          <label className="ff-label">昵称</label>
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={20}
-            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none"
+            className="ff-field"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">性别</label>
-          <div className="grid grid-cols-3 gap-2">
+          <label className="ff-label">性别</label>
+          <div className="ff-seg ff-seg--full">
             {[
               { value: 'male', label: '男' },
               { value: 'female', label: '女' },
@@ -3483,11 +3908,8 @@ function ProfileModal({
                 key={item.value}
                 type="button"
                 onClick={() => setGender(item.value)}
-                className={`py-2.5 rounded-xl border text-sm transition ${
-                  gender === item.value
-                    ? 'border-amber-400 bg-amber-50 text-amber-700 font-semibold'
-                    : 'border-gray-200 text-gray-600 hover:border-amber-200 hover:bg-gray-50'
-                }`}
+                data-active={gender === item.value}
+                className="ff-seg__item"
               >
                 {item.label}
               </button>
@@ -3495,39 +3917,23 @@ function ProfileModal({
           </div>
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">真实姓名</label>
+          <label className="ff-label">真实姓名</label>
           <input
             value={realName}
             onChange={(e) => setRealName(e.target.value)}
             placeholder="用于找回密码"
-            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none"
+            className="ff-field"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">手机号</label>
+          <label className="ff-label">手机号</label>
           <input
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder="登录与找回密码"
-            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none"
+            className="ff-field"
           />
-        </div>
-
-        <div className="flex gap-2 pt-2">
-          <button
-            onClick={onClose}
-            className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200"
-          >
-            取消
-          </button>
-          <button
-            onClick={handleSubmit}
-            disabled={saving || uploadingAvatar}
-            className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 font-semibold disabled:opacity-50"
-          >
-            {saving ? '保存中…' : '保存'}
-          </button>
         </div>
       </div>
     </Modal>
@@ -3553,21 +3959,34 @@ function FeedbackModal({
   const fbFileInputRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<FeedbackItem[] | null>(null);
   const [loadingItems, setLoadingItems] = useState(false);
+  const loadingRef = useRef(false);
 
   async function loadRecords() {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoadingItems(true);
     try {
       const res = await fetch('/api/feedback');
       const data = await res.json().catch(() => ({}));
       if (res.ok) setItems(data.items ?? []);
+      else setItems((prev) => prev ?? []);
+    } catch {
+      setItems((prev) => prev ?? []);
     } finally {
+      loadingRef.current = false;
       setLoadingItems(false);
     }
   }
 
+  // 弹窗打开即后台预取：等用户切到「我的记录」时数据通常已就位，不再现场等接口
+  useEffect(() => {
+    void loadRecords();
+  }, []);
+
   function switchTab(next: 'submit' | 'records') {
     setTab(next);
-    if (next === 'records' && items === null) loadRecords();
+    // 预取失败（items 仍为 null）时补一次，已有结果（含空数组）直接用缓存
+    if (next === 'records' && items === null && !loadingRef.current) void loadRecords();
   }
 
   async function handleUpload(file: File) {
@@ -3621,58 +4040,85 @@ function FeedbackModal({
   }
 
   return (
-    <Modal title="反馈与举报" onClose={onClose}>
-      <div className="flex flex-col h-[460px]">
-        {/* 提交 / 记录 切换 */}
-        <div className="flex gap-1 mb-4 p-1 rounded-xl bg-gray-100 w-fit flex-shrink-0">
+    <Modal
+      title="反馈与举报"
+      subtitle="你的每一条声音，我们都会认真看"
+      size="lg"
+      icon={<LifeBuoy className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+      footer={
+        tab === 'submit' ? (
+          <>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className="ff-btn ff-btn--quiet"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={title.trim().length < 2 || content.trim().length < 5 || submitting || uploading}
+              className="ff-btn ff-btn--primary ff-btn--cta"
+            >
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {submitting ? '提交中…' : '提交'}
+            </button>
+          </>
+        ) : undefined
+      }
+      onClose={onClose}
+    >
+      <div className="flex flex-col h-full">
+        {/* 提交 / 记录 切换：固定在顶部，切换不引起布局跳动 */}
+        <div className="ff-seg mb-4">
           <button
             onClick={() => switchTab('submit')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-              tab === 'submit' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
-            }`}
+            data-active={tab === 'submit'}
+            className="ff-seg__item"
           >
             提交
           </button>
           <button
             onClick={() => switchTab('records')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-              tab === 'records' ? 'bg-white shadow-sm text-gray-800' : 'text-gray-500 hover:text-gray-700'
-            }`}
+            data-active={tab === 'records'}
+            className="ff-seg__item"
           >
             我的记录
           </button>
         </div>
 
         {tab === 'submit' ? (
-          <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto hover-scroll pr-1">
+          <div className="flex flex-col gap-4 flex-1 min-h-0 overflow-y-auto pr-1">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">标题</label>
+              <label className="ff-label">标题</label>
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={50}
                 placeholder="一句话描述问题或要举报的内容"
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none text-sm"
+                className="ff-field"
               />
             </div>
             <div className="flex flex-col flex-1 min-h-0">
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">详细描述</label>
+              <label className="ff-label">详细描述</label>
               <textarea
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 maxLength={2000}
                 rows={4}
                 placeholder="详细描述问题或要举报的情况，可附截图说明（5~2000 字）"
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none resize-none text-sm flex-1 min-h-[96px]"
+                className="ff-field flex-1 min-h-[96px]"
               />
             </div>
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-sm font-medium text-gray-700">图片附件（可选）</label>
+                <label className="ff-label !mb-0">图片附件（可选）</label>
                 <button
                   onClick={() => fbFileInputRef.current?.click()}
                   disabled={uploading}
-                  className="inline-flex items-center gap-1 text-xs text-amber-600 hover:text-amber-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-xs text-flame hover:text-flame-soft disabled:opacity-50 transition"
                 >
                   {uploading ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -3699,70 +4145,50 @@ function FeedbackModal({
                   <img
                     src={imageUrl}
                     alt="附件"
-                    className="w-24 h-24 object-cover rounded-xl border border-gray-200"
+                    className="w-24 h-24 object-cover rounded-xl border border-hair-strong"
                   />
                   <button
                     onClick={() => setImageUrl('')}
-                    title="移除图片"
-                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-gray-900/80 text-white text-xs flex items-center justify-center hover:bg-red-500 transition"
+                    data-tip="移除图片"
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-night-deep text-mist text-xs flex items-center justify-center hover:bg-ember transition"
                   >
-                    ×
+                    <X className="w-3 h-3" strokeWidth={2} />
                   </button>
                 </div>
               ) : (
-                <p className="text-[11px] text-gray-400">截图/照片有助于我们更快定位问题</p>
+                <p className="ff-hint">截图/照片有助于我们更快定位问题</p>
               )}
-            </div>
-            <div className="flex gap-2 pt-2">
-              <button
-                onClick={onClose}
-                disabled={submitting}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50"
-              >
-                取消
-              </button>
-              <button
-                onClick={handleSubmit}
-                disabled={title.trim().length < 2 || content.trim().length < 5 || submitting || uploading}
-                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 font-semibold disabled:opacity-50"
-              >
-                {submitting ? '提交中…' : '提交'}
-              </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-3 flex-1 overflow-y-auto hover-scroll pr-1">
-            {loadingItems ? (
-              <div className="py-8 text-center text-gray-400">
-                <Loader2 className="w-5 h-5 animate-spin inline" />
+          <div className="space-y-3 flex-1 min-h-0 overflow-y-auto pr-1">
+            {loadingItems && !items ? (
+              // 骨架屏：结构先到位，避免空白 + 转圈再突然换内容
+              <div className="space-y-3">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="p-3 rounded-xl border border-hair bg-panel-2">
+                    <div className="flex items-center gap-2 mb-2.5">
+                      <span className="ff-skeleton h-4 w-11 flex-shrink-0" />
+                      <span className="ff-skeleton h-3.5 w-[45%]" />
+                    </div>
+                    <span className="ff-skeleton block h-3 w-full mb-2" />
+                    <span className="ff-skeleton block h-3 w-4/5" />
+                  </div>
+                ))}
               </div>
             ) : items && items.length > 0 ? (
               items.map((item) => (
-                <div key={item.id} className="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                <div key={item.id} className="p-3 rounded-xl border border-hair bg-panel-2">
                   <div className="flex items-center gap-2 mb-1.5">
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                        item.type === 'report'
-                          ? 'bg-rose-50 text-rose-600'
-                          : 'bg-indigo-50 text-indigo-600'
-                      }`}
-                    >
+                    <span className={`ff-tag ${item.type === 'report' ? 'ff-tag--danger' : 'ff-tag--muted'}`}>
                       {item.type === 'report' ? '举报' : '反馈'}
                     </span>
-                    <span className="text-sm font-medium text-gray-800 truncate flex-1 min-w-0">
-                      {item.title}
-                    </span>
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded flex-shrink-0 ${
-                        item.status === 'replied'
-                          ? 'bg-emerald-50 text-emerald-600'
-                          : 'bg-gray-200 text-gray-500'
-                      }`}
-                    >
+                    <span className="ff-row__name flex-1 min-w-0">{item.title}</span>
+                    <span className={`ff-tag ${item.status === 'replied' ? 'ff-tag--moss' : 'ff-tag--amber'} flex-shrink-0`}>
                       {item.status === 'replied' ? '已回复' : '待回复'}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-600 break-words whitespace-pre-wrap line-clamp-3">
+                  <p className="text-xs text-mist-2 break-words whitespace-pre-wrap line-clamp-3">
                     {item.content}
                   </p>
                   {item.imageUrl && (
@@ -3770,24 +4196,29 @@ function FeedbackModal({
                     <img
                       src={item.imageUrl}
                       alt="附件"
-                      className="mt-2 w-16 h-16 object-cover rounded-lg border border-gray-200"
+                      className="mt-2 w-16 h-16 object-cover rounded-lg border border-hair-strong"
                     />
                   )}
                   {item.status === 'replied' && item.reply && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-100">
-                      <div className="text-[10px] text-emerald-600 font-medium mb-1">官方回复</div>
-                      <p className="text-xs text-emerald-800 break-words whitespace-pre-wrap">
+                    <div className="mt-2 p-2.5 rounded-lg bg-panel border border-hair">
+                      <div className="text-[10px] text-moss font-medium mb-1">官方回复</div>
+                      <p className="text-xs text-mist-2 break-words whitespace-pre-wrap">
                         {item.reply}
                       </p>
                     </div>
                   )}
-                  <div className="text-[10px] text-gray-400 mt-1.5">
+                  <div className="ff-row__meta mt-1.5">
                     {new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false })}
                   </div>
                 </div>
               ))
             ) : (
-              <p className="py-8 text-center text-sm text-gray-400">暂无记录</p>
+              <div className="ff-empty">
+                <div className="text-mist-2 mb-1.5">暂无记录</div>
+                <div className="text-[11px] leading-relaxed">
+                  你提交的反馈与举报会显示在这里，处理后会标注回复
+                </div>
+              </div>
             )}
           </div>
         )}
@@ -3798,10 +4229,19 @@ function FeedbackModal({
 
 function Modal({
   title,
+  subtitle,
+  icon,
+  size = 'md',
+  footer,
   children,
   onClose,
 }: {
   title: string;
+  subtitle?: string;
+  icon?: React.ReactNode;
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'auto';
+  // 底部操作条：固定在弹窗底部、不随内容滚动；不传则不渲染
+  footer?: React.ReactNode;
   children: React.ReactNode;
   onClose: () => void;
 }) {
@@ -3811,7 +4251,7 @@ function Modal({
 
   return (
     <div
-      className="modal-backdrop-in fixed inset-0 z-40 bg-black/40 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+      className="ff-backdrop modal-backdrop-in"
       onMouseDown={(e) => {
         backdropDown.current = e.target === e.currentTarget;
       }}
@@ -3824,20 +4264,76 @@ function Modal({
       }}
     >
       <div
-        className="modal-card-in bg-white rounded-3xl shadow-2xl w-full max-w-md p-4 md:p-6 max-h-[90dvh] overflow-y-auto"
+        className="ff-dialog modal-card-in"
+        data-size={size}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-bold text-lg text-gray-900">{title}</h3>
+        <div className="ff-dialog__head">
+          <span className="ff-dialog__mark">
+            {icon ?? <Sparkles className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+          </span>
+          <div className="ff-dialog__titles">
+            <h3 className="ff-dialog__title">{title}</h3>
+            {subtitle && <p className="ff-dialog__sub">{subtitle}</p>}
+          </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 text-xl"
+            aria-label="关闭"
+            className="ff-dialog__close"
           >
-            ×
+            <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
           </button>
         </div>
-        {children}
+        <div className="ff-dialog__body">{children}</div>
+        {footer && <div className="ff-dialog__foot">{footer}</div>}
       </div>
     </div>
+  );
+}
+
+// 自定义确认弹窗：替代浏览器原生 confirm，风格与其它弹窗一致
+function ConfirmDialog({
+  title = '请确认',
+  subtitle,
+  message,
+  confirmText = '确定',
+  danger = false,
+  busy = false,
+  onConfirm,
+  onClose,
+}: {
+  title?: string;
+  subtitle?: string;
+  message: React.ReactNode;
+  confirmText?: string;
+  danger?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      title={title}
+      subtitle={subtitle}
+      size="xs"
+      onClose={busy ? () => {} : onClose}
+      icon={danger ? <Ban className="w-[18px] h-[18px]" strokeWidth={1.7} /> : undefined}
+    >
+      <p className="ff-confirm-text">{message}</p>
+      <div className="ff-confirm-actions">
+        <button type="button" className="ff-btn ff-btn--ghost" onClick={onClose} disabled={busy}>
+          取消
+        </button>
+        <button
+          type="button"
+          className={`ff-btn ${danger ? 'ff-btn--danger' : 'ff-btn--primary'}`}
+          onClick={onConfirm}
+          disabled={busy}
+        >
+          {busy ? '处理中…' : confirmText}
+        </button>
+      </div>
+    </Modal>
   );
 }

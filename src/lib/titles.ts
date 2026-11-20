@@ -46,15 +46,13 @@ export async function getTitleProfile(userId: number) {
     select: { exp: true, isGuest: true, isBot: true },
   });
   if (!user) {
-    return { title: getTitle(0), rank: 0, total: 0 };
+    return { title: getTitle(0), rank: 0 };
   }
-  const [higher, total] = await Promise.all([
-    prisma.user.count({
-      where: { isGuest: false, isBot: false, deletedAt: null, exp: { gt: user.exp } },
-    }),
-    prisma.user.count({ where: { isGuest: false, isBot: false, deletedAt: null } }),
-  ]);
-  return { title: getTitle(user.exp), rank: higher + 1, total };
+  // 只算名次，不统计总人数：总数是站内注册用户规模，不应对外暴露
+  const higher = await prisma.user.count({
+    where: { isGuest: false, isBot: false, deletedAt: null, exp: { gt: user.exp } },
+  });
+  return { title: getTitle(user.exp), rank: higher + 1 };
 }
 
 /** 头衔排行榜：按成长值排序 */
