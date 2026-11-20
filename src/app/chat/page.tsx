@@ -1542,31 +1542,6 @@ export default function ChatPage() {
     showNotice('已结束匿名速聊，会话已销毁');
   }
 
-  // 拉黑当前私聊对象：拉黑后双方互相搜不到，任何私聊都无法发送
-  async function blockCurrentPartner() {
-    if (!activeConv || activeConv.anonymous) return;
-    const target = activeConv.memberAvatars?.[0];
-    if (!target || target.id <= 0) return;
-    if (
-      !window.confirm(
-        `拉黑「${target.name}」后，你们将互相搜索不到，也无法再发送任何私聊消息。确定拉黑吗？`,
-      )
-    ) {
-      return;
-    }
-    const res = await fetch('/api/blocks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ targetUserId: target.id }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      showNotice(data.error ?? '拉黑失败，请重试', 'error');
-      return;
-    }
-    showNotice(`已拉黑「${target.name}」，可在设置 → 黑名单中解除`);
-  }
-
   // 审批入群申请
   async function handleProcess(inviteId: string, action: 'approve' | 'reject') {
     const res = await fetch(`/api/groups/pending/${inviteId}`, {
@@ -2116,16 +2091,6 @@ export default function ChatPage() {
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">结束速聊</span>
-              </button>
-            )}
-            {activeConv.type === 'private' && !activeConv.anonymous && (
-              <button
-                onClick={blockCurrentPartner}
-                title="拉黑对方"
-                className="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 text-xs font-medium transition"
-              >
-                <Ban className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">拉黑</span>
               </button>
             )}
             {activeConv.type === 'group' &&
@@ -3173,7 +3138,7 @@ function FindUserModal({
   );
 }
 
-// 黑名单管理：查看已拉黑用户并解除拉黑
+// 黑名单管理：搜索用户拉黑、查看已拉黑用户并解除拉黑
 function BlacklistModal({
   onClose,
   onNotice,
@@ -3186,9 +3151,14 @@ function BlacklistModal({
     user: { id: number; name: string; avatar?: string | null; isGuest: boolean };
     createdAt: string;
   };
+  type UserItem = { id: number; name: string; avatar?: string | null; isGuest: boolean };
   const [items, setItems] = useState<BlockItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<number | null>(null);
+  const [query, setQuery] = useState('');
+  const [users, setUsers] = useState<UserItem[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [blocking, setBlocking] = useState<number | null>(null);
 
   async function load() {
     setLoading(true);
@@ -3205,6 +3175,50 @@ function BlacklistModal({
   useEffect(() => {
     void load();
   }, []);
+
+  // 有关键词时搜索可拉黑用户（接口已自动排除有拉黑关系的用户）
+  useEffect(() => {
+    if (!query.trim()) {
+      setUsers([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    fetch(`/api/users?q=${encodeURIComponent(query.trim())}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => setUsers(Array.isArray(d) ? d : []))
+      .catch(() => setUsers([]))
+      .finally(() => setSearching(false));
+  }, [query]);
+
+  async function block(u: UserItem) {
+    if (blocking) return;
+    if (
+      !window.confirm(
+        `拉黑「${u.name}」后，你们将互相搜索不到，也无法再发送任何私聊消息。确定拉黑吗？`,
+      )
+    ) {
+      return;
+    }
+    setBlocking(u.id);
+    try {
+      const res = await fetch('/api/blocks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetUserId: u.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onNotice(data.error ?? '拉黑失败，请重试', 'error');
+        return;
+      }
+      onNotice(`已拉黑「${u.name}」`);
+      setQuery('');
+      await load();
+    } finally {
+      setBlocking(null);
+    }
+  }
 
   async function unblock(targetUserId: number) {
     if (removing) return;
@@ -3226,45 +3240,102 @@ function BlacklistModal({
     }
   }
 
+  const showSearch = query.trim().length > 0;
+
   return (
     <Modal title="黑名单" onClose={onClose}>
-      <p className="mb-4 text-xs text-gray-400 leading-relaxed">
-        拉黑后你们将互相搜索不到，也无法发送任何私聊消息，群聊不受影响。解除后恢复正常。
-      </p>
-      <div className="space-y-1 max-h-80 overflow-y-auto">
-        {loading ? (
-          <div className="text-center py-8 text-gray-400 text-sm">加载中…</div>
-        ) : items.length === 0 ? (
-          <div className="text-center py-8 text-gray-400 text-sm">暂无拉黑用户</div>
-        ) : (
-          items.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 transition"
-            >
-              <UserAvatar
-                name={item.user.name}
-                avatar={item.user.avatar}
-                className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
-              />
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-gray-900 truncate">
-                  {item.user.name}
-                </div>
-                <div className="text-[11px] text-gray-400">
-                  {item.user.isGuest ? '游客' : '注册用户'}
-                </div>
+      {/* 固定高度：列表长短、搜索切换都不改变弹窗大小 */}
+      <div className="h-[420px] flex flex-col">
+        <p className="mb-3 text-xs text-gray-400 leading-relaxed">
+          拉黑后你们将互相搜索不到，也无法发送任何私聊消息，群聊不受影响。解除后恢复正常。
+        </p>
+        <div className="relative mb-3 flex-shrink-0">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索昵称进行拉黑"
+            autoFocus
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 focus:border-rose-300 focus:ring-2 focus:ring-rose-100 outline-none text-sm"
+          />
+        </div>
+        <div className="mb-1 flex-shrink-0 text-[11px] font-medium text-gray-400">
+          {showSearch ? '搜索结果' : '已拉黑用户'}
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+          {showSearch ? (
+            searching ? (
+              <div className="text-center py-8 text-gray-400 text-sm">搜索中…</div>
+            ) : users.length === 0 ? (
+              <div className="text-center py-8 text-gray-400 text-sm">
+                没有找到相关用户
               </div>
-              <button
-                onClick={() => unblock(item.user.id)}
-                disabled={removing === item.user.id}
-                className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium hover:bg-emerald-50 hover:text-emerald-600 transition disabled:opacity-60"
-              >
-                {removing === item.user.id ? '解除中…' : '解除'}
-              </button>
+            ) : (
+              users.map((u) => (
+                <div
+                  key={u.id}
+                  className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 transition"
+                >
+                  <UserAvatar
+                    name={u.name}
+                    avatar={u.avatar}
+                    className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-gray-900 truncate">
+                      {u.name}
+                    </div>
+                    <div className="text-[11px] text-gray-400">
+                      {u.isGuest ? '游客' : '注册用户'}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => block(u)}
+                    disabled={blocking === u.id}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-60"
+                  >
+                    <Ban className="w-3 h-3" />
+                    {blocking === u.id ? '拉黑中…' : '拉黑'}
+                  </button>
+                </div>
+              ))
+            )
+          ) : loading ? (
+            <div className="text-center py-8 text-gray-400 text-sm">加载中…</div>
+          ) : items.length === 0 ? (
+            <div className="text-center py-8 text-gray-400 text-sm">
+              暂无拉黑用户，可在上方搜索昵称进行拉黑
             </div>
-          ))
-        )}
+          ) : (
+            items.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 transition"
+              >
+                <UserAvatar
+                  name={item.user.name}
+                  avatar={item.user.avatar}
+                  className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-gray-900 truncate">
+                    {item.user.name}
+                  </div>
+                  <div className="text-[11px] text-gray-400">
+                    {item.user.isGuest ? '游客' : '注册用户'}
+                  </div>
+                </div>
+                <button
+                  onClick={() => unblock(item.user.id)}
+                  disabled={removing === item.user.id}
+                  className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium hover:bg-emerald-50 hover:text-emerald-600 transition disabled:opacity-60"
+                >
+                  {removing === item.user.id ? '解除中…' : '解除'}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </Modal>
   );
