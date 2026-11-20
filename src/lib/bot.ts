@@ -57,6 +57,7 @@ const CALENDAR_RE =
 function capabilityList(settings: BotSettings) {
   const list: string[] = [];
   if (settings.chat) list.push('陪你唠嗑、打招呼');
+  if (settings.chat) list.push('随机匿名速聊（注册用户，匹配当天登录过的伙伴）');
   if (settings.games) list.push('成语接龙、脑筋急转弯、讲笑话');
   if (settings.points) list.push('积分：签到、送好友积分、每天 5 次打劫、积分排行');
   if (settings.points) list.push('头衔：签到 / 互动 / 游戏攒成长值升级，发「头衔规则」看等级表');
@@ -1059,6 +1060,49 @@ export async function maybeBotReply(opts: {
   await prisma.conversation
     .update({ where: { id: opts.conversationId }, data: { updatedAt: new Date() } })
     .catch(() => {});
+  return message;
+}
+
+/**
+ * 匿名速聊兜底：没有可匹配的伙伴时，机器人在匿名速聊私聊里陪用户聊天
+ * 复用群聊机器人规则，回复写入 PrivateMessage 表
+ */
+export async function speedChatBotReply(opts: {
+  conversationId: string;
+  text: string;
+  senderId: number;
+  senderName: string;
+  ip?: string;
+}) {
+  const settings = await getBotSettings();
+  if (!settings.enabled) return null;
+
+  const reply = await buildBotReply(
+    opts.text,
+    opts.senderName,
+    opts.conversationId,
+    opts.senderId,
+    opts.ip,
+  );
+  if (!reply) return null;
+
+  // 私聊场景不需要「@昵称」前缀
+  const prefix = `@${opts.senderName} `;
+  const content = reply.startsWith(prefix) ? reply.slice(prefix.length) : reply;
+
+  const bot = await ensureBotUser();
+  const message = await prisma.privateMessage.create({
+    data: {
+      senderId: bot.id,
+      receiverId: opts.senderId,
+      conversationId: opts.conversationId,
+      content,
+    },
+  });
+  await prisma.conversation
+    .update({ where: { id: opts.conversationId }, data: { updatedAt: new Date() } })
+    .catch(() => {});
+  publish({ type: 'message', conversationId: opts.conversationId });
   return message;
 }
 

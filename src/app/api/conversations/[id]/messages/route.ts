@@ -4,7 +4,9 @@ import { isWorkingHours } from '@/lib/work-hours';
 import { moderateText, checkPolitical, checkSensitiveLink } from '@/lib/moderation';
 import { getCustomBlockedWords } from '@/lib/blocked-words';
 import { blockIfIpBanned, banIp, banIpsOfUser, getClientIp } from '@/lib/ip-ban';
-import { ensureBotMembership, ensureDailyBotMessage, ensureWelcomeMessage, isBotCommandText, maybeBotReply } from '@/lib/bot';
+import { ensureBotMembership, ensureDailyBotMessage, ensureWelcomeMessage, isBotCommandText, maybeBotReply, speedChatBotReply } from '@/lib/bot';
+import { anonymizePrivateMessage } from '@/lib/speed-chat';
+import { hasBlockBetween } from '@/lib/blocks';
 import { publish } from '@/lib/realtime';
 import { awardInteractionExp } from '@/lib/titles';
 import { NextRequest, NextResponse } from 'next/server';
@@ -83,7 +85,11 @@ export async function GET(
       skip: cursor ? 1 : 0, // cursor 本身会被包含，向后翻页时跳过
       take: Math.min(limit, 100),
     });
-    return NextResponse.json(messages.reverse());
+    const list = messages.reverse();
+    // 匿名速聊：隐藏对方真实昵称与头像
+    return NextResponse.json(
+      conv.anonymous ? list.map((m) => anonymizePrivateMessage(m, user.id)) : list,
+    );
   }
 
   // 群聊消息
@@ -291,8 +297,21 @@ export async function POST(
   if (conv.type === 'private') {
     const otherMember = await prisma.groupMember.findFirst({
       where: { conversationId: id, NOT: { userId: user.id } },
-      select: { userId: true },
+      select: { userId: true, user: { select: { isBot: true } } },
     });
+
+    // 拉黑关系下任何形式的私聊都不允许发送，但历史消息仍然可查看
+    if (otherMember && (await hasBlockBetween(user.id, otherMember.userId))) {
+      return NextResponse.json(
+        {
+          error: conv.anonymous
+            ? '暂时无法发送私聊消息'
+            : '你们之间存在拉黑关系，暂时无法发送私聊消息',
+        },
+        { status: 403 },
+      );
+    }
+
     const pm = await prisma.privateMessage.create({
       data: {
         senderId: user.id,
@@ -324,7 +343,22 @@ export async function POST(
     }
     // 长连接推送：通知双方立即拉取这条私聊消息
     publish({ type: 'message', conversationId: id });
-    return NextResponse.json({ ...pm, moderated: moderated.hit });
+
+    // 匿名速聊兜底：对方是机器人时自动陪聊
+    if (conv.anonymous && otherMember?.user?.isBot) {
+      await speedChatBotReply({
+        conversationId: id,
+        text: finalContent,
+        senderId: user.id,
+        senderName: user.name,
+        ip: getClientIp(req.headers),
+      }).catch(() => {});
+    }
+
+    const payload = { ...pm, moderated: moderated.hit };
+    return NextResponse.json(
+      conv.anonymous ? anonymizePrivateMessage(payload, user.id) : payload,
+    );
   }
 
   // 群聊

@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   const q = searchParams.get('q')?.trim() ?? '';
 
   if (q) {
-    // 按昵称模糊搜索，排除自己和被封禁用户
+    // 按昵称模糊搜索，排除自己、被封禁用户，以及与我有拉黑关系的用户
     const users = await prisma.user.findMany({
       where: {
         id: { not: user.id },
@@ -17,6 +17,9 @@ export async function GET(req: NextRequest) {
         isBot: false,
         deletedAt: null,
         name: { contains: q },
+        // 拉黑关系双向不可见：我拉黑的人、拉黑我的人都搜不到
+        blocksReceived: { none: { blockerId: user.id } },
+        blocksSent: { none: { blockedId: user.id } },
       },
       select: { id: true, name: true, avatar: true, isGuest: true },
       take: 50,
@@ -31,6 +34,8 @@ export async function GET(req: NextRequest) {
       banned: false,
       isBot: false,
       deletedAt: null,
+      blocksReceived: { none: { blockerId: user.id } },
+      blocksSent: { none: { blockedId: user.id } },
     },
     select: {
       id: true,

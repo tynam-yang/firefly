@@ -33,6 +33,7 @@ import {
   Bot,
   X,
   MoonStar,
+  Sparkles,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import ThemeToggle from '@/components/ThemeToggle';
@@ -67,7 +68,16 @@ type ConversationItem = {
     by: string | null;
   } | null;
   memberAvatars?: { id: number; name: string; avatar?: string | null }[];
+  // 匿名速聊：双方真实身份互不可见，会话当天有效
+  anonymous?: boolean;
 };
+
+// 匿名速聊中对方是真人（而非兜底机器人）：头像与昵称统一匿名
+function isAnonymousPartner(conv: ConversationItem | null) {
+  if (!conv?.anonymous) return false;
+  const avatar = conv.memberAvatars?.[0];
+  return !avatar || avatar.id === -1;
+}
 
 type PendingRequest = {
   id: string;
@@ -446,6 +456,10 @@ export default function ChatPage() {
   const [showGroupsModal, setShowGroupsModal] = useState(false);
   const [showFindUserModal, setShowFindUserModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  // 匿名速聊匹配中：防止重复点击发起多次匹配
+  const [matching, setMatching] = useState(false);
+  // 黑名单管理弹窗
+  const [showBlacklistModal, setShowBlacklistModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // 是否移动端：输入框提示文案需要更短，避免被右侧图标按钮遮挡
   const [isMobile, setIsMobile] = useState(false);
@@ -1301,6 +1315,8 @@ export default function ChatPage() {
     sender: MessageWithSender['sender'],
   ) {
     if (!user || sender.id === user.id) return;
+    // 匿名速聊中禁止通过头像 @ 或发起私聊，避免暴露真实身份
+    if (activeConv?.anonymous) return;
     if (activeConv?.type !== 'group') {
       startPrivateChat(sender.id);
       return;
@@ -1372,6 +1388,50 @@ export default function ChatPage() {
       if (window.innerWidth < 768) setSidebarOpen(false);
     } finally {
       privateChatRef.current = false;
+    }
+  }
+
+  // 随机匿名速聊：从当天登录过的注册用户中匹配一位，匹配不到由机器人兜底
+  async function startSpeedChat() {
+    if (matching || disabled || !user || user.isGuest) return;
+    setMatching(true);
+    try {
+      const res = await fetch('/api/speed-chat', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showNotice(data.error ?? '匹配失败，请稍后再试', 'error');
+        return;
+      }
+      const listRes = await fetch('/api/conversations');
+      let list: ConversationItem[] = [];
+      if (listRes.ok) {
+        list = await listRes.json();
+        setConversations(list);
+      }
+      const conv: ConversationItem =
+        list.find((c) => c.id === data.id) ?? {
+          id: data.id,
+          type: 'private',
+          name: data.name ?? '匿名速聊',
+          isPublic: false,
+          requireApprove: false,
+          memberCount: 2,
+          joined: true,
+          anonymous: true,
+          lastMessage: null,
+          unreadCount: 0,
+          memberAvatars: [{ id: -1, name: '神秘萤火虫', avatar: null }],
+        };
+      openConversation(conv);
+      if (data.fallback) {
+        showNotice('暂时没有可匹配的伙伴，小助手先陪你聊聊～');
+      } else if (data.reused) {
+        showNotice('今天已经匹配过啦，继续上次的匿名聊天吧');
+      } else {
+        showNotice('已为你匹配到一位匿名伙伴，身份互不可见');
+      }
+    } finally {
+      setMatching(false);
     }
   }
 
@@ -1451,6 +1511,60 @@ export default function ChatPage() {
       setActiveConv(next);
     }
     showNotice('已删除会话');
+  }
+
+  // 手动结束匿名速聊：销毁会话与聊天记录，双方列表同时移除
+  async function endSpeedChat() {
+    if (!activeConv?.anonymous) return;
+    if (!window.confirm('结束速聊后，会话和聊天记录都会被销毁，且双方都无法找回，确定结束吗？')) {
+      return;
+    }
+    const convId = activeConv.id;
+    const res = await fetch('/api/speed-chat/end', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ conversationId: convId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showNotice(data.error ?? '结束速聊失败，请重试', 'error');
+      return;
+    }
+    const remaining = conversations.filter((x) => x.id !== convId);
+    setConversations(remaining);
+    const next =
+      remaining.find((x) => x.id === 'public-firefly') ??
+      remaining.find((x) => x.joined !== false) ??
+      remaining[0] ??
+      null;
+    clearPendingImage();
+    setActiveConv(next);
+    showNotice('已结束匿名速聊，会话已销毁');
+  }
+
+  // 拉黑当前私聊对象：拉黑后双方互相搜不到，任何私聊都无法发送
+  async function blockCurrentPartner() {
+    if (!activeConv || activeConv.anonymous) return;
+    const target = activeConv.memberAvatars?.[0];
+    if (!target || target.id <= 0) return;
+    if (
+      !window.confirm(
+        `拉黑「${target.name}」后，你们将互相搜索不到，也无法再发送任何私聊消息。确定拉黑吗？`,
+      )
+    ) {
+      return;
+    }
+    const res = await fetch('/api/blocks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetUserId: target.id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showNotice(data.error ?? '拉黑失败，请重试', 'error');
+      return;
+    }
+    showNotice(`已拉黑「${target.name}」，可在设置 → 黑名单中解除`);
   }
 
   // 审批入群申请
@@ -1628,6 +1742,17 @@ export default function ChatPage() {
                       <button
                         onClick={() => {
                           setShowSettingsMenu(false);
+                          setShowBlacklistModal(true);
+                        }}
+                        className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
+                      >
+                        <Ban className="w-3.5 h-3.5 text-gray-400" />
+                        黑名单
+                      </button>
+                      <div className="my-1 border-t border-gray-100" />
+                      <button
+                        onClick={() => {
+                          setShowSettingsMenu(false);
                           setFeedbackModal('feedback');
                         }}
                         className="w-full px-3 py-2 flex items-center gap-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition"
@@ -1707,6 +1832,14 @@ export default function ChatPage() {
                 />
               ) : c.type === 'group' ? (
                 <GroupAvatar members={c.memberAvatars} size={32} />
+              ) : isAnonymousPartner(c) ? (
+                // 匿名速聊：不展示对方真实头像
+                <div
+                  className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-900 to-slate-800 ring-1 ring-violet-300/40 flex items-center justify-center flex-shrink-0"
+                  title="匿名速聊，身份保密"
+                >
+                  <Sparkles className="w-4 h-4 text-violet-200" />
+                </div>
               ) : c.memberAvatars?.[0] ? (
                 <UserAvatar
                   name={c.memberAvatars[0].name}
@@ -1803,8 +1936,8 @@ export default function ChatPage() {
         </div>
 
         {/* 底部工具按钮：仅图标，hover 显示文字提示 */}
-        <div className="border-t border-gray-100 p-3 flex gap-2">
-          <div className="relative group/btn flex-1">
+        <div className="border-t border-gray-100 p-3 grid grid-cols-4 gap-1.5">
+          <div className="relative group/btn">
             <button
               onClick={() => setShowCreateModal(true)}
               className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
@@ -1817,11 +1950,11 @@ export default function ChatPage() {
               <MessageSquarePlus className="w-4 h-4" />
               <span className="md:hidden">新建群</span>
             </button>
-            <span className="hidden md:block pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
+            <span className="hidden md:block pointer-events-none absolute -top-8 left-0 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
               {user.isGuest ? '登录后才可使用' : '新建群'}
             </span>
           </div>
-          <div className="relative group/btn flex-1">
+          <div className="relative group/btn">
             <button
               onClick={() => setShowGroupsModal(true)}
               className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-indigo-600 hover:bg-gray-100 transition text-xs font-medium"
@@ -1834,7 +1967,7 @@ export default function ChatPage() {
               发现群
             </span>
           </div>
-          <div className="relative group/btn flex-1">
+          <div className="relative group/btn">
             <button
               onClick={() => setShowFindUserModal(true)}
               className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl text-emerald-600 hover:bg-gray-100 transition text-xs font-medium"
@@ -1845,6 +1978,28 @@ export default function ChatPage() {
             </button>
             <span className="hidden md:block pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
               私聊
+            </span>
+          </div>
+          <div className="relative group/btn">
+            <button
+              onClick={startSpeedChat}
+              title="随机匿名速聊"
+              className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
+                user.isGuest
+                  ? 'text-gray-400 cursor-not-allowed'
+                  : 'text-violet-600 hover:bg-gray-100'
+              } disabled:opacity-50`}
+              disabled={disabled || user.isGuest || matching}
+            >
+              {matching ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Sparkles className="w-4 h-4" />
+              )}
+              <span className="md:hidden">{matching ? '匹配中' : '速聊'}</span>
+            </button>
+            <span className="hidden md:block pointer-events-none absolute -top-8 right-0 px-2 py-1 rounded-md bg-gray-900/90 text-white text-[11px] whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition">
+              {user.isGuest ? '注册后才可使用' : '随机匿名速聊'}
             </span>
           </div>
         </div>
@@ -1913,6 +2068,14 @@ export default function ChatPage() {
               />
             ) : activeConv.type === 'group' ? (
               <GroupAvatar members={activeConv.memberAvatars} size={40} />
+            ) : isAnonymousPartner(activeConv) ? (
+              // 匿名速聊：头部同样不展示对方真实头像
+              <div
+                className="w-8 h-8 md:w-10 md:h-10 rounded-lg bg-gradient-to-br from-indigo-900 to-slate-800 ring-1 ring-violet-300/40 flex items-center justify-center flex-shrink-0"
+                title="匿名速聊，身份保密"
+              >
+                <Sparkles className="w-4 h-4 md:w-5 md:h-5 text-violet-200" />
+              </div>
             ) : (
               <UserAvatar
                 name={activeConv.name}
@@ -1924,6 +2087,11 @@ export default function ChatPage() {
               <h2 className="font-bold text-gray-900 truncate text-sm md:text-base min-w-0">
                 {activeConv.name}
               </h2>
+              {activeConv.anonymous && (
+                <span className="flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 border border-violet-100 whitespace-nowrap">
+                  匿名 · 当天有效
+                </span>
+              )}
               {activeConv.type === 'group' && (
                 <span
                   title={`今日 ${activeConv.todaySpeakers ?? 0} 人发言`}
@@ -1940,6 +2108,26 @@ export default function ChatPage() {
             )}
           </div>
           <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
+            {activeConv.anonymous && (
+              <button
+                onClick={endSpeedChat}
+                title="结束匿名速聊并销毁会话"
+                className="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 text-xs font-medium transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">结束速聊</span>
+              </button>
+            )}
+            {activeConv.type === 'private' && !activeConv.anonymous && (
+              <button
+                onClick={blockCurrentPartner}
+                title="拉黑对方"
+                className="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-full bg-gray-100 text-gray-500 hover:bg-rose-50 hover:text-rose-600 text-xs font-medium transition"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">拉黑</span>
+              </button>
+            )}
             {activeConv.type === 'group' &&
               (activeConv.announcement || canPublishAnnouncement(activeConv)) && (
                 <button
@@ -2100,6 +2288,14 @@ export default function ChatPage() {
                     >
                       <BotAvatar size={36} />
                     </button>
+                  ) : isAnonymousPartner(activeConv) ? (
+                    // 匿名速聊：对方消息不展示真实头像，也不可点击
+                    <div
+                      className="w-9 h-9 rounded-md bg-gradient-to-br from-indigo-900 to-slate-800 ring-1 ring-violet-300/40 flex items-center justify-center flex-shrink-0"
+                      title="匿名速聊，身份保密"
+                    >
+                      <Sparkles className="w-4 h-4 text-violet-200" />
+                    </div>
                   ) : (
                     <div className="relative w-9 h-9 flex-shrink-0">
                       <button
@@ -2436,9 +2632,11 @@ export default function ChatPage() {
                     ? '该群聊已被封禁，无法发送消息'
                     : disabled
                       ? '下班啦，工具已禁用 🌙'
-                      : isMobile
-                        ? '输入消息…'
-                        : '输入消息… (Enter 发送)'
+                      : activeConv.anonymous
+                        ? '匿名速聊中，对方看不到你的真实身份…'
+                        : isMobile
+                          ? '输入消息…'
+                          : '输入消息… (Enter 发送)'
                 }
                 disabled={disabled || activeConv.banned}
                 rows={1}
@@ -2562,6 +2760,14 @@ export default function ChatPage() {
             setShowProfileModal(false);
             showNotice('资料已更新');
           }}
+        />
+      )}
+
+      {/* 黑名单管理弹窗 */}
+      {showBlacklistModal && (
+        <BlacklistModal
+          onClose={() => setShowBlacklistModal(false)}
+          onNotice={showNotice}
         />
       )}
 
@@ -2960,6 +3166,103 @@ function FindUserModal({
               </div>
               <MessageCircle className="w-4 h-4 text-emerald-500 flex-shrink-0" />
             </button>
+          ))
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+// 黑名单管理：查看已拉黑用户并解除拉黑
+function BlacklistModal({
+  onClose,
+  onNotice,
+}: {
+  onClose: () => void;
+  onNotice: (text: string, type?: 'info' | 'error') => void;
+}) {
+  type BlockItem = {
+    id: string;
+    user: { id: number; name: string; avatar?: string | null; isGuest: boolean };
+    createdAt: string;
+  };
+  const [items, setItems] = useState<BlockItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [removing, setRemoving] = useState<number | null>(null);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/blocks');
+      setItems(res.ok ? await res.json() : []);
+    } catch {
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function unblock(targetUserId: number) {
+    if (removing) return;
+    setRemoving(targetUserId);
+    try {
+      const res = await fetch('/api/blocks', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetUserId }),
+      });
+      if (!res.ok) {
+        onNotice('解除失败，请重试', 'error');
+        return;
+      }
+      onNotice('已移出黑名单');
+      await load();
+    } finally {
+      setRemoving(null);
+    }
+  }
+
+  return (
+    <Modal title="黑名单" onClose={onClose}>
+      <p className="mb-4 text-xs text-gray-400 leading-relaxed">
+        拉黑后你们将互相搜索不到，也无法发送任何私聊消息，群聊不受影响。解除后恢复正常。
+      </p>
+      <div className="space-y-1 max-h-80 overflow-y-auto">
+        {loading ? (
+          <div className="text-center py-8 text-gray-400 text-sm">加载中…</div>
+        ) : items.length === 0 ? (
+          <div className="text-center py-8 text-gray-400 text-sm">暂无拉黑用户</div>
+        ) : (
+          items.map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-gray-50 transition"
+            >
+              <UserAvatar
+                name={item.user.name}
+                avatar={item.user.avatar}
+                className="w-9 h-9 rounded-xl text-xs font-semibold flex-shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium text-gray-900 truncate">
+                  {item.user.name}
+                </div>
+                <div className="text-[11px] text-gray-400">
+                  {item.user.isGuest ? '游客' : '注册用户'}
+                </div>
+              </div>
+              <button
+                onClick={() => unblock(item.user.id)}
+                disabled={removing === item.user.id}
+                className="px-3 py-1.5 rounded-full bg-gray-100 text-gray-600 text-xs font-medium hover:bg-emerald-50 hover:text-emerald-600 transition disabled:opacity-60"
+              >
+                {removing === item.user.id ? '解除中…' : '解除'}
+              </button>
+            </div>
           ))
         )}
       </div>

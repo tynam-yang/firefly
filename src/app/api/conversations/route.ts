@@ -1,6 +1,10 @@
 import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { ensureBotMembership, ensureWelcomeMessage } from '@/lib/bot';
+import {
+  ANONYMOUS_PARTNER,
+  speedChatDisplayName,
+} from '@/lib/speed-chat';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 公共群聊 ID（系统默认）
@@ -82,8 +86,13 @@ export async function GET() {
       type: 'private',
       deletedAt: null,
       members: { some: { userId: user.id } },
-      // 还没有任何消息的私聊不进入列表：只点了头像不算建立会话
-      privateMessages: { some: {} },
+      AND: [
+        // 还没有任何消息的普通私聊不进入列表：只点了头像不算建立会话；
+        // 匿名速聊即使还没发言也展示，方便刚匹配的双方进入
+        { OR: [{ privateMessages: { some: {} } }, { anonymous: true }] },
+        // 匿名速聊仅当天有效，过期后不再出现在列表
+        { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      ],
     },
     include: {
       members: {
@@ -145,14 +154,24 @@ export async function GET() {
     // 私聊消息存在 PrivateMessage 表，群聊存在 Message 表
     const lastMsg = c.type === 'private' ? c.privateMessages[0] : c.messages[0];
     const lastReadAt = myMemberships.get(c.id);
+    // 匿名速聊：隐藏对方真实身份，只展示匿名代号与统一称呼
+    const anonymous = c.type === 'private' && c.anonymous;
+    const botMember = c.members.find((m) => m.user.isBot && m.userId !== user.id);
+    const anonymousSenderName = (senderId?: number) => {
+      if (!anonymous || !senderId) return null;
+      if (senderId === user.id) return '我';
+      if (senderId === botMember?.userId) return botMember.user.name;
+      return ANONYMOUS_PARTNER.name;
+    };
     return {
       id: c.id,
       type: c.type,
-      name: c.name ?? getPrivateName(c, user.id),
+      name: anonymous ? speedChatDisplayName(c) : (c.name ?? getPrivateName(c, user.id)),
       description: c.description,
       isPublic: c.isPublic,
       requireApprove: c.requireApprove,
       memberCount: c.members.length,
+      anonymous,
       // 当天发言人数（去重），私聊恒为 0
       todaySpeakers: c.type === 'group' ? (todaySpeakers.get(c.id) ?? 0) : 0,
       joined,
@@ -172,7 +191,8 @@ export async function GET() {
       // 最后一条消息预览
       lastMessage: lastMsg
         ? {
-            senderName: lastMsg.sender?.name ?? '未知',
+            senderName:
+              anonymousSenderName(lastMsg.senderId) ?? lastMsg.sender?.name ?? '未知',
             content: lastMsg.content,
             createdAt: lastMsg.createdAt,
           }
@@ -185,14 +205,16 @@ export async function GET() {
               name: m.user.name,
               avatar: m.user.avatar,
             }))
-          : c.members
-              .filter((m) => m.user.id !== user.id)
-              .slice(0, 1)
-              .map((m) => ({
-                id: m.user.id,
-                name: m.user.name,
-                avatar: m.user.avatar,
-              })),
+          : anonymous && !botMember
+            ? [{ ...ANONYMOUS_PARTNER }]
+            : c.members
+                .filter((m) => m.user.id !== user.id)
+                .slice(0, 1)
+                .map((m) => ({
+                  id: m.user.id,
+                  name: m.user.name,
+                  avatar: m.user.avatar,
+                })),
     };
   });
 

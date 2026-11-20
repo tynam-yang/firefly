@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getCurrentUser } from '@/lib/auth';
 import { isWorkingHours } from '@/lib/work-hours';
 import { publish } from '@/lib/realtime';
+import { isBlockedBy } from '@/lib/blocks';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 创建/获取私聊
@@ -21,6 +22,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '无效的私聊对象' }, { status: 400 });
   }
 
+  // 拉黑关系下任何形式的私聊都不允许
+  if (await isBlockedBy(targetUserId, user.id)) {
+    return NextResponse.json({ error: '对方已拒绝接收私聊，无法发起会话' }, { status: 403 });
+  }
+  if (await isBlockedBy(user.id, targetUserId)) {
+    return NextResponse.json(
+      { error: '你已拉黑该用户，请先在黑名单中解除后再私聊' },
+      { status: 403 },
+    );
+  }
+
   // 私聊双方 ID 排序后作为唯一标识
   const sortedIds = [user.id, targetUserId].sort((a, b) => a - b);
   const privatePair = sortedIds.join('_');
@@ -34,6 +46,8 @@ export async function POST(req: NextRequest) {
   let conv = await prisma.conversation.findFirst({
     where: {
       type: 'private',
+      // 匿名速聊是独立会话，不能复用为普通私聊，避免泄露真实身份
+      anonymous: false,
       AND: [
         { members: { some: { userId: user.id } } },
         { members: { some: { userId: targetUserId } } },
