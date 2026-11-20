@@ -1987,10 +1987,21 @@ export default function ChatPage() {
                   >
                     {/* 移动端只显示时间本身，给群名留出空间 */}
                     <span className="hidden md:inline">归林倒计时 </span>
-                    {/* 时间部分固定宽度 + 右对齐：当前字体不支持等宽数字，
-                        秒数为 1/7 时会变窄，导致整块左右晃动，固定宽度可彻底消除 */}
-                    <span className="inline-block tabular-nums w-[4.5em] text-right">
-                      {formatCountdown(nextChangeAt, nowMs)}
+                    {/* 逐字符固定宽度：当前字体数字宽度不等，整串宽度变化会
+                        导致每个字符位置漂移，用等宽格子锁住可彻底消除晃动 */}
+                    <span className="inline-flex tabular-nums">
+                      {formatCountdown(nextChangeAt, nowMs)
+                        .split('')
+                        .map((ch, i) => (
+                          <span
+                            key={i}
+                            className={`inline-block text-center ${
+                              ch === ':' ? 'w-[0.4em]' : 'w-[0.62em]'
+                            }`}
+                          >
+                            {ch}
+                          </span>
+                        ))}
                     </span>
                   </span>
                 </span>
