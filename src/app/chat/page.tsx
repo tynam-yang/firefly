@@ -32,14 +32,15 @@ import {
   Megaphone,
   Bot,
   X,
-  MoonStar,
   Sparkles,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
+import NightCard from '@/components/NightCard';
 import ThemeToggle from '@/components/ThemeToggle';
 import GlobalTooltip from '@/components/GlobalTooltip';
 import type { MessageWithSender } from './types';
 import { getTitle } from '@/lib/title-ladder';
+import { formatNextLamp, getNightDateLabel } from '@/lib/night-card';
 
 type ConversationItem = {
   id: string;
@@ -122,6 +123,8 @@ type SocketEvent = {
   requestId?: string;
   ok?: boolean;
   status?: number;
+  // 会话已过期：需要重新登录（区别于普通的发送失败）
+  authExpired?: boolean;
   data?: { error?: string; moderated?: boolean } | null;
   error?: string;
 };
@@ -215,7 +218,7 @@ function isDifferentDay(isoA: string, isoB: string): boolean {
 }
 
 // 高亮消息里的 @提及，用颜色与普通文字区分
-function renderMentionContent(text: string, mine: boolean): React.ReactNode[] {
+function renderMentionText(text: string, mine: boolean, keyPrefix: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   // 只识别行首或空白后的 @，避免把邮箱等误判为提及
   const re = /(^|\s)(@[^\s@]{1,24})/g;
@@ -227,7 +230,7 @@ function renderMentionContent(text: string, mine: boolean): React.ReactNode[] {
     if (start > last) nodes.push(text.slice(last, start));
     nodes.push(
       <span
-        key={start}
+        key={`${keyPrefix}${start}`}
         className={`font-medium ${mine ? 'text-blue-700' : 'text-sky-600'}`}
       >
         {match[2]}
@@ -237,6 +240,64 @@ function renderMentionContent(text: string, mine: boolean): React.ReactNode[] {
   }
 
   if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+// 运营埋点：fire-and-forget，失败不影响任何交互
+function trackClient(
+  event: 'visit' | 'register_view' | 'gate_speedchat' | 'gate_register',
+  source?: string,
+) {
+  try {
+    void fetch('/api/analytics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({ event, source }),
+    });
+  } catch {
+    // 埋点失败静默忽略
+  }
+}
+
+// 渲染消息正文：@提及高亮 + 可点击链接。
+// 机器人引导游客注册时会带上 /register 链接，这里保证它真的能点。
+function renderMentionContent(text: string, mine: boolean): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const linkRe = /(https?:\/\/[^\s<>()]+|\/register(?:\?[^\s<>()]*)?)/g;
+  const linkClass = `underline underline-offset-2 break-all ${
+    mine ? 'text-blue-700' : 'text-sky-600'
+  }`;
+  let last = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = linkRe.exec(text))) {
+    if (match.index > last) {
+      nodes.push(...renderMentionText(text.slice(last, match.index), mine, `t${last}-`));
+    }
+    const url = match[1];
+    const external = /^https?:\/\//.test(url);
+    nodes.push(
+      <a
+        key={`l${match.index}`}
+        href={url}
+        className={linkClass}
+        onClick={(e) => {
+          e.stopPropagation();
+          // 点机器人给的升级链接：记一次注册入口点击
+          if (!external && url.startsWith('/register')) trackClient('gate_register', 'bot');
+        }}
+        {...(external ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})}
+      >
+        {url}
+      </a>,
+    );
+    last = match.index + url.length;
+  }
+
+  if (last < text.length) {
+    nodes.push(...renderMentionText(text.slice(last), mine, `t${last}-`));
+  }
   return nodes.length > 0 ? nodes : [text];
 }
 
@@ -464,6 +525,13 @@ export default function ChatPage() {
   const [replyTo, setReplyTo] = useState<MessageWithSender | null>(null);
   const [disabled, setDisabled] = useState(false);
   const [disabledText, setDisabledText] = useState('');
+  // 归林卡片：今日提灯人数 / 消息数 / 当日一句
+  const [nightCard, setNightCard] = useState<{
+    people: number;
+    messages: number;
+    line: string;
+    dateLabel: string;
+  } | null>(null);
   // 下班/上班倒计时
   const [nextChangeAt, setNextChangeAt] = useState<string | null>(null);
   const [workStart, setWorkStart] = useState('08:30');
@@ -475,6 +543,10 @@ export default function ChatPage() {
   const [showProfileModal, setShowProfileModal] = useState(false);
   // 匿名速聊匹配中：防止重复点击发起多次匹配
   const [matching, setMatching] = useState(false);
+  // 游客点速聊：不置灰，改为弹出「注册即可匹配」的小卡片
+  const [showGuestSpeedHint, setShowGuestSpeedHint] = useState(false);
+  // 当日参与速聊的人数；null 表示还在读取
+  const [speedParticipants, setSpeedParticipants] = useState<number | null>(null);
   // 黑名单管理弹窗
   const [showBlacklistModal, setShowBlacklistModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -518,6 +590,8 @@ export default function ChatPage() {
   const activeConvIdRef = useRef<string | null>(null);
   // 消息长连接：收发共用一条 WebSocket
   const wsRef = useRef<WebSocket | null>(null);
+  // 会话失效后的恢复动作（重连 / 重新登录），供发送失败等场景复用
+  const authRecoverRef = useRef<(() => void) | null>(null);
   // 已发出、等待服务端回执的消息：requestId -> 回调
   const wsPendingRef = useRef(new Map<string, (ack: SocketEvent) => void>());
   const scrollTimerRef = useRef<number | null>(null);
@@ -725,6 +799,8 @@ export default function ChatPage() {
       if (userRes.ok) {
         const u = await userRes.json();
         setUser(u);
+        // 活跃口径：每打开一次聊天页记一次（服务端按人/天去重）
+        trackClient('visit');
       }
 
       // 获取会话列表
@@ -781,6 +857,36 @@ export default function ChatPage() {
     void loadPendingRequests();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 下班后拉一次今日数据，用于归林分享卡
+  useEffect(() => {
+    if (!disabled) return;
+    let active = true;
+    fetch('/api/night-card')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setNightCard({
+          people: Number(data.people) || 0,
+          messages: Number(data.messages) || 0,
+          line: String(data.line ?? ''),
+          dateLabel: String(data.dateLabel ?? ''),
+        });
+      })
+      .catch(() => {
+        // 接口不可用时也要给出完整卡片，避免遮罩里一直闪骨架屏
+        if (!active) return;
+        setNightCard({
+          people: 0,
+          messages: 0,
+          line: '把今天的疲惫，留在今天的林子里。',
+          dateLabel: getNightDateLabel(),
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [disabled]);
 
   // 记录当前打开的会话 ID，供 SSE 事件回调判断是否需要刷新消息
   useEffect(() => {
@@ -1115,10 +1221,70 @@ export default function ChatPage() {
 
     let socket: WebSocket | null = null;
     let stopped = false;
-    let opened = false;
+    // 是否成功连上过：只有重连时才需要补拉数据
+    let everOpened = false;
     let retryDelay = 1000;
     let retryTimer: number | null = null;
     let conversationTimer: number | null = null;
+    // 握手连续失败次数：Cookie 过期时握手直接 401，浏览器只给 1006，需要自己识别
+    let handshakeFailures = 0;
+    // 会话恢复后的重连退避：避免握手一直失败时每 300ms 打一次
+    let authRetryDelay = 300;
+    // 会话恢复只跑一次，避免 4401 与失败回执重复触发
+    let recovering = false;
+    let redirecting = false;
+
+    // 本地已登录态与握手对不上：先确认浏览器里的 Cookie 是否还好用，
+    // 好用就换新 Cookie 重连（socket 里存的是握手时的旧 Cookie），否则引导重新登录。
+    const recoverAuth = async () => {
+      if (recovering || redirecting || stopped) return;
+      recovering = true;
+      try {
+        const peek = await fetch('/api/auth/me?peek=1', { cache: 'no-store' }).catch(() => null);
+        const current = peek?.ok ? await peek.json().catch(() => null) : null;
+        if (current?.id) {
+          reconnectSoon();
+          return;
+        }
+        // 游客没有账号可登录：让服务端重新签发一份游客会话后重连
+        if (user?.isGuest) {
+          const renew = await fetch('/api/auth/me', { cache: 'no-store' }).catch(() => null);
+          if (renew?.ok) {
+            reconnectSoon();
+            return;
+          }
+        }
+        // 浏览器里也确实没有会话了，只能重新登录
+        redirectToLogin();
+      } finally {
+        recovering = false;
+      }
+    };
+
+    const redirectToLogin = () => {
+      if (redirecting) return;
+      redirecting = true;
+      stopped = true;
+      socket?.close();
+      if (retryTimer) window.clearTimeout(retryTimer);
+      // 先让提示留在当前页面上，再跳登录，避免用户只看到登录表单不知道为什么被踢出
+      showNotice('登录已过期，请重新登录', 'error');
+      window.setTimeout(() => {
+        window.location.href = '/login?next=%2Fchat';
+      }, 900);
+    };
+
+    // 会话本身没问题、只是握手失败时逐步退避，不把用户踢去登录页
+    const reconnectSoon = () => {
+      if (stopped || redirecting) return;
+      if (retryTimer) window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(connect, authRetryDelay);
+      authRetryDelay = Math.min(authRetryDelay * 2, 15000);
+    };
+
+    authRecoverRef.current = () => {
+      void recoverAuth();
+    };
 
     // 合并短时间内的多次刷新，避免连续消息导致重复请求
     const scheduleConversationRefresh = () => {
@@ -1148,10 +1314,16 @@ export default function ChatPage() {
       socket = ws;
       wsRef.current = ws;
 
+      // 本次握手是否成功（重连失败时不能沿用上一次的 opened 状态）
+      let openedThisAttempt = false;
+
       ws.onopen = () => {
         retryDelay = 1000;
-        if (opened) resync();
-        opened = true;
+        handshakeFailures = 0;
+        authRetryDelay = 300;
+        openedThisAttempt = true;
+        if (everOpened) resync();
+        everOpened = true;
       };
 
       ws.onmessage = (e) => {
@@ -1162,6 +1334,12 @@ export default function ChatPage() {
           return;
         }
         if (!event) return;
+
+        // 服务端在心跳里发现会话失效：交给恢复流程（重连或重新登录）
+        if (event.type === 'session_expired') {
+          void recoverAuth();
+          return;
+        }
 
         // 发送回执：交给等待中的发送流程
         if (event.type === 'send_ack') {
@@ -1186,14 +1364,31 @@ export default function ChatPage() {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (wsRef.current === ws) wsRef.current = null;
+        const authLost = event.code === 4401;
         // 连接断开时，正在等待回执的消息立即失败，不必等超时
         for (const [requestId, waiter] of wsPendingRef.current) {
           wsPendingRef.current.delete(requestId);
-          waiter({ ok: false, error: '连接已断开，请重试' });
+          waiter({
+            ok: false,
+            error: authLost ? '登录已过期，请重新登录' : '连接已断开，请重试',
+          });
         }
-        if (stopped) return;
+        if (stopped || redirecting) return;
+
+        // 4401，或握手反复失败（Cookie 过期时握手 401，浏览器只报 1006）：走会话恢复
+        if (authLost) {
+          void recoverAuth();
+          return;
+        }
+        if (!openedThisAttempt) {
+          handshakeFailures += 1;
+          if (handshakeFailures >= 2) {
+            void recoverAuth();
+            return;
+          }
+        }
         retryTimer = window.setTimeout(connect, retryDelay);
         retryDelay = Math.min(retryDelay * 2, 15000);
       };
@@ -1209,6 +1404,7 @@ export default function ChatPage() {
 
     return () => {
       stopped = true;
+      authRecoverRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibility);
       if (retryTimer) window.clearTimeout(retryTimer);
       if (conversationTimer) window.clearTimeout(conversationTimer);
@@ -1340,10 +1536,12 @@ export default function ChatPage() {
       // 优先走 WebSocket 长连接；连接未就绪时退回 HTTP 接口
       const socketAck = await sendMessageViaSocket({ conversationId: convId, ...payload });
       let ok: boolean;
+      let authExpired = false;
       let sent: SocketEvent['data'] = null;
 
       if (socketAck) {
         ok = !!socketAck.ok;
+        authExpired = socketAck.authExpired === true;
         sent = socketAck.data ?? (socketAck.error ? { error: socketAck.error } : null);
       } else {
         const res = await fetch(`/api/conversations/${convId}/messages`, {
@@ -1352,7 +1550,14 @@ export default function ChatPage() {
           body: JSON.stringify(payload),
         });
         ok = res.ok;
+        authExpired = res.status === 401;
         sent = await res.json().catch(() => null);
+      }
+
+      if (authExpired) {
+        showNotice(sent?.error ?? '登录已过期，请重新登录', 'error');
+        authRecoverRef.current?.();
+        return false;
       }
 
       if (ok) {
@@ -1536,6 +1741,21 @@ export default function ChatPage() {
     } finally {
       privateChatRef.current = false;
     }
+  }
+
+  // 游客点击速聊：这是最强的注册意愿信号，不要只是置灰，弹出引导卡片
+  function openGuestSpeedHint() {
+    setShowGuestSpeedHint(true);
+    setSpeedParticipants(null);
+    // 这是最强的注册意愿信号：点一次记一次，后台看「速聊被拦」次数
+    trackClient('gate_speedchat', 'speed-chat');
+    fetch('/api/speed-chat')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const n = Number(data?.participants);
+        setSpeedParticipants(Number.isFinite(n) ? n : 0);
+      })
+      .catch(() => setSpeedParticipants(0));
   }
 
   // 随机匿名速聊：从当天登录过的注册用户中匹配一位，匹配不到由机器人兜底
@@ -1771,15 +1991,26 @@ export default function ChatPage() {
 
   return (
     <div className="night-ui night-shell h-dvh flex relative">
-      {/* 下班禁用遮罩 */}
+      {/* 下班禁用遮罩：一张可截图分享的归林卡片 */}
       {disabled && (
-        <div className="absolute inset-0 z-50 disabled-overlay flex flex-col items-center justify-center text-mist">
-          <MoonStar className="w-14 h-14 mb-5 text-flame moon-glow" strokeWidth={1.4} />
-          <div className="text-3xl font-medium mb-2 tracking-wide">萤火虫已归林</div>
-          <div className="text-mist-2 mb-6">{disabledText}</div>
-          <div className="text-ash text-sm max-w-md text-center leading-relaxed">
-            工具仅限上班时间（{workStart}-{workEnd}）可用<br />
-            现在是下班时间，请好好陪陪家人~
+        <div className="absolute inset-0 z-50 disabled-overlay overflow-y-auto text-mist">
+          <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">
+            {nightCard ? (
+              <NightCard
+                people={nightCard.people}
+                messages={nightCard.messages}
+                line={nightCard.line}
+                dateLabel={nightCard.dateLabel}
+                nextLabel={formatNextLamp(nextChangeAt, workStart.replace(/^0/, ''))}
+              />
+            ) : (
+              <div className="aspect-[3/4] w-[min(78vw,340px)] animate-pulse rounded-[26px] bg-white/[0.06] ring-1 ring-white/10 sm:w-[360px]" />
+            )}
+
+            <div className="mt-5 text-center text-[11px] leading-relaxed text-ash">
+              工具仅限上班时间（{workStart}-{workEnd}）可用<br />
+              现在是下班时间，请好好陪陪家人~
+            </div>
           </div>
         </div>
       )}
@@ -2156,16 +2387,16 @@ export default function ChatPage() {
           </div>
           <div
             className="relative"
-            data-tip={user.isGuest ? '注册后才可使用' : '随机匿名速聊'}
+            data-tip={user.isGuest ? '注册后即可匹配' : '随机匿名速聊'}
           >
             <button
-              onClick={startSpeedChat}
+              onClick={() => (user.isGuest ? openGuestSpeedHint() : startSpeedChat())}
               className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
                 user.isGuest
-                  ? 'text-gray-400 cursor-not-allowed'
+                  ? 'text-gray-400 hover:bg-gray-100'
                   : 'text-violet-600 hover:bg-gray-100'
               } disabled:opacity-50 disabled:pointer-events-none`}
-              disabled={disabled || user.isGuest || matching}
+              disabled={disabled || matching}
             >
               {matching ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -2933,6 +3164,50 @@ export default function ChatPage() {
             await startPrivateChat(targetUserId);
           }}
         />
+      )}
+
+      {/* 游客点击速聊：用引导卡片替代无反应的置灰按钮 */}
+      {showGuestSpeedHint && (
+        <Modal
+          title="匿名速聊"
+          subtitle="随机匹配一位同事，双方身份互不可见"
+          size="auto"
+          icon={<Sparkles className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+          onClose={() => setShowGuestSpeedHint(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowGuestSpeedHint(false)}
+                className="ff-btn ff-btn--quiet"
+              >
+                稍后再说
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  trackClient('gate_register', 'speed-chat');
+                  window.location.href = '/register?from=speed-chat';
+                }}
+                className="ff-btn ff-btn--primary ff-btn--cta"
+              >
+                去注册
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm leading-relaxed text-mist">
+            注册即可随机匹配一位同事，
+            {speedParticipants === null
+              ? '正在统计今天参与的人数…'
+              : speedParticipants > 0
+                ? `今天已有 ${speedParticipants} 人参与。`
+                : '今天还没有人开始，来做第一个吧。'}
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-ash">
+            游客不能参与匹配。注册会沿用现在的身份，历史消息和群都不会丢。
+          </p>
+        </Modal>
       )}
 
       {/* 编辑个人资料弹窗 */}

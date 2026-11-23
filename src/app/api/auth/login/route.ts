@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { createSession, clearSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
 import { validatePhone, validatePassword } from '@/lib/validate';
+import { getWorkHourLabels, isWorkingHours } from '@/lib/work-hours';
 import { blockIfIpBanned } from '@/lib/ip-ban';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -11,6 +12,15 @@ export async function POST(req: NextRequest) {
   // 关联被封禁用户的 IP 在封禁期内不允许登录
   const ipBlocked = await blockIfIpBanned(req.headers);
   if (ipBlocked) return ipBlocked;
+
+  // 非上班时间不开放登录（含周末与法定节假日），与聊天页「下班归林」保持一致
+  if (!isWorkingHours()) {
+    const { workStart, workEnd } = getWorkHourLabels();
+    return NextResponse.json(
+      { error: `现在是非上班时间，${workStart}-${workEnd} 才能登录，先好好休息吧～` },
+      { status: 403 },
+    );
+  }
 
   const body = await req.json().catch(() => null);
   if (!body) {

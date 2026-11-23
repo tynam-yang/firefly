@@ -20,15 +20,50 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
+  // 游客身份：有值时走「原地升级」，保留同一个账号与全部历史数据
+  const [upgrade, setUpgrade] = useState<{ name: string; days: number } | null>(null);
+  // 身份判断完成前不允许提交，避免游客抢在判断之前被当成新用户注册（会丢历史数据）
+  const [checkingUpgrade, setCheckingUpgrade] = useState(true);
 
   // 随机昵称放到挂载后生成，避免预渲染阶段读取 Math.random() 导致构建报错
   useEffect(() => {
     setName(generateRandomName());
   }, []);
 
+  // 已经是游客的话，昵称沿用游客身份，注册后还是同一个人
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/upgrade')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.eligible) return;
+        setUpgrade({ name: data.name, days: Number(data.days) || 0 });
+        setName(data.name);
+        // 运营埋点：游客真的打开了注册页（注册页到达率的分母）
+        void fetch('/api/analytics', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
+            event: 'register_view',
+            source: new URLSearchParams(window.location.search).get('from') ?? 'direct',
+          }),
+        }).catch(() => {});
+      })
+      .catch(() => {
+        // 读取失败按普通注册处理
+      })
+      .finally(() => {
+        if (active) setCheckingUpgrade(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
-    if (submittingRef.current) return;
+    if (submittingRef.current || checkingUpgrade) return;
 
     const phoneError = validatePhone(phone);
     if (phoneError) {
@@ -50,7 +85,7 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await fetch(upgrade ? '/api/auth/upgrade' : '/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone, realName, password, name, ...getClientInfo() }),
@@ -96,6 +131,23 @@ export default function RegisterPage() {
 
         {/* 右侧：注册表单 */}
         <div className="auth-body">
+          {/* 游客升级：强调「保留身份」而不是「重新注册」 */}
+          {upgrade && (
+            <div className="mb-5 rounded-xl border border-flame/30 bg-flame/10 px-4 py-3.5">
+              <p className="text-sm leading-relaxed text-mist">
+                <span className="block">
+                  {upgrade.days >= 1
+                    ? `你已用「${upgrade.name}」聊了 ${upgrade.days} 天`
+                    : `你正在用「${upgrade.name}」以游客身份聊天`}
+                </span>
+                <span className="block text-flame">注册即可留住这个身份</span>
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-ash">
+                消息、已加入的群和私聊都会原样保留，不用重新开始。
+              </p>
+            </div>
+          )}
+
           {/* 移动端标题 */}
           <div className="md:hidden text-center mb-6">
             <div className="inline-flex items-center justify-center w-12 h-12 mb-3">
@@ -174,8 +226,16 @@ export default function RegisterPage() {
 
             {error && <div className="auth-error">{error}</div>}
 
-            <button type="submit" disabled={loading} className="btn-flame">
-              {loading ? '注册中…' : '创建并点亮萤火'}
+            <button type="submit" disabled={loading || checkingUpgrade} className="btn-flame">
+              {checkingUpgrade
+                ? '读取身份中…'
+                : loading
+                  ? upgrade
+                    ? '保存中…'
+                    : '注册中…'
+                  : upgrade
+                    ? '留住这个身份'
+                    : '创建并点亮萤火'}
             </button>
           </form>
 

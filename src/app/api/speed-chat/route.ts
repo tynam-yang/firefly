@@ -12,9 +12,29 @@ import {
   speedChatExpiry,
   todayActiveCandidates,
   todaySpeedChats,
+  todayStart,
 } from '@/lib/speed-chat';
 import { hasBlockBetween } from '@/lib/blocks';
 import { NextResponse } from 'next/server';
+
+// 当日参与过匿名速聊的人数（去重、排除机器人），用于游客引导卡片
+export async function GET() {
+  const today = todayStart();
+  const rows = await prisma.conversation.findMany({
+    where: { anonymous: true, createdAt: { gte: today } },
+    select: {
+      members: { select: { userId: true, user: { select: { isBot: true } } } },
+    },
+  });
+
+  const ids = new Set<number>();
+  for (const conv of rows) {
+    for (const m of conv.members) {
+      if (!m.user.isBot) ids.add(m.userId);
+    }
+  }
+  return NextResponse.json({ participants: ids.size });
+}
 
 // 随机匿名速聊：注册用户从当日登录过的注册用户中随机匹配一位
 // 匹配不到时由萤火虫小助手兜底陪聊

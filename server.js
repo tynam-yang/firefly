@@ -4,8 +4,10 @@
 // 证书默认从项目根目录 ssl/ 读取，也可通过环境变量覆盖：
 //   SSL_CERT / SSL_KEY / PORT / HTTPS_PORT / HOST
 //
-// 同时在 /ws 提供 WebSocket 长连接：消息收发都走这条连接，
-// 发送时由本进程以用户 Cookie 调用站内消息接口，业务逻辑仍集中在 API 里。
+// 同时在 /ws 提供 WebSocket 长连接：
+// - 广播只下发「事件标识」（type + conversationId），客户端收到后自己拉接口，
+//   消息体、撤回/已读状态一律以 REST 读到的数据为准，避免前后端各存一份；
+// - 发送由本进程带上用户 Cookie 调用站内消息接口，业务逻辑与校验仍集中在 API 里。
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,6 +29,13 @@ const Next = require('next');
 
 // 心跳间隔：及时发现半开连接
 const WS_HEARTBEAT_MS = 25_000;
+// 完整会话复核间隔：心跳里除了查 JWT 过期，还要定期确认用户仍然存在
+const WS_SESSION_RECHECK_MS = 5 * 60_000;
+const SESSION_COOKIE = 'firefly-session';
+// 会话失效时的关闭码：客户端据此判断「需要重新登录」而不是普通断线
+const WS_CLOSE_AUTH = 4401;
+// 允许广播的事件类型（白名单）
+const BROADCAST_TYPES = new Set(['connected', 'message', 'conversation', 'pending']);
 
 async function main() {
   const app = Next({
@@ -57,30 +66,91 @@ async function main() {
   const nextUpgradeHandler = app.getUpgradeHandler?.();
 
   // 供 API 侧的 publish 调用：把会话/消息变更广播给所有在线连接
+  // 只转发事件标识，不转发任何消息内容 —— 消息体统一由客户端重新拉 REST 接口获取，
+  // 这样撤回、已读状态永远不会出现「socket 推了一份、REST 读到另一份」的分叉。
   globalThis.__fireflyWsBroadcast = (event) => {
-    const payload = JSON.stringify(event);
+    if (!event || !BROADCAST_TYPES.has(event.type)) return;
+    if (event.type === 'message') {
+      if (typeof event.conversationId !== 'string' || !event.conversationId) return;
+    }
+    const out =
+      event.type === 'message'
+        ? { type: 'message', conversationId: event.conversationId }
+        : { type: event.type };
+    const payload = JSON.stringify(out);
     for (const ws of wss.clients) {
       if (ws.readyState === ws.OPEN) ws.send(payload);
     }
   };
 
-  // 校验升级请求里的会话 Cookie，返回登录用户 ID
-  async function getUserId(cookieHeader) {
-    const match = /(?:^|;\s*)firefly-session=([^;]+)/.exec(cookieHeader || '');
+  // 校验会话 Cookie，返回 { ok, userId, expiresAt, reason }
+  // 与 REST 侧 getSessionUser 使用同一个密钥、同一份 JWT 有效期
+  async function verifySession(cookieHeader) {
+    const match = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`).exec(cookieHeader || '');
     const secret = process.env.AUTH_SECRET;
-    if (!match || !secret) return null;
+    if (!match || !secret) return { ok: false, reason: 'missing' };
+
+    let token;
+    try {
+      token = decodeURIComponent(match[1]);
+    } catch {
+      return { ok: false, reason: 'invalid' };
+    }
 
     try {
       // jose 为 ESM 包，CJS 中按需动态引入
       const { jwtVerify } = await import('jose');
-      const { payload } = await jwtVerify(
-        decodeURIComponent(match[1]),
-        new TextEncoder().encode(secret),
-      );
+      const { payload } = await jwtVerify(token, new TextEncoder().encode(secret));
       const uid = Number(payload.uid);
-      return Number.isInteger(uid) && uid > 0 ? uid : null;
+      if (!Number.isInteger(uid) || uid <= 0) return { ok: false, reason: 'invalid' };
+      return {
+        ok: true,
+        userId: uid,
+        expiresAt: typeof payload.exp === 'number' ? payload.exp * 1000 : null,
+      };
+    } catch (err) {
+      const expired = err && (err.code === 'ERR_JWT_EXPIRED' || err.name === 'JWTExpired');
+      return { ok: false, reason: expired ? 'expired' : 'invalid' };
+    }
+  }
+
+  // 会话失效：先告知客户端（便于给出「请重新登录」提示），再用专用关闭码断开
+  function closeForAuth(ws, reason = 'expired') {
+    if (ws.authClosed) return;
+    ws.authClosed = true;
+    try {
+      if (ws.readyState === ws.OPEN) {
+        ws.send(JSON.stringify({ type: 'session_expired', reason }));
+        ws.close(WS_CLOSE_AUTH, reason);
+      }
     } catch {
-      return null;
+      ws.terminate();
+    }
+  }
+
+  // 完整复核：JWT 仍有效 + 用户未被注销（与 REST 的 getSessionUser 对齐）
+  async function revalidateSession(ws) {
+    const session = await verifySession(ws.cookieHeader);
+    if (!session.ok) {
+      closeForAuth(ws, session.reason === 'expired' ? 'expired' : 'invalid');
+      return;
+    }
+    if (session.userId !== ws.userId) {
+      closeForAuth(ws, 'changed');
+      return;
+    }
+    ws.sessionExpiresAt = session.expiresAt;
+
+    try {
+      const res = await fetch(`http://127.0.0.1:${httpPort}/api/auth/me?peek=1`, {
+        headers: { cookie: ws.cookieHeader },
+      });
+      // 接口异常不代表会话失效，只有明确返回「无用户」才断开
+      if (!res.ok) return;
+      const data = await res.json().catch(() => undefined);
+      if (data === null) closeForAuth(ws, 'revoked');
+    } catch {
+      // 忽略网络抖动，下一轮心跳继续复核
     }
   }
 
@@ -97,6 +167,16 @@ async function main() {
       reply({ ok: false, error: '会话不存在' });
       return;
     }
+
+    // 发送前先查会话：socket 里保存的是握手时的 Cookie，可能已经过期。
+    // 若直接转发给 REST，过期身份会被当成「未登录」重新创建游客，导致消息写到另一个人名下。
+    const session = await verifySession(ws.cookieHeader);
+    if (!session.ok) {
+      reply({ ok: false, authExpired: true, error: '登录已过期，请重新登录' });
+      closeForAuth(ws, session.reason === 'expired' ? 'expired' : 'invalid');
+      return;
+    }
+    ws.sessionExpiresAt = session.expiresAt;
 
     const headers = {
       'Content-Type': 'application/json',
@@ -119,6 +199,8 @@ async function main() {
       );
       const data = await res.json().catch(() => null);
       reply({ ok: res.ok, status: res.status, data });
+      // REST 侧判定登录态失效时，同步收掉这条已经失去身份的连接
+      if (res.status === 401) closeForAuth(ws, 'expired');
     } catch {
       reply({ ok: false, error: '发送失败，请重试' });
     }
@@ -132,15 +214,17 @@ async function main() {
       return;
     }
 
-    getUserId(req.headers.cookie)
-      .then((userId) => {
-        if (!userId) {
+    verifySession(req.headers.cookie)
+      .then((session) => {
+        if (!session.ok) {
           socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
           socket.destroy();
           return;
         }
         wss.handleUpgrade(req, socket, head, (ws) => {
-          ws.userId = userId;
+          ws.userId = session.userId;
+          ws.sessionExpiresAt = session.expiresAt;
+          ws.sessionCheckedAt = Date.now();
           ws.cookieHeader = req.headers.cookie || '';
           ws.clientIp =
             (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
@@ -154,6 +238,7 @@ async function main() {
 
   wss.on('connection', (ws) => {
     ws.isAlive = true;
+    ws.authClosed = false;
     ws.on('pong', () => {
       ws.isAlive = true;
     });
@@ -172,10 +257,13 @@ async function main() {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'pong' }));
         return;
       }
+      if (ws.authClosed) return;
       if (msg.type === 'send') sendMessage(ws, msg);
     });
   });
 
+  // 心跳：除了探活，还要按 REST 同一套规则校验会话。
+  // 否则 socket 活着、Cookie 已过期时，发送会以「无身份」落到 REST，写入失败或身份被替换。
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) {
       if (!ws.isAlive) {
@@ -183,7 +271,20 @@ async function main() {
         continue;
       }
       ws.isAlive = false;
+
+      // JWT 自身过期：立刻断开，让客户端改用新 Cookie 重新握手
+      if (ws.sessionExpiresAt && Date.now() >= ws.sessionExpiresAt) {
+        closeForAuth(ws, 'expired');
+        continue;
+      }
+
       ws.ping();
+
+      // 定期完整复核（签名 + 用户是否仍存在），覆盖密钥轮换、账号注销等情况
+      if (Date.now() - (ws.sessionCheckedAt || 0) >= WS_SESSION_RECHECK_MS) {
+        ws.sessionCheckedAt = Date.now();
+        void revalidateSession(ws);
+      }
     }
   }, WS_HEARTBEAT_MS);
 

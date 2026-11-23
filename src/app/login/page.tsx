@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import PasswordInput from '@/components/PasswordInput';
@@ -15,7 +15,32 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // 非上班时间（含周末与法定节假日）不开放登录，提前告知，避免填完表单才被拒
+  const [closedHint, setClosedHint] = useState('');
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/work-status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!alive || !data || data.isWorking) return;
+        setClosedHint(
+          `现在是非上班时间，${data.workStart}-${data.workEnd} 才能登录，先好好休息吧～`,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 登录后回到来源页；只接受站内路径，避免被拼成外站跳转
+  function safeNextPath(): string {
+    const next = new URLSearchParams(window.location.search).get('next');
+    if (next && next.startsWith('/') && !next.startsWith('//')) return next;
+    return '/chat';
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -45,7 +70,7 @@ export default function LoginPage() {
       const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
-        router.push('/chat');
+        router.push(safeNextPath());
       } else {
         setError(data.error ?? '登录失败，请稍后重试');
       }
@@ -75,6 +100,7 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleLogin} noValidate className="space-y-4">
+            {closedHint && <div className="auth-error">{closedHint}</div>}
             <div>
               <label className="auth-label" htmlFor="login-phone">
                 手机号
@@ -108,7 +134,12 @@ export default function LoginPage() {
 
             {error && <div className="auth-error">{error}</div>}
 
-            <button type="submit" disabled={loading} className="btn-flame">
+            <button
+              type="submit"
+              disabled={loading || !!closedHint}
+              title={closedHint || undefined}
+              className="btn-flame"
+            >
               {loading ? '登录中…' : '登 录'}
             </button>
           </form>

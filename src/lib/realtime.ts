@@ -16,7 +16,13 @@ const globalScope = globalThis as unknown as {
   __fireflyWsBroadcast?: WsBroadcast;
 };
 
-// 广播事件：事件只包含极少量标识信息，客户端收到后按需拉取数据
+// 广播事件：只带标识，不带业务数据。
+// 客户端收到后重新拉 REST 接口，消息体与撤回/已读状态始终只有服务端一份，
+// 避免「socket 推过来的副本」和「接口读到的状态」对不上。
 export function publish(event: RealtimeEvent) {
-  globalScope.__fireflyWsBroadcast?.(event);
+  const payload: RealtimeEvent =
+    event.type === 'message'
+      ? { type: 'message', conversationId: event.conversationId }
+      : { type: event.type };
+  globalScope.__fireflyWsBroadcast?.(payload);
 }

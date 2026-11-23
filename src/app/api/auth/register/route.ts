@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { createSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
+import { trackEvent } from '@/lib/analytics';
 import { validatePhone, validatePassword } from '@/lib/validate';
 import { blockIfIpBanned } from '@/lib/ip-ban';
 import { Prisma } from '@prisma/client';
@@ -60,6 +61,13 @@ export async function POST(req: NextRequest) {
       method: 'register',
       headers: req.headers,
       client: { screen, language, timezone, platform },
+    });
+    // 运营埋点：注册完成（漏斗终点）
+    await trackEvent({
+      name: 'register_complete',
+      userId: user.id,
+      guest: false,
+      source: 'register',
     });
     return NextResponse.json({
       id: user.id,

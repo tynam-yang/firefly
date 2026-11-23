@@ -20,7 +20,7 @@ A lightweight, minimal team chat application with a "Night Forest Firefly" dark 
 - ↩️ **Message Recall** — Users can recall their own messages within 2 minutes; the super admin can recall any message
 - 👑 **Super Admin** — Recall any message and ban any user (with IP ban) right from the chat page; numeric user IDs in the admin dashboard
 - 📱 **Mobile Ready** — Fully responsive layout with iOS safe-area support and guest badges on avatars
-- 🔒 **Admin Dashboard** — Numeric user IDs, user management, bans/unbans, group moderation, message monitoring, login logs (with city), bot settings, blocked-word management
+- 🔒 **Admin Dashboard** — Numeric user IDs, user management, bans/unbans, group moderation, message monitoring, login logs (with city), bot settings, blocked-word management, and an analytics board (funnel / retention / blocked speed-chat attempts)
 - 🌗 **Dark / Light Themes** — Default "Night Forest Firefly" dark green night, plus a paper-white daylight theme; one-click switch in the header, preference remembered
 - 🎨 **Interaction Details** — Unified easing curves, button press feedback, popovers expanding from their trigger, hover-only scrollbars, and reduced-motion support
 
@@ -234,9 +234,11 @@ Fully responsive on mobile: sidebar collapses, conversation list fills the scree
 
 ### 🌙 Closed for the Night (No Chatting)
 
-Once the workday ends, the whole chat page is covered by a "fireflies have gone back to the forest" overlay: the composer, sending and image upload are all disabled, leaving only "it's after hours — go spend time with your family". It is not just a visual layer: the message, speed-chat and upload APIs also return 403 on the server, so calling them directly gets you nowhere.
+Once the workday ends, the whole chat page is covered by a "fireflies have gone back to the forest" overlay: the composer, sending and image upload are all disabled. It is not just a visual layer: the message, speed-chat and upload APIs also return 403 on the server, so calling them directly gets you nowhere. Sign-in is gated the same way — outside working hours the login API is rejected with the next opening time.
 
-Open hours come from `WORK_START_HOUR` / `WORK_END_HOUR` / `WORK_DAYS`, and both the overlay and its copy follow the configuration (the screenshot below was taken with 08:00–18:00).
+At the center sits a shareable "today's lanterns" card: how many people showed up, how many messages were sent, a daily one-liner that rotates by date, and when the lights come back on ("see you tomorrow at 8:00", "see you Monday at 8:00" after a Friday, or the day the holiday ends). The card saves as a 1200×1600 PNG in one click, ready for the group chat. The save button stays out of the way: it rises from the bottom center only while the pointer is over the card (it stays below the card on touch screens), and it never ends up in the exported image.
+
+Open hours come from `WORK_START_HOUR` / `WORK_END_HOUR` / `WORK_DAYS`, and both the overlay and its copy follow the configuration. Statutory holidays and make-up workdays live in `src/lib/work-hours.ts` (`HOLIDAY_RANGES` / `MAKEUP_WORKDAYS`, 2026-2027 covered): holidays are closed all day, make-up weekend workdays stay open, and holidays never break a check-in streak — the next working day continues it.
 
 ![Closed for the night — no chatting](public/screenshots/07-closed.png)
 
@@ -244,7 +246,11 @@ Open hours come from `WORK_START_HOUR` / `WORK_END_HOUR` / `WORK_DAYS`, and both
 
 The dark dashboard also supports light mode: user management (filters, ban/unban), group moderation, feedback & reports, risk alerts, login logs, blocked words and bot settings.
 
+The analytics board breaks the funnel apart: daily active users, new guests, guests who spoke, completed registrations, day-1 / day-7 retention and today's check-in rate — plus a dedicated count of blocked speed-chat attempts. Every one of those is a guest who wanted a random chat and hit the sign-up wall, i.e. registration volume you are losing. The numbers come from a lightweight `AnalyticsEvent` table that stores actions and sources only, never message content.
+
 ![Admin](public/screenshots/06-admin.png)
+
+![Analytics board](public/screenshots/08-admin-analytics.png)
 
 ## 🧩 Feature Overview
 
@@ -291,7 +297,9 @@ WORK_END_HOUR=17.5    # End hour
 WORK_DAYS=1,2,3,4,5   # Weekdays, 0 = Sunday
 ```
 
-Outside work hours the message API rejects sends and the UI shows "The fireflies have gone home". Work status (including the end-of-day countdown) is served by `/api/work-status`.
+Outside work hours the message API rejects sends and the UI shows "The fireflies have gone home"; the login API is closed outside work hours too. Work status (including the end-of-day countdown) is served by `/api/work-status`.
+
+Statutory holidays and make-up workdays are listed in `HOLIDAY_RANGES` / `MAKEUP_WORKDAYS` inside `src/lib/work-hours.ts` (2026-2027 covered). The State Council publishes next year's schedule each November — add one entry then. Years not covered fall back to weekday checks from `WORK_DAYS` only.
 
 ## 📝 Database Models
 

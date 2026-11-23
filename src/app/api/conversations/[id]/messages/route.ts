@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { getCurrentUser } from '@/lib/auth';
+import { getCurrentUser, getStaleSessionUid } from '@/lib/auth';
 import { isWorkingHours } from '@/lib/work-hours';
 import { moderateText, checkPolitical, checkSensitiveLink } from '@/lib/moderation';
 import { getCustomBlockedWords } from '@/lib/blocked-words';
@@ -10,6 +10,7 @@ import { hasBlockBetween } from '@/lib/blocks';
 import { isUploadUrl } from '@/lib/upload-paths';
 import { publish } from '@/lib/realtime';
 import { awardInteractionExp } from '@/lib/titles';
+import { trackEvent } from '@/lib/analytics';
 import { NextRequest, NextResponse } from 'next/server';
 
 // 公共大群 ID（系统默认）
@@ -117,6 +118,19 @@ export async function POST(
   // 关联被封禁用户的 IP 在封禁期内不允许发言
   const ipBlocked = await blockIfIpBanned(req.headers);
   if (ipBlocked) return ipBlocked;
+
+  // 会话过期不能当成“没登录”：getCurrentUser 会顺手建一个游客，
+  // 结果是登录用户的消息被记到陌生人名下。这里直接返回 401，由前端引导重新登录。
+  const staleUid = await getStaleSessionUid();
+  if (staleUid) {
+    const staleUser = await prisma.user.findUnique({
+      where: { id: staleUid },
+      select: { isGuest: true, deletedAt: true },
+    });
+    if (staleUser && !staleUser.isGuest && !staleUser.deletedAt) {
+      return NextResponse.json({ error: '登录已过期，请重新登录' }, { status: 401 });
+    }
+  }
 
   const user = await getCurrentUser();
   if (user.banned) {
@@ -347,6 +361,16 @@ export async function POST(
     // 长连接推送：通知双方立即拉取这条私聊消息
     publish({ type: 'message', conversationId: id });
 
+    // 运营埋点：游客真的开口了（每人每天只记一次）
+    if (user.isGuest) {
+      await trackEvent({
+        name: 'guest_message',
+        userId: user.id,
+        guest: true,
+        source: conv.anonymous ? 'speed-chat' : 'private',
+      });
+    }
+
     // 匿名速聊兜底：对方是机器人时自动陪聊
     if (conv.anonymous && otherMember?.user?.isBot) {
       await speedChatBotReply({
@@ -383,6 +407,16 @@ export async function POST(
     where: { id },
     data: { updatedAt: new Date() },
   });
+
+  // 运营埋点：游客真的开口了（每人每天只记一次）
+  if (user.isGuest) {
+    await trackEvent({
+      name: 'guest_message',
+      userId: user.id,
+      guest: true,
+      source: 'group',
+    });
+  }
 
   // 公共大群命中机器人指令（@机器人或签到/打劫等明确指令）时自动回复
   await maybeBotReply({

@@ -1,6 +1,7 @@
 // 积分系统：注册用户参与，游客不参与
 import { prisma } from './prisma';
 import { EXP_RULES, addExp } from './titles';
+import { previousWorkDay } from './work-hours';
 
 export const INITIAL_POINTS = 100;
 export const CHECK_IN_POINTS = 5;
@@ -79,11 +80,11 @@ export const CHECK_IN_BADGES: CheckInBadge[] = [
 ];
 
 // 断签后连续天数应显示为 0（存量的 checkInStreak 只在下次签到时才重置）
+// 休息日（周末 / 法定节假日）不算断签：只要上一个工作日签到了，连续天数就保留
 function displayStreak(streak: number, lastCheckInAt: Date | null) {
   if (!lastCheckInAt) return 0;
-  const yesterday = startOfToday();
-  yesterday.setDate(yesterday.getDate() - 1);
-  return lastCheckInAt >= yesterday ? streak : 0;
+  const grace = previousWorkDay(startOfToday());
+  return lastCheckInAt >= grace ? streak : 0;
 }
 
 export type CheckInResult = {
@@ -139,11 +140,10 @@ export async function checkIn(userId: number): Promise<CheckInResult> {
     };
   }
 
-  // 昨天签过 → 连续；否则从 1 重新开始
-  const yesterday = startOfToday();
-  yesterday.setDate(yesterday.getDate() - 1);
+  // 上一个工作日签过 → 连续；周末 / 节假日不算断签，断的才从 1 重新开始
   const last = user.lastCheckInAt;
-  const streak = last && last >= yesterday ? user.checkInStreak + 1 : 1;
+  const prevWorkDay = previousWorkDay(startOfToday());
+  const streak = last && last >= prevWorkDay ? user.checkInStreak + 1 : 1;
   const total = user.checkInTotal + 1;
   const bonus = streak % STREAK_BONUS_CYCLE === 0 ? STREAK_BONUS_POINTS : 0;
   const expGain = EXP_RULES.checkIn + (bonus > 0 ? EXP_RULES.streakBonus : 0);

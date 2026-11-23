@@ -1888,8 +1888,71 @@ html[data-theme='light'] .ff-switch[data-on='true']::after {
   transform: translateY(0);
 }
 
+/* 归林分享卡：保存按钮不常驻。
+   有指针的设备上只在 hover / 键盘聚焦时从卡片底部中间浮出，
+   底下压一层由下往上的暗角，保证浅色卡片上按钮也读得清；
+   触屏没有 hover，按钮常驻在卡片下方（否则根本点不到）。 */
+.ff-night-card__hover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 1.05rem;
+  /* 底边压深，把页脚那行小字一起融进暗角，避免半截字露在按钮两边 */
+  background: linear-gradient(
+    to top,
+    rgba(3, 10, 7, 0.82) 0%,
+    rgba(3, 10, 7, 0.55) 8%,
+    rgba(3, 10, 7, 0.12) 20%,
+    rgba(3, 10, 7, 0) 36%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+.ff-night-card:hover .ff-night-card__hover,
+.ff-night-card:focus-within .ff-night-card__hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ff-night-card__hover .ff-btn {
+  background: rgba(9, 20, 15, 0.78);
+  border-color: rgba(242, 193, 78, 0.42);
+  color: #f3e3b6;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 12px 26px -16px rgba(0, 0, 0, 0.9);
+  transform: translateY(5px);
+  transition: transform 180ms ease, background-color 160ms ease,
+    border-color 160ms ease, color 160ms ease;
+}
+.ff-night-card:hover .ff-night-card__hover .ff-btn,
+.ff-night-card:focus-within .ff-night-card__hover .ff-btn {
+  transform: translateY(0);
+}
+.ff-night-card__hover .ff-btn:hover:not(:disabled) {
+  background: rgba(16, 34, 25, 0.9);
+  border-color: rgba(242, 193, 78, 0.6);
+  color: #ffe6a8;
+}
+/* 触屏设备：没有 hover 可依赖，按钮留在卡片下方 */
+.ff-night-card__fallback {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.85rem;
+}
+@media (hover: hover) {
+  .ff-night-card__hover { display: flex; }
+  .ff-night-card__fallback { display: none; }
+}
+@media (hover: none) {
+  .ff-night-card__hover { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ff-btn, .ff-seg__item, .ff-switch, .ff-switch::after,
   .ff-menu__item, .ff-menu__item svg, .ff-dialog__close { transition: none; }
   .ff-tooltip { transition: none; }
+  .ff-night-card__hover, .ff-night-card__hover .ff-btn { transition: none; transform: none; }
 }

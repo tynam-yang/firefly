@@ -3,6 +3,7 @@ import { generateGuestIdentity } from '@/lib/guest';
 import { pickUniqueGuestName } from '@/lib/guest-name';
 import { createSession } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
+import { trackEvent } from '@/lib/analytics';
 import { blockIfIpBanned } from '@/lib/ip-ban';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -30,6 +31,13 @@ export async function POST(req: NextRequest) {
     userId: user.id,
     method: 'guest',
     headers: req.headers,
+  });
+  // 运营埋点：主动「换个身份」也算新增游客
+  await trackEvent({
+    name: 'guest_enter',
+    userId: user.id,
+    guest: true,
+    source: 'switch',
   });
 
   return NextResponse.json({

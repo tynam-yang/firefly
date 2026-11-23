@@ -41,6 +41,9 @@ import {
   Sparkles,
   BarChart3,
   UserPlus,
+  Activity,
+  TrendingUp,
+  AlertTriangle,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
 import { validatePassword } from '@/lib/validate';
@@ -209,6 +212,50 @@ type Stats = {
   guests: number;
   groups: number;
   messages: number;
+};
+
+// 运营看板：只含聚合数字
+type AdminAnalytics = {
+  days: number;
+  today: {
+    active: number;
+    registeredActive: number;
+    guestActive: number;
+    guestEnter: number;
+    guestMessage: number;
+    registerView: number;
+    gateSpeedchat: number;
+    gateSpeedchatUsers: number;
+    gateRegister: number;
+    registerComplete: number;
+  };
+  range: {
+    active: number;
+    guestEnter: number;
+    guestMessage: number;
+    registerView: number;
+    gateSpeedchat: number;
+    gateSpeedchatUsers: number;
+    gateRegister: number;
+    registerComplete: number;
+    upgradeComplete: number;
+  };
+  funnel: { key: string; label: string; value: number }[];
+  retention: {
+    d1: { rate: number | null; size: number; retained: number };
+    d7: { rate: number | null; size: number; retained: number };
+    rows: { day: string; size: number; d1: number; d7: number; mature1: boolean; mature7: boolean }[];
+  };
+  checkin: { activeRegistered: number; checkedIn: number; rate: number | null };
+  series: {
+    day: string;
+    label: string;
+    active: number;
+    guestEnter: number;
+    guestMessage: number;
+    gateSpeedchat: number;
+    registerComplete: number;
+  }[];
 };
 
 type AdminUser = {
@@ -437,9 +484,14 @@ export default function AdminPage() {
 
   const [ready, setReady] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [tab, setTab] = useState<'users' | 'messages' | 'feedback' | 'words' | 'bot'>(
+  const [tab, setTab] = useState<'users' | 'analytics' | 'messages' | 'feedback' | 'words' | 'bot'>(
     'users',
   );
+
+  // 运营看板：事件聚合 + 留存，按天数切换
+  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
+  const [analyticsDays, setAnalyticsDays] = useState(14);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
 
   const [userQ, setUserQ] = useState('');
@@ -832,9 +884,10 @@ export default function AdminPage() {
     }
   }
 
-  function switchTab(next: 'users' | 'messages' | 'feedback' | 'words' | 'bot') {
+  function switchTab(next: 'users' | 'analytics' | 'messages' | 'feedback' | 'words' | 'bot') {
     setTab(next);
     if (next === 'users') loadUsers(userPage, userQ);
+    else if (next === 'analytics') loadAnalytics(analyticsDays);
     else if (next === 'feedback') loadFeedback(fbPage, fbStatus);
     else if (next === 'words') loadBlockedWords();
     else if (next === 'bot') loadBot();
@@ -842,6 +895,23 @@ export default function AdminPage() {
       loadConversations(convPage, msgQ);
       loadAlerts();
     }
+  }
+
+  async function loadAnalytics(days = analyticsDays) {
+    setAnalyticsDays(days);
+    setLoadingAnalytics(true);
+    const res = await fetch(`/api/admin/analytics?days=${days}`);
+    if (handleUnauthorized(res)) {
+      setLoadingAnalytics(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingAnalytics(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载运营数据失败');
+      return;
+    }
+    setAnalytics(data as AdminAnalytics);
   }
 
   async function loadBot() {
@@ -1048,6 +1118,12 @@ export default function AdminPage() {
     { label: '群消息数', value: stats?.messages ?? 0, icon: <MessagesSquare className="w-5 h-5" />, color: 'bg-rose-50 text-rose-600' },
   ];
 
+  // 看板辅助：百分比、漏斗与趋势的归一化高度
+  const ana = analytics;
+  const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
+  const maxFunnel = Math.max(1, ana?.funnel[0]?.value ?? 1);
+  const maxSeries = Math.max(1, ...(ana?.series.map((s) => s.active) ?? [1]));
+
   return (
     <div className="night-ui night-shell min-h-screen">
       {/* 顶部栏 */}
@@ -1060,7 +1136,7 @@ export default function AdminPage() {
             </div>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-lg font-bold leading-tight truncate">萤火虫管理后台</h1>
-              <p className="text-[10px] sm:text-xs text-indigo-300 truncate">用户与群消息管理</p>
+              <p className="text-[10px] sm:text-xs text-indigo-300 truncate">用户、群消息与运营数据</p>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
@@ -1196,6 +1272,22 @@ export default function AdminPage() {
             用户管理
           </button>
           <button
+            onClick={() => switchTab('analytics')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'analytics'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            运营看板
+            {analytics && analytics.today.gateSpeedchat > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {analytics.today.gateSpeedchat}
+              </span>
+            )}
+          </button>
+          <button
             onClick={() => switchTab('messages')}
             className={`px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
               tab === 'messages'
@@ -1244,6 +1336,355 @@ export default function AdminPage() {
             机器人
           </button>
         </div>
+
+        {/* 运营看板 */}
+        {tab === 'analytics' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-amber-500" />
+                <h3 className="font-bold text-gray-900">运营看板</h3>
+                <span className="text-[11px] text-gray-400">
+                  埋点启用后开始累计，越早开越早有对比
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {[7, 14, 30].map((d) => (
+                  <button
+                    key={d}
+                    onClick={() => loadAnalytics(d)}
+                    disabled={loadingAnalytics}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-50 ${
+                      ana?.days === d
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    近 {d} 天
+                  </button>
+                ))}
+                <button
+                  onClick={() => loadAnalytics(ana?.days ?? analyticsDays)}
+                  disabled={loadingAnalytics}
+                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  {loadingAnalytics ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+            </div>
+
+            {!ana ? (
+              <div className="bg-white border border-gray-200 rounded-2xl shadow-sm py-16 flex flex-col items-center gap-2">
+                {loadingAnalytics ? (
+                  <>
+                    <Loader2 className="w-6 h-6 text-amber-500 animate-spin" />
+                    <p className="text-sm text-gray-500">正在聚合数据…</p>
+                  </>
+                ) : (
+                  <>
+                    <BarChart3 className="w-8 h-8 text-gray-300" />
+                    <p className="text-sm text-gray-500">还没有数据，等第一位访客进来</p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* 最关键的一项：速聊被拦 = 直接损失的注册量 */}
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center flex-shrink-0">
+                      <AlertTriangle className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="text-2xl font-bold text-rose-600">
+                          {ana.today.gateSpeedchat}
+                        </span>
+                        <span className="text-xs font-medium text-rose-500">次 · 今日速聊被拦</span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-rose-700/80 mt-1">
+                        每一次都是想用速聊、却被注册墙挡住的游客——这就是你正在损失的注册量。
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-5 md:gap-6 text-center flex-shrink-0">
+                    <div>
+                      <div className="text-lg font-bold text-rose-700">
+                        {ana.today.gateSpeedchatUsers}
+                      </div>
+                      <div className="text-[11px] text-rose-500">今日人数</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold text-rose-700">
+                        {ana.range.gateSpeedchat}
+                      </div>
+                      <div className="text-[11px] text-rose-500">近 {ana.days} 天次数</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold text-emerald-700">
+                        {ana.range.registerComplete}
+                      </div>
+                      <div className="text-[11px] text-emerald-600">同期注册完成</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 今日指标 */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {[
+                    {
+                      label: '今日活跃',
+                      value: ana.today.active,
+                      note: `游客 ${ana.today.guestActive} · 注册 ${ana.today.registeredActive}`,
+                      icon: <Activity className="w-4 h-4" />,
+                      color: 'bg-indigo-50 text-indigo-600',
+                    },
+                    {
+                      label: '今日新增游客',
+                      value: ana.today.guestEnter,
+                      note: '创建一个新游客身份',
+                      icon: <UserPlus className="w-4 h-4" />,
+                      color: 'bg-amber-50 text-amber-600',
+                    },
+                    {
+                      label: '今日游客开口',
+                      value: ana.today.guestMessage,
+                      note: `打开注册页 ${ana.today.registerView} 人`,
+                      icon: <MessagesSquare className="w-4 h-4" />,
+                      color: 'bg-sky-50 text-sky-600',
+                    },
+                    {
+                      label: '今日注册完成',
+                      value: ana.today.registerComplete,
+                      note: `注册入口点击 ${ana.today.gateRegister} 次`,
+                      icon: <UserCheck className="w-4 h-4" />,
+                      color: 'bg-emerald-50 text-emerald-600',
+                    },
+                  ].map((c) => (
+                    <div
+                      key={c.label}
+                      className="bg-white border border-gray-200 rounded-2xl px-4 py-3.5 shadow-sm"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs text-gray-500">{c.label}</span>
+                        <span className={`inline-flex items-center justify-center w-7 h-7 rounded-lg ${c.color}`}>
+                          {c.icon}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-2xl font-bold text-gray-900">{c.value}</div>
+                      <div className="text-[11px] text-gray-400 mt-0.5 truncate">{c.note}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid lg:grid-cols-2 gap-4">
+                  {/* 转化漏斗 */}
+                  <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 md:p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <h4 className="font-bold text-gray-900 text-sm">注册转化漏斗</h4>
+                      <span className="text-[11px] text-gray-400">近 {ana.days} 天 · 新游客口径</span>
+                    </div>
+                    <div className="space-y-3.5">
+                      {ana.funnel.map((f, i) => {
+                        const prev = i === 0 ? f.value : ana.funnel[i - 1].value;
+                        const step = prev > 0 ? Math.round((f.value / prev) * 1000) / 10 : null;
+                        return (
+                          <div key={f.key}>
+                            <div className="flex items-baseline justify-between text-xs mb-1.5">
+                              <span className="text-gray-600">{f.label}</span>
+                              <span className="text-gray-900 font-semibold tabular-nums">
+                                {f.value}
+                                <span className="ml-1.5 font-normal text-gray-400">
+                                  {i === 0 ? '' : `转化 ${pct(step)}`}
+                                </span>
+                              </span>
+                            </div>
+                            <div className="h-2.5 rounded-full bg-gray-100 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-amber-300 to-amber-500"
+                                style={{ width: `${Math.max(2, (f.value / maxFunnel) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-4 text-[11px] leading-relaxed text-gray-400">
+                      逐层取交集：只看同一批新游客里有多少人走到下一步。若「触达注册墙」明显多于「注册完成」，说明引导到位但表单或信任门槛还有阻力。
+                    </p>
+                  </div>
+
+                  <div className="space-y-4">
+                    {/* 留存 */}
+                    <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 md:p-5">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="font-bold text-gray-900 text-sm">留存</h4>
+                        <span className="text-[11px] text-gray-400">仅统计已到期人群</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="rounded-xl bg-gray-50 px-3 py-3">
+                          <div className="text-[11px] text-gray-500">次日留存</div>
+                          <div className="text-xl font-bold text-gray-900 tabular-nums">
+                            {pct(ana.retention.d1.rate)}
+                          </div>
+                          <div className="text-[11px] text-gray-400">
+                            {ana.retention.d1.retained}/{ana.retention.d1.size} 人回来
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-gray-50 px-3 py-3">
+                          <div className="text-[11px] text-gray-500">7 日留存</div>
+                          <div className="text-xl font-bold text-gray-900 tabular-nums">
+                            {pct(ana.retention.d7.rate)}
+                          </div>
+                          <div className="text-[11px] text-gray-400">
+                            {ana.retention.d7.retained}/{ana.retention.d7.size} 人回来
+                          </div>
+                        </div>
+                      </div>
+                      <p className="mt-3 text-[11px] text-gray-400">
+                        口径：以首次打开聊天页为 cohort，当天有任意访问即算留存。
+                      </p>
+                    </div>
+
+                    {/* 签到率 */}
+                    <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 md:p-5">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="font-bold text-gray-900 text-sm">今日签到率</h4>
+                        <span className="text-[11px] text-gray-400">签到人数 / 活跃注册用户</span>
+                      </div>
+                      <div className="flex items-end gap-3">
+                        <div className="text-2xl font-bold text-gray-900 tabular-nums">
+                          {pct(ana.checkin.rate)}
+                        </div>
+                        <div className="pb-1 text-[11px] text-gray-400">
+                          {ana.checkin.checkedIn} / {ana.checkin.activeRegistered} 人
+                        </div>
+                      </div>
+                      <div className="mt-2.5 h-2 rounded-full bg-gray-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-400"
+                          style={{ width: `${Math.min(100, ana.checkin.rate ?? 0)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 趋势 */}
+                <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 md:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                    <h4 className="font-bold text-gray-900 text-sm">近 {ana.days} 天趋势</h4>
+                    <div className="flex items-center gap-3 text-[11px] text-gray-500">
+                      <span className="inline-flex items-center gap-1">
+                        <i className="w-2 h-2 rounded-sm bg-amber-400" /> 活跃
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <i className="w-2 h-2 rounded-sm bg-rose-400" /> 速聊被拦
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <i className="w-2 h-2 rounded-sm bg-emerald-400" /> 注册完成
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-end gap-1 h-32">
+                    {ana.series.map((s, idx) => (
+                      <div
+                        key={s.day}
+                        className="flex-1 h-full flex items-end justify-center gap-[2px]"
+                        title={`${s.day}：活跃 ${s.active} · 新增游客 ${s.guestEnter} · 游客开口 ${s.guestMessage} · 速聊被拦 ${s.gateSpeedchat} · 注册 ${s.registerComplete}`}
+                      >
+                        <div
+                          className="w-1/3 min-w-[2px] rounded-t bg-amber-400"
+                          style={{ height: `${(s.active / maxSeries) * 100}%`, minHeight: s.active ? 3 : 0 }}
+                        />
+                        <div
+                          className="w-1/4 min-w-[2px] rounded-t bg-rose-400"
+                          style={{
+                            height: `${(s.gateSpeedchat / maxSeries) * 100}%`,
+                            minHeight: s.gateSpeedchat ? 3 : 0,
+                          }}
+                        />
+                        <div
+                          className="w-1/4 min-w-[2px] rounded-t bg-emerald-400"
+                          style={{
+                            height: `${(s.registerComplete / maxSeries) * 100}%`,
+                            minHeight: s.registerComplete ? 3 : 0,
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  {/* 日期单独一行：柱子里塞标签在窄屏会互相压住；手机只留首尾 */}
+                  <div className="mt-1.5 hidden sm:flex gap-1 text-[9px] text-gray-400">
+                    {ana.series.map((s, idx) => (
+                      <div key={s.day} className="flex-1 text-center truncate">
+                        {idx % Math.max(1, Math.ceil(ana.series.length / 5)) === 0 ? s.label : ''}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-1.5 flex sm:hidden justify-between text-[10px] text-gray-400">
+                    <span>{ana.series[0]?.label}</span>
+                    <span>{ana.series[ana.series.length - 1]?.label}</span>
+                  </div>
+                </div>
+
+                {/* 留存明细 */}
+                {ana.retention.rows.length > 0 && (
+                  <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
+                    <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+                      <h4 className="font-bold text-gray-900 text-sm">分日留存明细</h4>
+                      <span className="text-[11px] text-gray-400">按首次活跃日分组</span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-gray-50 text-gray-500">
+                          <tr>
+                            <th className="text-left font-medium px-4 py-2">首次活跃日</th>
+                            <th className="text-right font-medium px-3 py-2">新增活跃</th>
+                            <th className="text-right font-medium px-3 py-2">次日留存</th>
+                            <th className="text-right font-medium px-4 py-2">7 日留存</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                          {ana.retention.rows.slice(0, 10).map((r) => (
+                            <tr key={r.day}>
+                              <td className="px-4 py-2 text-gray-700">{r.day}</td>
+                              <td className="px-3 py-2 text-right text-gray-700 tabular-nums">{r.size}</td>
+                              <td className="px-3 py-2 text-right tabular-nums">
+                                {r.mature1 ? (
+                                  <span className="text-gray-700">
+                                    {r.d1}
+                                    <span className="text-gray-400 ml-1">
+                                      {r.size ? `${Math.round((r.d1 / r.size) * 100)}%` : '—'}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="text-gray-300">未到期</span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2 text-right tabular-nums">
+                                {r.mature7 ? (
+                                  <span className="text-gray-700">
+                                    {r.d7}
+                                    <span className="text-gray-400 ml-1">
+                                      {r.size ? `${Math.round((r.d7 / r.size) * 100)}%` : '—'}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="text-gray-300">未到期</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
 
         {/* 用户管理 */}
         {tab === 'users' && (
@@ -1518,16 +1959,20 @@ export default function AdminPage() {
                             className={`inline-flex whitespace-nowrap px-2 py-0.5 rounded-md text-xs font-medium ${
                               log.method === 'register'
                                 ? 'bg-emerald-50 text-emerald-700'
-                                : log.method === 'guest'
-                                  ? 'bg-amber-50 text-amber-700'
-                                  : 'bg-indigo-50 text-indigo-700'
+                                : log.method === 'upgrade'
+                                  ? 'bg-violet-50 text-violet-700'
+                                  : log.method === 'guest'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-indigo-50 text-indigo-700'
                             }`}
                           >
                             {log.method === 'register'
                               ? '注册'
-                              : log.method === 'guest'
-                                ? '游客进入'
-                                : '密码登录'}
+                              : log.method === 'upgrade'
+                                ? '升级注册'
+                                : log.method === 'guest'
+                                  ? '游客进入'
+                                  : '密码登录'}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-gray-600 whitespace-nowrap">

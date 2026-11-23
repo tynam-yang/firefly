@@ -1,11 +1,12 @@
 // 简易认证 —— Cookie 存储用户身份，JWT 签名
 
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, decodeJwt, jwtVerify } from 'jose';
 import { cookies, headers } from 'next/headers';
 import { prisma } from './prisma';
 import { generateGuestIdentity } from './guest';
 import { pickUniqueGuestName } from './guest-name';
 import { findReusableGuest, recordLogin } from './login-log';
+import { trackEvent } from './analytics';
 import { getAuthSecret } from './secret';
 
 const COOKIE_NAME = 'firefly-session';
@@ -90,6 +91,34 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   }
 }
 
+/**
+ * 读取「Cookie 存在、但已经不可信」的会话用户 ID（JWT 过期或签名失效）。
+ *
+ * 写接口用它区分两种“没有登录态”的情况：
+ * - 根本没有 Cookie：游客身份，可按 IP/设备自动创建或复用；
+ * - Cookie 过期：原来是登录用户，必须让前端重新登录，
+ *   否则会静默降级成一个新游客，把消息写到另一个人名下。
+ */
+export async function getStaleSessionUid(): Promise<number | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  if (!token) return null;
+
+  try {
+    await jwtVerify(token, getAuthSecret());
+    return null; // 会话有效
+  } catch {
+    // 签名校验失败 / 已过期：仅在能读出 uid 时返回，供上层判断身份类型
+    try {
+      const payload = decodeJwt(token);
+      const uid = Number(payload.uid);
+      return Number.isInteger(uid) && uid > 0 ? uid : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
 function toAuthUser(user: {
   id: number;
   name: string;
@@ -160,6 +189,13 @@ export async function getCurrentUser(): Promise<AuthUser> {
     userId: user.id,
     method: 'guest',
     headers: reqHeaders,
+  });
+  // 运营埋点：新增一个游客身份（转化漏斗的起点）
+  await trackEvent({
+    name: 'guest_enter',
+    userId: user.id,
+    guest: true,
+    source: 'first-visit',
   });
 
   return toAuthUser(user);

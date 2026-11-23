@@ -3,7 +3,7 @@
 // - 每天在公共大群发一条「我是机器人、能做什么」的提示
 
 import { prisma } from './prisma';
-import { getWorkSchedule } from './work-hours';
+import { getWorkSchedule, isWorkingHours, isWorkDay } from './work-hours';
 import { getBotSettings, type BotSettings } from './bot-settings';
 import { IDIOM_POOL } from './idiom-data';
 import { JOKES } from './joke-data';
@@ -40,7 +40,6 @@ import {
   holidayOn,
   nextHoliday,
   nextHolidayByName,
-  isDayOff,
   daysUntilWeekend,
 } from './holiday-data';
 import { fortuneText } from './fortune';
@@ -79,7 +78,7 @@ function dailyHintText(settings: BotSettings) {
   const capabilities = capabilityList(settings);
   return `${DAILY_HINT_HEAD}
 
-每天我都会来报到一次，顺便介绍下自己：
+每个上班日我都会来报到一次，顺便介绍下自己：
 · 想找我聊天，直接 @萤火虫小助手
 · 签到、打劫、查积分、玩成语接龙等指令，直接发送即可，不用 @我
 · 我会：${capabilities.join('；')}
@@ -403,7 +402,7 @@ function calendarReply(at: string, text: string): string {
     return `${at}今天是 ${todayStr}。`;
   }
   const lines: string[] = [
-    `今天是 ${todayStr}${isDayOff(now) ? '（休息日）' : '（工作日）'}`,
+    `今天是 ${todayStr}${isWorkDay(now) ? '（工作日）' : '（休息日）'}`,
   ];
   const todays = holidayOn(now);
   if (todays) lines.push(`🎉 今天是${todays}！`);
@@ -459,6 +458,9 @@ async function activityReply(at: string, conversationId: string): Promise<string
   );
 }
 
+// 游客引导：链接由聊天页渲染成可点击，点进去就是「原地升级」注册页
+const GUEST_UPGRADE_TIP = '👉 一键升级（消息和群都会保留）：/register?from=bot';
+
 // 头衔 / 成长值：规则、排行榜、我的头衔
 async function titleReply(at: string, text: string, userId?: number): Promise<string> {
   const wantsRank = /(排名|排行|榜|第一|谁最)/.test(text);
@@ -489,7 +491,7 @@ async function titleReply(at: string, text: string, userId?: number): Promise<st
   }
 
   if (!userId) {
-    return `${at}你现在是游客，注册后签到、互动就能积累成长值、提升头衔～\n发「头衔规则」查看完整等级表。`;
+    return `${at}你现在是游客，注册后签到、互动就能积累成长值、提升头衔～\n发「头衔规则」查看完整等级表。\n${GUEST_UPGRADE_TIP}`;
   }
 
   const [{ title, rank }, profile] = await Promise.all([
@@ -682,7 +684,7 @@ export async function buildBotReply(
   const isGuest = !pointUser || pointUser.isGuest;
   // 游客参与积分相关操作时，按具体玩法给出明确提示
   const guestTip = (action: string) =>
-    `${at}你现在是游客，还不能${action}。注册后就能签到、打劫、玩游戏赚积分啦～`;
+    `${at}你现在是游客，还不能${action}。注册后就能签到、打劫、玩游戏赚积分啦～\n${GUEST_UPGRADE_TIP}`;
   // 游戏照常能玩，只在积分位置提示游客不参与
   const guestGameNote = isGuest ? '（游客不参与积分，注册后每局都能赚积分）' : '';
 
@@ -1179,6 +1181,8 @@ export async function ensureWelcomeMessage(
   userName: string,
 ) {
   if (conversationId !== PUBLIC_GROUP_ID) return;
+  // 非上班日 / 下班后不主动打招呼：群里没人，欢迎语只会变成隔夜噪音
+  if (!isWorkingHours()) return;
   try {
     const settings = await getBotSettings();
     if (!settings.enabled || !settings.welcome) return;
@@ -1249,6 +1253,9 @@ async function collectIssue(opts: {
  */
 export async function ensureDailyBotMessage(conversationId: string) {
   if (conversationId !== PUBLIC_GROUP_ID) return;
+
+  // 非上班日 / 下班后不主动发消息：机器人只在提灯时间报到，归林后保持安静
+  if (!isWorkingHours()) return;
 
   const settings = await getBotSettings();
   if (!settings.enabled || !settings.dailyHint) return;
