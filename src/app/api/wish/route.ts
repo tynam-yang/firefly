@@ -4,6 +4,7 @@ import { getCustomBlockedWords } from '@/lib/blocked-words';
 import { trackEvent } from '@/lib/analytics';
 import { rejectPublicContent } from '@/lib/public-guard';
 import {
+  WALL_PAGE_SIZE,
   WISH,
   WISH_CATEGORIES,
   checkWishAllowed,
@@ -34,7 +35,7 @@ function rules() {
   };
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const guard = await wishUser();
 
   if (wishRejected(guard)) {
@@ -48,8 +49,11 @@ export async function GET() {
   }
 
   const userId = guard.user.id;
-  const [wishes, todayWishes, todayHelps, todayReports, mine, helped, unseen] = await Promise.all([
-    wallWishes(userId),
+  // 首屏只取一页；已经翻过几页的用户刷新时按他看过的量补齐，不至于被弹回顶部
+  const want = Number(new URL(req.url).searchParams.get('wallLimit') ?? '') || WALL_PAGE_SIZE;
+
+  const [wall, todayWishes, todayHelps, todayReports, mine, helped, unseen] = await Promise.all([
+    wallWishes(userId, { limit: want }),
     countTodayWishes(userId),
     countTodayHelps(userId),
     countTodayReports(userId),
@@ -63,7 +67,10 @@ export async function GET() {
     rules: rules(),
     today: { wishes: todayWishes, helps: todayHelps, reports: todayReports },
     unseenReplies: unseen,
-    wishes,
+    wishes: wall.wishes,
+    wallTotal: wall.total,
+    wallCursor: wall.nextCursor,
+    wallPageSize: WALL_PAGE_SIZE,
     mine,
     helped,
   });

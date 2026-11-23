@@ -5,14 +5,15 @@ import { trackEvent } from '@/lib/analytics';
 import { rejectPublicContent } from '@/lib/public-guard';
 import {
   DATING,
+  DATING_EDUCATIONS,
+  DATING_MARITAL,
   datingList,
   datingRejected,
+  datingInputRejected,
   datingTextRejected,
   datingUser,
   inspectDatingText,
-  isDatingGender,
-  sanitizeContacts,
-  sanitizePhotos,
+  readDatingProfile,
 } from '@/lib/dating';
 
 const CHANNEL = { id: 'dating', name: '相亲区' } as const;
@@ -24,10 +25,15 @@ export async function GET() {
     return NextResponse.json({ error: guard.error }, { status: guard.status });
   }
   const list = await datingList(guard.user.id);
-  return NextResponse.json({ list, maxPhotos: DATING.maxPhotos });
+  return NextResponse.json({
+    list,
+    maxPhotos: DATING.maxPhotos,
+    educations: DATING_EDUCATIONS,
+    maritalStatuses: DATING_MARITAL,
+  });
 }
 
-// 发布资料：昵称、性别、年龄、简介、联系方式（可选）、照片（可选，≤5 张）
+// 发布资料：必填项齐全才落库，选填项留空即存空（展示为「保密」）
 export async function POST(req: NextRequest) {
   const guard = await datingUser();
   if (datingRejected(guard)) {
@@ -40,27 +46,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '请求格式不正确' }, { status: 400 });
   }
 
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const intro = typeof body.intro === 'string' ? body.intro : '';
-  const gender = isDatingGender(body.gender) ? body.gender : 'unknown';
-  const ageRaw = body.age === undefined || body.age === null ? null : Number(body.age);
-  const age =
-    ageRaw !== null && Number.isInteger(ageRaw) && ageRaw >= 18 && ageRaw <= 99 ? ageRaw : null;
-
-  if (name.length < DATING.nameMin || name.length > DATING.nameMax) {
-    return NextResponse.json(
-      { error: `展示昵称需 ${DATING.nameMin}–${DATING.nameMax} 个字` },
-      { status: 400 },
-    );
+  const parsed = readDatingProfile(body as Record<string, unknown>);
+  if (datingInputRejected(parsed)) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
-
-  const contacts = sanitizeContacts(body.contacts);
-  const photos = sanitizePhotos(body.photos);
+  const input = parsed.data;
 
   const customWords = await getCustomBlockedWords();
-  const inspected = inspectDatingText(intro, customWords);
-  if (datingTextRejected(inspected)) {
-    return rejectPublicContent(req, user, intro, inspected, CHANNEL, '发布');
+  const intro = inspectDatingText(input.intro, customWords, {
+    min: DATING.introMin,
+    max: DATING.introMax,
+  });
+  if (datingTextRejected(intro)) {
+    return rejectPublicContent(req, user, input.intro, intro, CHANNEL, '发布');
+  }
+  const criteria = inspectDatingText(input.criteria, customWords, {
+    min: DATING.criteriaMin,
+    max: DATING.criteriaMax,
+  });
+  if (datingTextRejected(criteria)) {
+    return rejectPublicContent(req, user, input.criteria, criteria, CHANNEL, '发布');
   }
 
   // 每人最多同时保留几份展示中的资料
@@ -77,15 +82,27 @@ export async function POST(req: NextRequest) {
   const profile = await prisma.datingProfile.create({
     data: {
       authorId: user.id,
-      name,
-      gender,
-      age,
-      intro: inspected.content,
-      wechat: contacts.wechat,
-      qq: contacts.qq,
-      phone: contacts.phone,
-      email: contacts.email,
-      photos: JSON.stringify(photos),
+      name: input.name,
+      gender: input.gender,
+      birthMonth: input.birthMonth,
+      hometown: input.hometown,
+      residence: input.residence,
+      education: input.education,
+      height: input.height,
+      weight: input.weight,
+      occupation: input.occupation,
+      houseCar: input.houseCar,
+      income: input.income,
+      maritalStatus: input.maritalStatus,
+      family: input.family,
+      intro: intro.content,
+      criteria: criteria.content,
+      contactVisibility: input.contactVisibility,
+      wechat: input.contacts.wechat,
+      qq: input.contacts.qq,
+      phone: input.contacts.phone,
+      email: input.contacts.email,
+      photos: JSON.stringify(input.photos),
     },
   });
 

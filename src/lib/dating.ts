@@ -8,15 +8,22 @@
 
 import { prisma } from './prisma';
 import { checkBareSensitive, checkPolitical, checkSensitiveLink, moderateText } from './moderation';
-import { featureRejected, featureUser, todayStart, type FeatureGuard } from './feature-access';
+import { featureUser, todayStart, type FeatureGuard } from './feature-access';
 
 export const DATING = {
-  /** 简介长度 */
+  /** 自我描述长度 */
   introMin: 5,
   introMax: 300,
+  /** 择偶标准长度 */
+  criteriaMin: 2,
+  criteriaMax: 200,
   /** 展示昵称长度 */
   nameMin: 1,
   nameMax: 16,
+  /** 籍贯 / 居住 / 职业 等短字段长度 */
+  shortMax: 20,
+  /** 房车 / 家庭情况 这类稍长的选填字段 */
+  longMax: 60,
   /** 联系方式长度 */
   contactMax: 50,
   /** 照片数量上限 */
@@ -31,9 +38,27 @@ export const DATING = {
   listLimit: 50,
   /** 举报达阈值自动隐藏 */
   autoHideReports: 3,
+  /** 年龄范围（按出生年月推算） */
+  ageMin: 18,
+  ageMax: 80,
+  /** 身高 cm */
+  heightMin: 130,
+  heightMax: 220,
+  /** 体重 kg */
+  weightMin: 30,
+  weightMax: 200,
 } as const;
 
-export type DatingGender = 'male' | 'female' | 'unknown';
+/** 学历选项：只做常见分档，选不到就选「其他」 */
+export const DATING_EDUCATIONS = ['高中及以下', '中专', '大专', '本科', '硕士', '博士', '其他'] as const;
+
+/** 婚姻状态选项 */
+export const DATING_MARITAL = ['未婚', '离异', '丧偶'] as const;
+
+export type DatingGender = 'male' | 'female';
+
+/** 联系方式可见性：公开 / 同意后可见 / 保密（不填联系方式也等同保密） */
+export type ContactVisibility = 'public' | 'request' | 'secret';
 
 export type DatingContact = {
   wechat?: string;
@@ -65,14 +90,18 @@ export function datingTextRejected(
   return !result.ok;
 }
 
-/** 检查一段可公开的文本（简介、留言）：长度 + 联系方式 + 敏感链接 + 涉政 + 脏话 */
-export function inspectDatingText(raw: string, customWords: string[] = []): DatingInspect {
+/** 检查一段可公开的文本（自我描述、择偶标准、留言）：长度 + 联系方式 + 敏感链接 + 涉政 + 脏话 */
+export function inspectDatingText(
+  raw: string,
+  customWords: string[] = [],
+  range: { min: number; max: number } = { min: DATING.introMin, max: DATING.introMax },
+): DatingInspect {
   const text = raw.trim();
-  if (text.length < DATING.introMin) {
-    return { ok: false, error: `至少写 ${DATING.introMin} 个字吧` };
+  if (text.length < range.min) {
+    return { ok: false, error: `至少写 ${range.min} 个字吧` };
   }
-  if (text.length > DATING.introMax) {
-    return { ok: false, error: `最多 ${DATING.introMax} 个字` };
+  if (text.length > range.max) {
+    return { ok: false, error: `最多 ${range.max} 个字` };
   }
 
   const sensitive = checkBareSensitive(text);
@@ -88,9 +117,9 @@ export function inspectDatingText(raw: string, customWords: string[] = []): Dati
   return { ok: true, content: moderated.text, riskLevel: moderated.hit ? 'masked' : 'normal' };
 }
 
-/** 校验性别 */
+/** 校验性别：相亲资料必填，只接受男 / 女 */
 export function isDatingGender(value: unknown): value is DatingGender {
-  return value === 'male' || value === 'female' || value === 'unknown';
+  return value === 'male' || value === 'female';
 }
 
 /** 校验联系方式对象：只允许这几个键，值为短字符串 */
@@ -131,6 +160,190 @@ export function maskContact(value: string | undefined | null): string {
   if (!value) return '';
   if (value.length <= 2) return '**';
   return value.slice(0, 1) + '**' + value.slice(-1);
+}
+
+/** 短字段清洗：去掉控制字符、压掉连续空白、裁到上限 */
+export function sanitizeField(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+/** 数字字段：接受 '175' / 175 / '175cm'，越界返回 null */
+export function sanitizeNumber(value: unknown, min: number, max: number): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(String(value).replace(/[^\d.]/g, ''));
+  if (!Number.isFinite(n)) return null;
+  const int = Math.round(n);
+  return int >= min && int <= max ? int : null;
+}
+
+/**
+ * 出生年月：接受 1981.3 / 1981-03 / 1981/3 / 1981年3月 / 198103 等写法，
+ * 一律归一成 YYYY-MM；超出 18–80 岁的直接拒绝。
+ */
+export function parseBirthMonth(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const text = raw.trim().replace(/[年月/／.]/g, '-').replace(/\s+/g, '');
+  const m = /^(\d{4})-?(\d{1,2})(?:-\d{1,2})?$/.exec(text);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return null;
+
+  const now = new Date();
+  const age = yearAge(year, month, now);
+  if (age < DATING.ageMin || age > DATING.ageMax) return null;
+
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function yearAge(year: number, month: number, now: Date): number {
+  let age = now.getFullYear() - year;
+  if (now.getMonth() + 1 < month) age -= 1;
+  return age;
+}
+
+/** 由出生年月推算年龄，用于列表上的「· 35岁」和后台审核 */
+export function ageFromBirthMonth(birthMonth: string | null | undefined): number | null {
+  if (!birthMonth) return null;
+  const m = /^(\d{4})-(\d{2})$/.exec(birthMonth);
+  if (!m) return null;
+  const age = yearAge(Number(m[1]), Number(m[2]), new Date());
+  return age >= 0 && age < 130 ? age : null;
+}
+
+/** 出生年月展示：1981-03 → 1981.3（与用户填写的习惯一致） */
+export function birthMonthLabel(birthMonth: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(birthMonth ?? '');
+  return m ? `${m[1]}.${Number(m[2])}` : '保密';
+}
+
+export function isContactVisibility(value: unknown): value is ContactVisibility {
+  return value === 'public' || value === 'request' || value === 'secret';
+}
+
+export type DatingProfileInput = {
+  name: string;
+  gender: DatingGender;
+  birthMonth: string;
+  hometown: string;
+  residence: string;
+  education: string;
+  height: number;
+  weight: number;
+  occupation: string;
+  houseCar: string;
+  income: string;
+  maritalStatus: string;
+  family: string;
+  intro: string;
+  criteria: string;
+  contactVisibility: ContactVisibility;
+  contacts: DatingContact;
+  photos: string[];
+};
+
+/**
+ * 解析发布/编辑表单的字段。必填项缺失或越界直接返回中文错误，
+ * 选填项为空就存空字符串，展示层统一渲染成「保密」。
+ */
+export function readDatingProfile(
+  body: Record<string, unknown>,
+): { ok: true; data: DatingProfileInput } | { ok: false; error: string } {  const name = sanitizeField(body.name, DATING.nameMax);
+  if (name.length < DATING.nameMin) return { ok: false, error: '请填写昵称（1–16 个字）' };
+
+  if (!isDatingGender(body.gender)) return { ok: false, error: '请选择性别' };
+
+  const birthMonth = parseBirthMonth(body.birthMonth);
+  if (!birthMonth) {
+    return { ok: false, error: `请按「1981.3」的格式填写出生年月（${DATING.ageMin}–${DATING.ageMax} 岁）` };
+  }
+
+  const hometown = sanitizeField(body.hometown, DATING.shortMax);
+  if (!hometown) return { ok: false, error: '请填写籍贯' };
+
+  const residence = sanitizeField(body.residence, DATING.shortMax);
+  if (!residence) return { ok: false, error: '请填写现居地' };
+
+  const education = sanitizeField(body.education, DATING.shortMax);
+  if (!(DATING_EDUCATIONS as readonly string[]).includes(education)) {
+    return { ok: false, error: '请选择学历' };
+  }
+
+  const height = sanitizeNumber(body.height, DATING.heightMin, DATING.heightMax);
+  if (height === null) {
+    return { ok: false, error: `身高请填 ${DATING.heightMin}–${DATING.heightMax} 之间的数字（cm）` };
+  }
+
+  const weight = sanitizeNumber(body.weight, DATING.weightMin, DATING.weightMax);
+  if (weight === null) {
+    return { ok: false, error: `体重请填 ${DATING.weightMin}–${DATING.weightMax} 之间的数字（kg）` };
+  }
+
+  const occupation = sanitizeField(body.occupation, DATING.shortMax);
+  if (!occupation) return { ok: false, error: '请填写职业' };
+
+  const maritalStatus = sanitizeField(body.maritalStatus, DATING.shortMax);
+  if (!(DATING_MARITAL as readonly string[]).includes(maritalStatus)) {
+    return { ok: false, error: '请选择婚姻状态' };
+  }
+
+  const intro = typeof body.intro === 'string' ? body.intro.trim() : '';
+  if (intro.length < DATING.introMin) {
+    return { ok: false, error: `自我描述至少 ${DATING.introMin} 个字` };
+  }
+  if (intro.length > DATING.introMax) {
+    return { ok: false, error: `自我描述最多 ${DATING.introMax} 个字` };
+  }
+
+  const criteria = typeof body.criteria === 'string' ? body.criteria.trim() : '';
+  if (criteria.length < DATING.criteriaMin) {
+    return { ok: false, error: `择偶标准至少 ${DATING.criteriaMin} 个字` };
+  }
+  if (criteria.length > DATING.criteriaMax) {
+    return { ok: false, error: `择偶标准最多 ${DATING.criteriaMax} 个字` };
+  }
+
+  const contacts = sanitizeContacts(body.contacts);
+  const hasContact = Boolean(contacts.wechat || contacts.qq || contacts.phone || contacts.email);
+  // 没填联系方式时，无论选了什么可见性都按保密处理
+  const visibility: ContactVisibility =
+    hasContact && isContactVisibility(body.contactVisibility) ? body.contactVisibility : 'secret';
+
+  return {
+    ok: true,
+    data: {
+      name,
+      gender: body.gender,
+      birthMonth,
+      hometown,
+      residence,
+      education,
+      height,
+      weight,
+      occupation,
+      houseCar: sanitizeField(body.houseCar, DATING.longMax),
+      income: sanitizeField(body.income, DATING.shortMax),
+      maritalStatus,
+      family: sanitizeField(body.family, DATING.longMax),
+      intro,
+      criteria,
+      contactVisibility: visibility,
+      contacts,
+      photos: sanitizePhotos(body.photos),
+    },
+  };
+}
+
+/** 显式守卫：strictNullChecks 关闭时 `!parsed.ok` 收窄不生效，统一走这里 */
+export function datingInputRejected(
+  result: ReturnType<typeof readDatingProfile>,
+): result is { ok: false; error: string } {
+  return !result.ok;
 }
 
 export async function countTodayComments(userId: number): Promise<number> {
@@ -202,14 +415,34 @@ export async function datingList(userId: number) {
     id: p.id,
     name: p.name,
     gender: p.gender,
-    age: p.age,
+    birthMonth: p.birthMonth,
+    age: ageFromBirthMonth(p.birthMonth),
+    hometown: p.hometown,
+    residence: p.residence,
+    education: p.education,
+    height: p.height,
+    weight: p.weight,
+    occupation: p.occupation,
+    maritalStatus: p.maritalStatus,
     intro: p.intro,
+    criteria: p.criteria,
     photos: parsePhotos(p.photos),
     commentCount: commentCount.get(p.id) ?? 0,
     createdAt: p.createdAt,
-    // 大厅不下发联系方式，只给「有联系方式」的标记
+    // 大厅不下发联系方式，只给可见性标记（公开 / 申请可见 / 保密）
+    contactVisibility: effectiveVisibility(p.contactVisibility, p.wechat, p.qq, p.phone, p.email),
     hasContact: Boolean(p.wechat || p.qq || p.phone || p.email),
   }));
+}
+
+/** 没填任何联系方式时，一律视作保密 */
+function effectiveVisibility(
+  visibility: string,
+  ...contacts: (string | null)[]
+): ContactVisibility {
+  const has = contacts.some((c) => Boolean(c));
+  if (!has) return 'secret';
+  return isContactVisibility(visibility) ? visibility : 'secret';
 }
 
 function parsePhotos(json: string): string[] {
@@ -221,23 +454,31 @@ function parsePhotos(json: string): string[] {
   }
 }
 
-/** 单个资料详情：作者可见全部，申请人按同意状态看联系方式 */
+/** 单个资料详情：作者可见全部，公开的直接给联系方式，申请可见的按同意状态下发 */
 export async function datingDetail(profileId: string, viewerId: number) {
   const p = await prisma.datingProfile.findUnique({ where: { id: profileId } });
   if (!p) return null;
 
   const isOwner = p.authorId === viewerId;
+  const visibility = effectiveVisibility(p.contactVisibility, p.wechat, p.qq, p.phone, p.email);
 
-  // 主人或已同意的申请人才看得到真实联系方式
+  const full: DatingContact = {
+    wechat: p.wechat ?? undefined,
+    qq: p.qq ?? undefined,
+    phone: p.phone ?? undefined,
+    email: p.email ?? undefined,
+  };
+  const hasContact = Boolean(p.wechat || p.qq || p.phone || p.email);
+
   let contact: DatingContact | null = null;
-  if (isOwner) {
-    contact = { wechat: p.wechat ?? undefined, qq: p.qq ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined };
-  } else {
-    const req = await prisma.datingContactRequest.findUnique({
-      where: { profileId_requesterId: { profileId, requesterId: viewerId } },
-    });
-    if (req?.status === 'approved') {
-      contact = { wechat: p.wechat ?? undefined, qq: p.qq ?? undefined, phone: p.phone ?? undefined, email: p.email ?? undefined };
+  if (hasContact) {
+    if (isOwner || visibility === 'public') {
+      contact = full;
+    } else if (visibility === 'request') {
+      const req = await prisma.datingContactRequest.findUnique({
+        where: { profileId_requesterId: { profileId, requesterId: viewerId } },
+      });
+      if (req?.status === 'approved') contact = full;
     }
   }
 
@@ -251,8 +492,20 @@ export async function datingDetail(profileId: string, viewerId: number) {
     id: p.id,
     name: p.name,
     gender: p.gender,
-    age: p.age,
+    birthMonth: p.birthMonth,
+    age: ageFromBirthMonth(p.birthMonth),
+    hometown: p.hometown,
+    residence: p.residence,
+    education: p.education,
+    height: p.height,
+    weight: p.weight,
+    occupation: p.occupation,
+    houseCar: p.houseCar,
+    income: p.income,
+    maritalStatus: p.maritalStatus,
+    family: p.family,
     intro: p.intro,
+    criteria: p.criteria,
     photos: parsePhotos(p.photos),
     status: p.status,
     hiddenAt: p.hiddenAt,
@@ -260,8 +513,9 @@ export async function datingDetail(profileId: string, viewerId: number) {
     removedReason: p.removedReason,
     createdAt: p.createdAt,
     isOwner,
+    contactVisibility: visibility,
     contact,
-    hasContact: Boolean(p.wechat || p.qq || p.phone || p.email),
+    hasContact,
     commentCount: comments.length,
     comments: comments.map((c) => ({
       id: c.id,
@@ -278,19 +532,49 @@ export async function myDatingProfiles(userId: number) {
     where: { authorId: userId },
     orderBy: { createdAt: 'desc' },
   });
+  if (!profiles.length) return [];
+
+  // 留言数一次聚合取回，避免每份资料一次 count
+  const grouped = await prisma.datingComment.groupBy({
+    by: ['profileId'],
+    where: { profileId: { in: profiles.map((p) => p.id) } },
+    _count: { _all: true },
+  });
+  const commentCount = new Map(grouped.map((g) => [g.profileId, g._count._all]));
+
   return profiles.map((p) => ({
     id: p.id,
     name: p.name,
     gender: p.gender,
-    age: p.age,
+    birthMonth: p.birthMonth,
+    age: ageFromBirthMonth(p.birthMonth),
+    hometown: p.hometown,
+    residence: p.residence,
+    education: p.education,
+    height: p.height,
+    weight: p.weight,
+    occupation: p.occupation,
+    houseCar: p.houseCar,
+    income: p.income,
+    maritalStatus: p.maritalStatus,
+    family: p.family,
     intro: p.intro,
+    criteria: p.criteria,
     photos: parsePhotos(p.photos),
+    // 自己的联系方式原样返回，编辑时才能带出来（不然一保存就丢了）
+    contacts: {
+      wechat: p.wechat ?? '',
+      qq: p.qq ?? '',
+      phone: p.phone ?? '',
+      email: p.email ?? '',
+    },
+    contactVisibility: effectiveVisibility(p.contactVisibility, p.wechat, p.qq, p.phone, p.email),
     status: p.status,
     hiddenAt: p.hiddenAt,
     removedAt: p.removedAt,
     removedReason: p.removedReason,
     createdAt: p.createdAt,
-    commentCount: 0,
+    commentCount: commentCount.get(p.id) ?? 0,
   }));
 }
 

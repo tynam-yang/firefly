@@ -230,6 +230,30 @@ export async function markRepliesSeen(userId: number): Promise<void> {
 
 type ReplyRow = { id: string; wishId: string; content: string; createdAt: Date };
 
+/** 大厅一页的条数：前端「再看一些」按这个粒度追加，首屏也是这个数 */
+export const WALL_PAGE_SIZE = 20;
+/** 单次最多返回多少条，防止被刷 */
+const WALL_MAX_PAGE = 50;
+
+export type WallWish = {
+  id: string;
+  content: string;
+  category: string;
+  createdAt: Date;
+  expiresAt: Date;
+  replyCount: number;
+  repliedByMe: boolean;
+  replies: ReplyRow[];
+};
+
+export type WallPage = {
+  wishes: WallWish[];
+  /** 墙上还挂着的愿望总数（不受分页影响） */
+  total: number;
+  /** 下一页游标；null 表示已经到底 */
+  nextCursor: string | null;
+};
+
 /** 按愿望分组取回应，并裁到展示上限 */
 function groupReplies(rows: ReplyRow[]): Map<string, ReplyRow[]> {
   const map = new Map<string, ReplyRow[]>();
@@ -242,14 +266,14 @@ function groupReplies(rows: ReplyRow[]): Map<string, ReplyRow[]> {
 }
 
 /**
- * 墙上的愿望（大厅）：全部展示，最新的在前，最多 100 个。
+ * 大厅里能看到的愿望的过滤条件：
  * 排除隐藏的、下架的、过期的、作者被封禁或注销的、以及与自己有拉黑关系的。
- * 自己的愿望也在大厅展示，方便确认它正被别人看到。
+ * 单拎出来是因为分页查询和总数统计必须用同一套条件，否则「还有 N 条」会对不上。
+ *
+ * 时间参数统一传毫秒数（SQLite 里 DateTime 存的就是整数毫秒），
+ * 避免驱动层对 Date 的绑定方式不一样导致比较失效。
  */
-export async function wallWishes(userId: number) {
-  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
-    `SELECT w.id FROM "Wish" w
-      WHERE w.status = 'open'
+const WALL_FILTER = `w.status = 'open'
         AND w.hiddenAt IS NULL
         AND w.removedAt IS NULL
         AND w.expiresAt > ?
@@ -257,15 +281,56 @@ export async function wallWishes(userId: number) {
         AND w.authorId NOT IN (SELECT "blockerId" FROM "UserBlock" WHERE "blockedId" = ?)
         AND NOT EXISTS (
           SELECT 1 FROM "User" u WHERE u.id = w.authorId AND (u.banned = 1 OR u."deletedAt" IS NOT NULL)
-        )
-      ORDER BY w.createdAt DESC LIMIT 100`,
-    new Date(),
-    userId,
-    userId,
-  );
+        )`;
 
-  const ids = rows.map((r) => r.id);
-  if (!ids.length) return [];
+/**
+ * 墙上的愿望（大厅）：按时间倒序全量可翻，一页 WALL_PAGE_SIZE 条。
+ * 用游标而不是 OFFSET：翻页途中有人许了新愿，后面的页也不会重复或漏项。
+ * 自己的愿望同样在大厅展示，方便确认它正被别人看到。
+ */
+export async function wallWishes(
+  userId: number,
+  opts: { cursor?: string | null; limit?: number } = {},
+): Promise<WallPage> {
+  const limit = Math.min(Math.max(Math.floor(opts.limit ?? WALL_PAGE_SIZE) || WALL_PAGE_SIZE, 1), WALL_MAX_PAGE);
+  const params: (number | string)[] = [Date.now(), userId, userId];
+
+  // 游标锚点：取上一条的 createdAt，用 (createdAt, id) 做稳定排序的续页条件
+  let cursorSql = '';
+  if (opts.cursor) {
+    const anchor = await prisma.wish.findUnique({
+      where: { id: opts.cursor },
+      select: { createdAt: true },
+    });
+    if (!anchor) {
+      // 游标失效（记录被彻底删了）：当作到底，让前端停下，不要重来一遍
+      return { wishes: [], total: await wallCount(), nextCursor: null };
+    }
+    cursorSql = ' AND (w.createdAt < ? OR (w.createdAt = ? AND w.id < ?))';
+    params.push(anchor.createdAt.getTime(), anchor.createdAt.getTime(), opts.cursor);
+  }
+
+  const [rows, totals] = await Promise.all([
+    prisma.$queryRawUnsafe<{ id: string }[]>(
+      `SELECT w.id FROM "Wish" w
+        WHERE ${WALL_FILTER}${cursorSql}
+        ORDER BY w.createdAt DESC, w.id DESC
+        LIMIT ?`,
+      ...params,
+      limit + 1,
+    ),
+    prisma.$queryRawUnsafe<{ n: number | bigint }[]>(
+      `SELECT COUNT(*) AS n FROM "Wish" w WHERE ${WALL_FILTER}`,
+      Date.now(),
+      userId,
+      userId,
+    ),
+  ]);
+
+  const total = Number(totals[0]?.n ?? 0);
+  const hasMore = rows.length > limit;
+  const ids = (hasMore ? rows.slice(0, limit) : rows).map((r) => r.id);
+  if (!ids.length) return { wishes: [], total, nextCursor: null };
 
   const [wishes, replies, mine] = await Promise.all([
     prisma.wish.findMany({ where: { id: { in: ids } } }),
@@ -284,7 +349,7 @@ export async function wallWishes(userId: number) {
   const replied = new Set(mine.map((r) => r.wishId));
   const wishMap = new Map(wishes.map((w) => [w.id, w]));
 
-  return ids
+  const list: WallWish[] = ids
     .map((id) => wishMap.get(id))
     .filter((w): w is NonNullable<typeof w> => Boolean(w))
     .map((w) => ({
@@ -297,6 +362,12 @@ export async function wallWishes(userId: number) {
       repliedByMe: replied.has(w.id),
       replies: replyMap.get(w.id) ?? [],
     }));
+
+  return {
+    wishes: list,
+    total,
+    nextCursor: hasMore ? ids[ids.length - 1] : null,
+  };
 }
 
 /** 我许的愿望（最近的 20 个），带收到的回应 */

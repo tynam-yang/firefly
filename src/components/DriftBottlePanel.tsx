@@ -1,24 +1,28 @@
 'use client';
 
-// 短句漂流瓶面板：投一瓶、捞一个、收/回信，三个页签。
+// 短句漂流瓶：只留一个大厅——海面上一只瓶子随浪漂过来，点它就能捞起来。
+// 写一瓶 / 我丢的 / 我捞的 都收进顶栏图标，点开是弹窗，避免大厅被表单和列表撑满。
 //
 // 交互上的几个取舍：
 //   - 捞到的瓶子同一时间只显示一个，回复或放弃后才会去捞下一个，
 //     避免「一次性捞十个再慢慢回」这种囤积行为。
-//   - 举报做两步确认（按钮变成「确认举报」），不用原生 confirm，风格统一。
+//   - 举报走独立弹窗：先选类型，再补一句说明（选填），点「提交举报」才发请求。
 //   - 面板不展示任何对方的身份信息，只有一句「来自一位陌生萤火虫」。
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ArrowLeft,
+  Fish,
   Flag,
   Loader2,
   MessageSquareQuote,
+  PenLine,
   Send,
   Undo2,
   Waves,
 } from 'lucide-react';
 import Modal from './Modal';
+import PanelHallHeader from './PanelHallHeader';
+import ReportDialog, { type ReportPayload, reportReasonText } from './ReportDialog';
 
 type MyBottle = {
   id: string;
@@ -57,6 +61,11 @@ type Summary = {
   error?: string;
 };
 
+type Sheet = null | 'write' | 'mine' | 'fished';
+
+// 漂流瓶能报的问题：瓶子只有一句话，类型就够定位，补充说明交给用户自己决定填不填
+const REPORT_TYPES = ['内容低俗', '广告拉人', '人身攻击', '违法信息', '其他'];
+
 function timeAgo(iso: string | null): string {
   if (!iso) return '';
   const diff = Date.now() - new Date(iso).getTime();
@@ -89,21 +98,59 @@ function mineStatus(b: MyBottle): { label: string; tone: string } {
   return { label: '已离池', tone: 'text-ash' };
 }
 
+/** 海面上的玻璃瓶：一点点倾斜的瓶身，里面卷着一张纸 */
+/** 玻璃瓶：颜色交给 CSS，浅色主题下白描边会消失在浅水面上 */
+function BottleArt() {
+  return (
+    <svg width="52" height="88" viewBox="0 0 46 78" fill="none" aria-hidden="true">
+      <rect className="ff-bottle__cork" x="17" y="2" width="12" height="6" rx="2.5" />
+      <path
+        className="ff-bottle__glass"
+        d="M18 8h10v6.5c0 3.6 7 5.4 7 13.5v36c0 5.4-4.2 8.5-12 8.5s-12-3.1-12-8.5V28c0-8.1 7-9.9 7-13.5V8Z"
+        strokeWidth="1.7"
+      />
+      <path className="ff-bottle__rim" d="M15.5 24c5 1.6 10 1.6 15 0" strokeWidth="1.4" />
+      <rect
+        className="ff-bottle__note"
+        x="16"
+        y="32"
+        width="14"
+        height="20"
+        rx="2.5"
+        transform="rotate(-9 23 42)"
+      />
+      <path className="ff-bottle__ink" d="M19 38h8M19 43h6" strokeWidth="1.3" transform="rotate(-9 23 42)" />
+    </svg>
+  );
+}
+
+/** 岸边的小船：顶上挂一片帆，和瓶子一样轻轻起伏 */
+function BoatArt() {
+  return (
+    <svg width="78" height="50" viewBox="0 0 78 50" fill="none" aria-hidden="true">
+      <path d="M6 34h66l-9 11H15L6 34Z" fill="#8a5a37" />
+      <path d="M6 34h66l-2 3H8l-2-3Z" fill="#a9713f" />
+      <rect x="37" y="6" width="2.6" height="28" rx="1.3" fill="#c9a06a" />
+      <path d="M41 8l20 23H41V8Z" fill="#f3e6c8" opacity="0.92" />
+      <path d="M34 12l-14 19h14V12Z" fill="#e9dcc0" opacity="0.75" />
+    </svg>
+  );
+}
+
 export default function DriftBottlePanel({
   onClose,
   onUnseenChange,
   initialTab = 'pool',
   variant = 'modal',
 }: {
-  onClose: () => void;
+  onClose?: () => void;
   // 回信红点随面板刷新，让会话列表下方入口的提示及时消失
   onUnseenChange?: (count: number) => void;
-  // 有未读回信时直接从「我丢的」打开，省得再点一次页签
+  // 有未读回信时直接打开「我丢的」弹窗
   initialTab?: 'pool' | 'mine' | 'fished';
-  // inline：铺满右侧对话区域（非弹窗）；modal：保留原弹窗形态
   variant?: 'modal' | 'inline';
 }) {
-  const [tab, setTab] = useState<'pool' | 'mine' | 'fished'>(initialTab);
+  const [sheet, setSheet] = useState<Sheet>(initialTab === 'mine' ? 'mine' : initialTab === 'fished' ? 'fished' : null);
   const [data, setData] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
@@ -116,7 +163,7 @@ export default function DriftBottlePanel({
   );
   const [replyText, setReplyText] = useState('');
   const [replyDone, setReplyDone] = useState(false);
-  const [confirmReport, setConfirmReport] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const flash = (text: string, bad = false) => setNotice({ text, bad });
 
@@ -160,12 +207,12 @@ export default function DriftBottlePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 切到「我丢的」时清红点
+  // 打开「我丢的」时清红点
   useEffect(() => {
-    if (tab !== 'mine' || !data || data.guest) return;
+    if (sheet !== 'mine' || !data || data.guest) return;
     void fetch('/api/drift/seen', { method: 'POST' }).catch(() => {});
     onUnseenChange?.(0);
-  }, [tab, data, onUnseenChange]);
+  }, [sheet, data, onUnseenChange]);
 
   async function throwBottle() {
     if (busy) return;
@@ -188,6 +235,7 @@ export default function DriftBottlePanel({
         return;
       }
       setText('');
+      setSheet(null);
       flash('瓶子已经丢进海里了，等一个陌生人来捞');
       await load();
     } finally {
@@ -199,7 +247,7 @@ export default function DriftBottlePanel({
     if (busy) return;
     setBusy(true);
     setNotice(null);
-    setConfirmReport(false);
+    setReportOpen(false);
     try {
       const res = await fetch('/api/drift/fish', { method: 'POST' });
       const json = await res.json().catch(() => null);
@@ -245,47 +293,27 @@ export default function DriftBottlePanel({
     }
   }
 
-  async function report() {
-    if (!caught || busy) return;
-    if (!confirmReport) {
-      setConfirmReport(true);
-      return;
-    }
-    setBusy(true);
+  // 举报：弹窗里选类型 + 可选补充说明，返回 null 表示成功
+  async function submitReport({ type, detail }: ReportPayload): Promise<string | null> {
+    if (!caught) return '这只瓶子已经不在了';
     try {
       const res = await fetch(`/api/drift/${caught.id}/report`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: '内容不当' }),
+        body: JSON.stringify({ reason: reportReasonText({ type, detail }) }),
       });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        flash(json?.error ?? '举报失败，请稍后再试', true);
-        return;
+      // 409 是「已经举报过」，按成功处理，别让人反复点
+      if (!res.ok && res.status !== 409) {
+        const json = await res.json().catch(() => null);
+        return json?.error ?? '举报失败，请稍后再试';
       }
-      flash('已举报，管理员会尽快处理');
+      flash(res.status === 409 ? '你已经举报过这只瓶子了' : '已举报，管理员会尽快处理');
       setCaught(null);
-      setConfirmReport(false);
+      setReplyText('');
       await load();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function recall(id: string) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/drift/${id}`, { method: 'DELETE' });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        flash(json?.error ?? '撤回失败', true);
-        return;
-      }
-      flash('已从海里收回');
-      await load();
-    } finally {
-      setBusy(false);
+      return null;
+    } catch {
+      return '举报失败，请稍后再试';
     }
   }
 
@@ -293,35 +321,78 @@ export default function DriftBottlePanel({
   const remainingThrows = Math.max(0, rules.dailyThrows - (data?.today?.thrown ?? 0));
   const remainingFishes = Math.max(0, rules.dailyFishes - (data?.today?.fished ?? 0));
 
-  // 内容体：弹窗与内嵌两种形态共用，避免维护两份
-  const body = (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4">
-      {loading ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-sm text-ash">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          正在看海…
-        </div>
-      ) : data?.guest ? (
-        <div className="py-6 text-center">
+  const header = (
+    <PanelHallHeader
+      icon={Waves}
+      tone="sky"
+      title="短句漂流瓶"
+      subtitle="写一句话丢进海里，等一个陌生人捞起"
+      actions={
+        data?.guest
+          ? []
+          : [
+              {
+                key: 'write',
+                icon: PenLine,
+                accent: true,
+                tip: remainingThrows > 0 ? `写一句话（今天还能投 ${remainingThrows} 瓶）` : '今天的瓶子投完了',
+                onClick: () => {
+                  setNotice(null);
+                  setSheet('write');
+                },
+                disabled: remainingThrows === 0 || !!data?.reason,
+              },
+              {
+                key: 'mine',
+                icon: Send,
+                tip: data?.unseenReplies ? `${data.unseenReplies} 封回信还没看` : '我丢出去的瓶子',
+                badge: data?.unseenReplies || 0,
+                onClick: () => {
+                  setNotice(null);
+                  setSheet('mine');
+                },
+              },
+              {
+                key: 'fished',
+                icon: Fish,
+                tip: '我捞过的瓶子',
+                badge: data?.fished?.length,
+                onClick: () => {
+                  setNotice(null);
+                  setSheet('fished');
+                },
+              },
+            ]
+      }
+    />
+  );
+
+  const hall = (
+    <div className="mx-auto flex min-h-full w-full max-w-[620px] flex-col space-y-3 px-5 py-4 lg:max-w-[1000px] md:justify-center">
+      {notice && (
+        <p
+          role="status"
+          className={`rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
+            notice.bad ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+          }`}
+        >
+          {notice.text}
+        </p>
+      )}
+
+      {data?.guest ? (
+        <div className="py-8 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50">
             <Waves className="h-6 w-6 text-amber-600" />
           </div>
           {data.reason === 'banned' ? (
-            <>
-              <p className="text-sm leading-relaxed text-mist">账号已被封禁，暂时不能投瓶或捞瓶。</p>
-              <p className="mt-2 text-xs leading-relaxed text-ash">
-                如有疑问，可以在「反馈」里联系管理员。
-              </p>
-            </>
+            <p className="text-sm leading-relaxed text-mist">账号已被封禁，暂时不能投瓶或捞瓶。</p>
           ) : data.reason === 'closed' ? (
             <p className="text-sm leading-relaxed text-mist">下班了，漂流瓶也一起归林了。</p>
           ) : (
             <>
               <p className="text-sm leading-relaxed text-mist">
                 注册后就能投瓶、捞瓶、收陌生人的回信。
-              </p>
-              <p className="mt-2 text-xs leading-relaxed text-ash">
-                游客身份是一次性的，出了问题无从追溯，所以漂流瓶只对注册用户开放。
               </p>
               <button
                 type="button"
@@ -336,308 +407,352 @@ export default function DriftBottlePanel({
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="ff-seg ff-seg--full">
-            {(
-              [
-                ['pool', '漂流池'],
-                [
-                  'mine',
-                  `我丢的${data?.mine?.length ? ` · ${data.mine.length}` : ''}`,
-                ],
-                [
-                  'fished',
-                  `我捞的${data?.fished?.length ? ` · ${data.fished.length}` : ''}`,
-                ],
-              ] as const
-            ).map(([value, label]) => (
+        <>
+          {/* 海面：瓶子随浪漂，点一下就是捞 */}
+          <div className="ff-sea">
+            <div className="ff-sea__glow" />
+            <div className="ff-sea__wave ff-sea__wave--1" />
+            <div className="ff-sea__wave ff-sea__wave--2" />
+            <div className="ff-sea__wave ff-sea__wave--3" />
+
+            <div className="ff-sea__drift">
               <button
-                key={value}
                 type="button"
-                onClick={() => {
-                  setTab(value);
-                  setNotice(null);
-                }}
-                data-active={tab === value}
-                className="ff-seg__item"
+                onClick={fish}
+                disabled={busy || remainingFishes === 0}
+                data-tip="捞起这只瓶子"
+                aria-label="捞起这只瓶子"
+                className="ff-sea__bottle"
               >
-                {label}
+                <BottleArt />
               </button>
-            ))}
+            </div>
+
+            <div className="ff-sea__boat">
+              <BoatArt />
+              <button
+                type="button"
+                onClick={fish}
+                disabled={busy || remainingFishes === 0}
+                className="ff-sea__boat-btn"
+              >
+                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Waves className="h-3 w-3" />}
+                捞一瓶
+              </button>
+            </div>
           </div>
 
-          {notice && (
-            <p
-              role="status"
-              className={`rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
-                notice.bad
-                  ? 'bg-rose-50 text-rose-600'
-                  : 'bg-emerald-50 text-emerald-600'
-              }`}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-ash">
+            <span>{remainingThrows > 0 ? `今天还能投 ${remainingThrows} 瓶` : '今天投完了，明天再来'}</span>
+            <span className="text-ash/50">·</span>
+            <span>{remainingFishes > 0 ? `还能捞 ${remainingFishes} 个` : '今天捞够了'}</span>
+          </div>
+
+          {/* 海边的两个抽屉：图标入口之外再给一条可点的文字，找得到人才会用 */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNotice(null);
+                setSheet('mine');
+              }}
+              className="flex items-center gap-2 rounded-xl border border-gray-100 bg-white px-3 py-2.5 text-left text-[12px] text-gray-600 transition hover:border-amber-300 active:scale-[0.99] motion-reduce:active:scale-100"
             >
-              {notice.text}
-            </p>
-          )}
-
-          {tab === 'pool' && (
-            <div className="space-y-3">
-              {/* 投一瓶 */}
-              <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[11px] font-medium tracking-wide text-amber-600">
-                    写一句话
+              <Send className="h-3.5 w-3.5 flex-shrink-0 text-amber-600" />
+              <span className="truncate">我丢的瓶子</span>
+              <span className="ml-auto flex-shrink-0 text-ash">
+                {data?.unseenReplies ? (
+                  <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] text-white">
+                    {data.unseenReplies > 99 ? '99+' : data.unseenReplies}
                   </span>
-                  <span className="text-[11px] text-ash">
-                    {Array.from(text).length} / {rules.maxLength}
-                  </span>
-                </div>
-                <textarea
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  maxLength={rules.maxLength}
-                  rows={2}
-                  placeholder="比如：今天在地铁上看到一束很漂亮的光，想起好久没抬头了。"
-                  className="ff-field w-full text-sm"
-                />
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-ash">
-                    {remainingThrows > 0
-                      ? `今天还能投 ${remainingThrows} 瓶`
-                      : '今天投完了，明天再来'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={throwBottle}
-                    disabled={busy || remainingThrows === 0}
-                    className="ff-btn ff-btn--primary ff-btn--sm"
-                  >
-                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                    丢进海里
-                  </button>
-                </div>
-              </div>
-
-              {/* 捞一个 */}
-              {caught ? (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                  <div className="mb-1 flex items-center justify-between text-[11px] text-ash">
-                    <span>捞到一只 · 来自一位陌生萤火虫</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCaught(null);
-                        setConfirmReport(false);
-                      }}
-                      className="text-ash underline-offset-2 hover:text-mist hover:underline"
-                    >
-                      放回海里
-                    </button>
-                  </div>
-                  <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-mist">
-                    {caught.content}
-                  </p>
-
-                  {replyDone ? (
-                    <p className="mt-2 text-[12px] text-emerald-600">
-                      回信已经送出去了。这只瓶子从海里消失了，对方会在「我丢的」里看到。
-                    </p>
-                  ) : (
-                    <>
-                      <textarea
-                        value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
-                        maxLength={rules.maxLength}
-                        rows={2}
-                        placeholder="回一句什么？对方只会看到这句话，看不到你是谁。"
-                        className="ff-field mt-2 w-full text-sm"
-                      />
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={report}
-                          disabled={busy}
-                          className={`inline-flex items-center gap-1 text-[11px] ${
-                            confirmReport
-                              ? 'font-semibold text-rose-600'
-                              : 'text-ash hover:text-rose-600'
-                          }`}
-                        >
-                          <Flag className="h-3 w-3" />
-                          {confirmReport ? '确认举报？' : '举报'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={reply}
-                          disabled={busy || !replyText.trim()}
-                          className="ff-btn ff-btn--primary ff-btn--sm"
-                        >
-                          {busy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <MessageSquareQuote className="h-3.5 w-3.5" />
-                          )}
-                          回信
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-gray-200 px-3 py-3">
-                  <p className="text-[12px] leading-relaxed text-ash">
-                    自己投的不会出现在这里，捞起即从池中消失。
-                  </p>
-                  <button
-                    type="button"
-                    onClick={fish}
-                    disabled={busy || remainingFishes === 0}
-                    className="ff-btn ff-btn--quiet ff-btn--sm shrink-0"
-                  >
-                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Waves className="h-3.5 w-3.5" />}
-                    捞一个
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {tab === 'mine' && (
-            <div className="space-y-2">
-              {!data?.mine?.length ? (
-                <p className="py-8 text-center text-[12px] text-ash">
-                  你还没投过瓶子。写一句话丢进海里，看看会被谁捞起来。
-                </p>
-              ) : (
-                data.mine.map((b) => {
-                  const status = mineStatus(b);
-                  return (
-                    <div
-                      key={b.id}
-                      className="rounded-xl border border-gray-100 bg-gray-50 p-3"
-                    >
-                      <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-                        <span className={status.tone}>{status.label}</span>
-                        <span className="text-ash">{timeAgo(b.createdAt)}</span>
-                      </div>
-                      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-mist">
-                        {b.content}
-                      </p>
-                      {b.reply && !b.removedAt && (
-                        <div className="mt-2 rounded-lg bg-gray-100 px-3 py-2">
-                          <div className="mb-1 flex items-center gap-1 text-[11px] text-emerald-600">
-                            <MessageSquareQuote className="h-3 w-3" />
-                            陌生人的回信 · {timeAgo(b.repliedAt)}
-                          </div>
-                          <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-mist">
-                            {b.reply}
-                          </p>
-                        </div>
-                      )}
-                      {b.status === 'pool' && !b.removedAt && !b.hiddenAt && (
-                        <button
-                          type="button"
-                          onClick={() => recall(b.id)}
-                          disabled={busy}
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-ash hover:text-mist"
-                        >
-                          <Undo2 className="h-3 w-3" />
-                          撤回
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-
-          {tab === 'fished' && (
-            <div className="space-y-2">
-              {!data?.fished?.length ? (
-                <p className="py-8 text-center text-[12px] text-ash">
-                  还没捞过瓶子。去漂流池捞一个，回一句话，那个人会收到。
-                </p>
-              ) : (
-                data.fished.map((b) => (
-                  <div key={b.id} className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-                    <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-ash">
-                      <span>{b.hiddenAt || b.removedAt ? '已隐藏' : b.reply ? '已回信' : '还没回信'}</span>
-                      <span>{timeAgo(b.fishedAt)}</span>
-                    </div>
-                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-mist">
-                      {b.content}
-                    </p>
-                    {b.reply && (
-                      <p className="mt-2 border-l-2 border-amber-400/40 pl-2 text-[13px] leading-relaxed text-amber-700">
-                        {b.reply}
-                      </p>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          <p className="pt-1 text-[11px] leading-relaxed text-ash/80">
-            一句话 {rules.minLength}–{rules.maxLength} 字 · 捞起即离池 · 7 天没人捞会自动沉底 · 违规下架封号
-          </p>
-        </div>
+                ) : (
+                  data?.mine?.length ?? 0
+                )}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNotice(null);
+                setSheet('fished');
+              }}
+              className="flex items-center gap-2 rounded-xl border border-gray-100 bg-white px-3 py-2.5 text-left text-[12px] text-gray-600 transition hover:border-teal-300 active:scale-[0.99] motion-reduce:active:scale-100"
+            >
+              <Fish className="h-3.5 w-3.5 flex-shrink-0 text-teal-600" />
+              <span className="truncate">我捞过的</span>
+              <span className="ml-auto flex-shrink-0 text-ash">{data?.fished?.length ?? 0}</span>
+            </button>
+          </div>
+        </>
       )}
     </div>
   );
 
-  // 内嵌形态：铺满右侧对话区域，带自己的顶栏（返回按钮）与底部说明条
+  const panelBody = (
+    <div className="flex h-full min-h-0 flex-1 flex-col bg-gray-50">
+      {header}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-ash">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            正在看海…
+          </div>
+        ) : (
+          hall
+        )}
+      </div>
+    </div>
+  );
+
+  const sheets = (
+    <>
+      {/* 写一瓶 */}
+      {sheet === 'write' && (
+        <Modal
+          title="投一只瓶子"
+          subtitle={`一句话就好，${rules.minLength}–${rules.maxLength} 字`}
+          size="sm"
+          icon={<PenLine className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+          onClose={() => setSheet(null)}
+          footer={
+            <>
+              <span className="mr-auto text-[11px] text-ash">
+                {remainingThrows > 0 ? `今天还能投 ${remainingThrows} 瓶` : '今天投完了'}
+              </span>
+              <button
+                type="button"
+                onClick={throwBottle}
+                disabled={busy || remainingThrows === 0}
+                className="ff-btn ff-btn--primary"
+              >
+                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                丢进海里
+              </button>
+            </>
+          }
+        >
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={rules.maxLength}
+            rows={5}
+            autoFocus
+            placeholder="比如：今天在地铁上看到一束很漂亮的光，想起好久没抬头了。"
+            className="ff-field w-full text-sm"
+          />
+          <p className="mt-1.5 text-right text-[11px] text-ash">
+            {Array.from(text).length} / {rules.maxLength}
+          </p>
+        </Modal>
+      )}
+
+      {/* 我丢的 */}
+      {sheet === 'mine' && (
+        <Modal
+          title="我丢的瓶子"
+          subtitle="被捞走、收到回信都会在这里出现"
+          size="lg"
+          icon={<Send className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+          onClose={() => setSheet(null)}
+        >
+          <div className="space-y-2">
+            {!data?.mine?.length ? (
+              <p className="py-8 text-center text-[12px] text-ash">
+                你还没投过瓶子。写一句话丢进海里，看看会被谁捞起来。
+              </p>
+            ) : (
+              data.mine.map((b) => {
+                const status = mineStatus(b);
+                return (
+                  <div key={b.id} className="rounded-xl border border-gray-100 bg-white p-3">
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                      <span className={status.tone}>{status.label}</span>
+                      <span className="text-ash">{timeAgo(b.createdAt)}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-mist">
+                      {b.content}
+                    </p>
+                    {b.reply && !b.removedAt && (
+                      <div className="mt-2 rounded-lg bg-gray-100 px-3 py-2">
+                        <div className="mb-1 flex items-center gap-1 text-[11px] text-emerald-600">
+                          <MessageSquareQuote className="h-3 w-3" />
+                          陌生人的回信 · {timeAgo(b.repliedAt)}
+                        </div>
+                        <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-mist">
+                          {b.reply}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* 我捞的 */}
+      {sheet === 'fished' && (
+        <Modal
+          title="我捞过的瓶子"
+          subtitle="回过的信，对方会收到"
+          size="lg"
+          icon={<Fish className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+          onClose={() => setSheet(null)}
+        >
+          <div className="space-y-2">
+            {!data?.fished?.length ? (
+              <p className="py-8 text-center text-[12px] text-ash">
+                还没捞过瓶子。去海面上点一只，回一句话，那个人会收到。
+              </p>
+            ) : (
+              data.fished.map((b) => (
+                <div key={b.id} className="rounded-xl border border-gray-100 bg-white p-3">
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-ash">
+                    <span>{b.hiddenAt || b.removedAt ? '已隐藏' : b.reply ? '已回信' : '还没回信'}</span>
+                    <span>{timeAgo(b.fishedAt)}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-mist">
+                    {b.content}
+                  </p>
+                  {b.reply && (
+                    <p className="mt-2 border-l-2 border-amber-400/40 pl-2 text-[13px] leading-relaxed text-amber-700">
+                      {b.reply}
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {/* 捞到的瓶子：回复 / 放回海里 / 举报 */}
+      {caught && (
+        <Modal
+          title="捞到一只瓶子"
+          subtitle="来自一位陌生萤火虫"
+          size="sm"
+          icon={<Waves className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+          onClose={() => {
+            setCaught(null);
+            setReportOpen(false);
+          }}
+          footer={
+            replyDone ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCaught(null);
+                  setReportOpen(false);
+                }}
+                className="ff-btn ff-btn--primary ml-auto"
+              >
+                知道了
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(true)}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1 text-[11px] text-ash transition hover:text-rose-600"
+                >
+                  <Flag className="h-3 w-3" />
+                  举报
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaught(null);
+                    setReportOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] text-ash hover:text-mist"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  放回海里
+                </button>
+                <button
+                  type="button"
+                  onClick={reply}
+                  disabled={busy || !replyText.trim()}
+                  className="ff-btn ff-btn--primary ml-auto"
+                >
+                  {busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <MessageSquareQuote className="h-3.5 w-3.5" />
+                  )}
+                  回信
+                </button>
+              </>
+            )
+          }
+        >
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-mist">
+              {caught.content}
+            </p>
+          </div>
+
+          {replyDone ? (
+            <p className="mt-3 text-[12px] text-emerald-600">
+              回信已经送出去了。这只瓶子从海里消失了，对方会在「我丢的」里看到。
+            </p>
+          ) : (
+            <>
+              <textarea
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                maxLength={rules.maxLength}
+                rows={3}
+                placeholder="回一句什么？对方只会看到这句话，看不到你是谁。"
+                className="ff-field mt-3 w-full text-sm"
+              />
+            </>
+          )}
+        </Modal>
+      )}
+
+      {/* 举报：单独一层弹窗，压在「捞到的瓶子」上面 */}
+      {caught && reportOpen && (
+        <ReportDialog
+          title="举报这只瓶子"
+          subtitle="会送到管理员那里，对方看不到是谁报的"
+          types={REPORT_TYPES}
+          onSubmit={submitReport}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
+    </>
+  );
+
   if (variant === 'inline') {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-gray-50">
-        <div className="flex h-14 flex-shrink-0 items-center gap-3 border-b border-gray-100 bg-white px-4">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="返回"
-            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-600 text-white">
-            <Waves className="h-4 w-4" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-semibold text-gray-900">短句漂流瓶</h2>
-            <p className="truncate text-[11px] text-gray-400">写一句话丢进海里，等一个陌生人捞起来</p>
-          </div>
-        </div>
-        {body}
-        <div className="flex h-12 flex-shrink-0 items-center border-t border-gray-100 bg-white px-4 text-[11px] text-gray-400">
-          {data?.guest
-            ? '漂流瓶仅对注册用户开放'
-            : `今日可投 ${remainingThrows} 瓶 · 可捞 ${remainingFishes} 个`}
-        </div>
-      </div>
+      <>
+        {panelBody}
+        {sheets}
+      </>
     );
   }
 
   return (
-    <Modal
-      title="短句漂流瓶"
-      subtitle="写一句话丢进海里，等一个陌生人捞起来"
-      size="auto"
-      icon={<Waves className="w-[18px] h-[18px]" strokeWidth={1.7} />}
-      onClose={onClose}
-      footer={
-        <>
-          <span className="mr-auto text-[11px] text-ash">
-            {data?.guest
-              ? '漂流瓶仅对注册用户开放'
-              : `今日可投 ${remainingThrows} 瓶 · 可捞 ${remainingFishes} 个`}
-          </span>
-          <button type="button" onClick={onClose} className="ff-btn ff-btn--quiet">
+    <>
+      <Modal
+        title="短句漂流瓶"
+        subtitle="写一句话丢进海里，等一个陌生人捞起来"
+        size="lg"
+        icon={<Waves className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+        onClose={() => onClose?.()}
+        footer={
+          <button type="button" onClick={onClose} className="ff-btn ff-btn--quiet ml-auto">
             关 闭
           </button>
-        </>
-      }
-    >
-      {body}
-    </Modal>
+        }
+      >
+        {hall}
+      </Modal>
+      {sheets}
+    </>
   );
 }

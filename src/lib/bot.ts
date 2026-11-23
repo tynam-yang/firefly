@@ -99,68 +99,115 @@ for (const idiom of IDIOM_POOL) {
 }
 
 // 成语接龙状态：按会话保存，多人共玩一条龙
-type ChainState = { last: string; used: Set<string>; expiresAt: number };
-const chainGames = new Map<string, ChainState>();
+type ChainState = {
+  last: string;
+  used: Set<string>;
+  expiresAt: number;
+  // 本局专属的到期定时器：到点立即结束并播报，不依赖下一条消息
+  timer?: ReturnType<typeof setTimeout>;
+};
 // 无人响应超时：机器人出题后 3 分钟内没人接龙，本局自动结束
 const CHAIN_TTL = 3 * 60 * 1000; // 3 分钟
-// 巡检间隔：定时扫描超时会话，主动结束（不必等到下一位用户发言才惰性发现）
+// 巡检间隔：兜底扫描（定时器被系统吞掉/时钟跳变时保证仍会结束）
 const CHAIN_SWEEP_INTERVAL = 15 * 1000; // 15 秒
 
-// 单例巡检定时器：挂在 globalThis 上，避免热重载 / 多实例重复注册
-const chainSweepGlobal = globalThis as unknown as {
+/**
+ * 牌桌状态必须挂在 globalThis 上：
+ * 开发模式热更新、以及 Next 把 lib 打进多个 chunk 时，同一个文件可能有多份模块实例，
+ * 如果状态保存在模块作用域里，定时器扫到的是旧实例的 Map，新开的局永远扫不到，
+ * 于是表现为「只有用户再发一条消息，才惰性发现超时」。共用同一份存储才能根治。
+ */
+const chainGlobal = globalThis as unknown as {
+  __fireflyChainGames?: Map<string, ChainState>;
   __fireflyChainSweeper?: ReturnType<typeof setInterval>;
 };
 
-/**
- * 结束一局超时的接龙：清理内存状态，并让机器人在群里播报本局自动结束。
- * 主动巡检与惰性检查都走这里，保证两条路径行为一致。
- */
-function endTimedOutChain(conversationId: string) {
-  if (!chainGames.delete(conversationId)) return;
-  void (async () => {
-    try {
-      const settings = await getBotSettings();
-      if (!settings.enabled || !settings.games) return;
-      const bot = await ensureBotUser();
-      await prisma.message.create({
-        data: {
-          conversationId,
-          senderId: bot.id,
-          content: `成语接龙 3 分钟没人接，本局自动结束啦～想再玩说「成语接龙」。`,
-        },
-      });
-      await prisma.conversation
-        .update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
-        .catch(() => {});
-      publish({ type: 'message', conversationId });
-      publish({ type: 'conversation' });
-    } catch {
-      // 播报失败不影响状态清理
-    }
-  })();
+function chainStore(): Map<string, ChainState> {
+  if (!chainGlobal.__fireflyChainGames) chainGlobal.__fireflyChainGames = new Map();
+  return chainGlobal.__fireflyChainGames;
 }
 
-/**
- * 主动巡检超时的成语接龙：用定时任务而非纯惰性检查，
- * 保证"没人响应"时也能真正退出并给出反馈。
- */
-async function sweepExpiredChains() {
-  const now = Date.now();
-  const expired: string[] = [];
-  for (const [conversationId, state] of chainGames) {
-    if (state.expiresAt <= now) expired.push(conversationId);
+/** 播报「本局自动结束」：不写入任何玩家，只发一条机器人消息并广播 */
+async function announceChainTimeout(conversationId: string, last: string) {
+  try {
+    const settings = await getBotSettings();
+    if (!settings.enabled || !settings.games) return;
+    const bot = await ensureBotUser();
+    await prisma.message.create({
+      data: {
+        conversationId,
+        senderId: bot.id,
+        content: `成语接龙 3 分钟没人接，本局自动结束啦～上一个成语是「${last}」。想再玩说「成语接龙」。`,
+      },
+    });
+    await prisma.conversation
+      .update({ where: { id: conversationId }, data: { updatedAt: new Date() } })
+      .catch(() => {});
+    publish({ type: 'message', conversationId });
+    publish({ type: 'conversation' });
+  } catch {
+    // 播报失败不影响状态清理
   }
-  for (const conversationId of expired) endTimedOutChain(conversationId);
 }
 
-// 确保巡检定时器只启动一次（bot 模块被首次加载时惰性启动）
-function ensureChainSweeper() {
-  if (chainSweepGlobal.__fireflyChainSweeper) return;
-  chainSweepGlobal.__fireflyChainSweeper = setInterval(() => {
-    void sweepExpiredChains();
-  }, CHAIN_SWEEP_INTERVAL);
+/** 给一局挂上（或重置）到期定时器：每接一次龙都往后顺延 3 分钟 */
+function scheduleChainTimer(conversationId: string, state: ChainState) {
+  if (state.timer) clearTimeout(state.timer);
+  const delay = Math.max(0, state.expiresAt - Date.now());
+  const timer = setTimeout(() => finishChainOnTimeout(conversationId), delay);
   // 不阻止进程退出
-  chainSweepGlobal.__fireflyChainSweeper.unref?.();
+  timer.unref?.();
+  state.timer = timer;
+}
+
+/**
+ * 一局到点结束：先原子地从存储里摘掉（并发/巡检重复触发时只有第一个生效），
+ * 再让机器人主动播报。不依赖任何后续用户消息。
+ */
+function finishChainOnTimeout(conversationId: string) {
+  const store = chainStore();
+  const state = store.get(conversationId);
+  if (!state) return;
+  // 期间有人接上了龙（到期时间被顺延），重新挂定时器等下一轮
+  if (state.expiresAt > Date.now()) {
+    scheduleChainTimer(conversationId, state);
+    return;
+  }
+  store.delete(conversationId);
+  if (state.timer) {
+    clearTimeout(state.timer);
+    state.timer = undefined;
+  }
+  void announceChainTimeout(conversationId, state.last);
+}
+
+/** 结束一局（用户喊停 / 分出胜负 / 机器人接不上）：清状态并撤掉定时器 */
+function endChain(conversationId: string) {
+  const state = chainStore().get(conversationId);
+  if (state?.timer) clearTimeout(state.timer);
+  chainStore().delete(conversationId);
+}
+
+/** 接龙成功或换一个：刷新 3 分钟倒计时 */
+function touchChain(conversationId: string, state: ChainState) {
+  state.expiresAt = Date.now() + CHAIN_TTL;
+  scheduleChainTimer(conversationId, state);
+}
+
+/** 兜底巡检：定时器是主要路径，这里只处理漏网之鱼 */
+function sweepExpiredChains() {
+  const now = Date.now();
+  for (const [conversationId, state] of chainStore()) {
+    if (state.expiresAt <= now) finishChainOnTimeout(conversationId);
+  }
+}
+
+// 确保巡检定时器只启动一次（全局单例；回调读取的是 globalThis 上的牌桌，不会扫空）
+function ensureChainSweeper() {
+  if (chainGlobal.__fireflyChainSweeper) return;
+  chainGlobal.__fireflyChainSweeper = setInterval(sweepExpiredChains, CHAIN_SWEEP_INTERVAL);
+  // 不阻止进程退出
+  chainGlobal.__fireflyChainSweeper.unref?.();
 }
 
 // 脑筋急转弯
@@ -195,11 +242,11 @@ function pickFresh<T>(
 }
 
 function getChain(key: string) {
-  const state = chainGames.get(key);
+  const state = chainStore().get(key);
   if (!state) return null;
   if (state.expiresAt <= Date.now()) {
-    // 惰性发现超时也走统一的结束流程（清理 + 播报）
-    endTimedOutChain(key);
+    // 定时器被吞掉时的兜底：用户下一条消息触发，同样走统一的结束流程（清理 + 播报）
+    finishChainOnTimeout(key);
     return null;
   }
   return state;
@@ -217,7 +264,11 @@ function startChain(key: string) {
     used: new Set([last]),
     expiresAt: Date.now() + CHAIN_TTL,
   };
-  chainGames.set(key, state);
+  // 开局先清掉同会话的残留（含旧定时器），避免上一局的定时器把新局误杀
+  endChain(key);
+  chainStore().set(key, state);
+  // 开局即挂到期定时器：3 分钟没人接，机器人自己出来收尾
+  scheduleChainTimer(key, state);
   return state;
 }
 
@@ -846,7 +897,7 @@ export async function buildBotReply(
       return `${at}这里玩不了接龙，去萤火虫大群 @我 试试～`;
     }
     const state = startChain(conversationId);
-    return `${at}成语接龙开始！我先来：${state.last}\n请接一个「${state.last.slice(-1)}」字开头的四字成语～`;
+    return `${at}成语接龙开始！我先来：${state.last}\n请接一个「${state.last.slice(-1)}」字开头的四字成语～（3 分钟没人接会自动结束）`;
   }
   // 结束接龙：停止、结束、取消等说法都可以
   if (
@@ -854,7 +905,7 @@ export async function buildBotReply(
     /(不玩了|不玩|别玩了|别接了|不接了|停止|停一下|停下|结束|结束吧|退出接龙|退出|取消|stop)/i.test(t)
   ) {
     if (!settings.games) return null;
-    chainGames.delete(conversationId);
+    endChain(conversationId);
     return `${at}好的，这局接龙结束～想再玩就说「成语接龙」。`;
   }
 
@@ -982,12 +1033,12 @@ export async function buildBotReply(
       const lastChar = chain.last.slice(-1);
       const next = nextChainIdiom(chain, lastChar);
       if (!next) {
-        chainGames.delete(conversationId);
+        endChain(conversationId);
         return `${at}「${lastChar}」字开头的成语我想不出新的啦，这局算你赢～\n再来一局说「成语接龙」～`;
       }
       chain.used.add(next);
       chain.last = next;
-      chain.expiresAt = Date.now() + CHAIN_TTL;
+      touchChain(conversationId, chain);
       return `${at}好，换一个：${next}\n轮到你了，请接「${next.slice(-1)}」字开头的成语～`;
     }
     if (idiom) {
@@ -1008,12 +1059,12 @@ export async function buildBotReply(
         : '';
       const next = nextChainIdiom(chain, idiom.slice(-1));
       if (!next) {
-        chainGames.delete(conversationId);
+        endChain(conversationId);
         return `${at}🎉 你赢了！${bonus}「${idiom.slice(-1)}」字开头的成语我接不上了。\n再来一局就说「成语接龙」～`;
       }
       chain.used.add(next);
       chain.last = next;
-      chain.expiresAt = Date.now() + CHAIN_TTL;
+      touchChain(conversationId, chain);
       return `${at}✅ 接得漂亮：${idiom}${bonus}\n我接：${next}\n轮到你了，请接「${next.slice(-1)}」字开头的成语～`;
     }
     // 接龙进行中，但输入不是四字成语时给个提示

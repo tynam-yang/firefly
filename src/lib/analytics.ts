@@ -26,7 +26,8 @@ export type AnalyticsEventName =
   | 'wish_report' // 许愿墙：举报
   | 'dating_create' // 相亲区：发布资料
   | 'dating_remove' // 相亲区：下架资料
-  | 'dating_comment'; // 相亲区：留言
+  | 'dating_comment' // 相亲区：留言
+  | 'dating_report'; // 相亲区：举报
 
 // 每人每天只记一次的事件：用于「人数」口径，避免刷新与连发消息放大
 const DAILY_UNIQUE = new Set<AnalyticsEventName>([

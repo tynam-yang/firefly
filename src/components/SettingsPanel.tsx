@@ -1,11 +1,11 @@
 'use client';
 
 // 个人设置：只放「入口开关」这类轻量偏好。
-// 关掉之后入口从侧栏消失（速聊按钮 / 漂流瓶 / 许愿墙），但不动已有数据，
+// 关掉之后入口从侧栏消失（速聊按钮 / 漂流瓶 / 许愿墙 / 相亲区），但不动已有数据，
 // 想找回来重新打开即可。
 
 import { useState } from 'react';
-import { HeartHandshake, Loader2, Settings2, Sparkles, Waves } from 'lucide-react';
+import { Heart, HeartHandshake, Loader2, Settings2, Sparkles, Waves } from 'lucide-react';
 import Modal from './Modal';
 import type { UiPrefKey, UiPrefs } from '@/lib/ui-prefs';
 
@@ -36,6 +36,13 @@ const ITEMS: {
     desc: '匿名留下一个小愿望，路过的人愿意就帮你一把。',
     tone: 'from-amber-400 to-orange-500',
     icon: HeartHandshake,
+  },
+  {
+    key: 'dating',
+    title: '相亲区',
+    desc: '贴一份交友资料，联系方式默认打码，你同意后才给到对方。',
+    tone: 'from-rose-400 to-pink-500',
+    icon: Heart,
   },
 ];
 

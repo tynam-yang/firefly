@@ -443,10 +443,23 @@ model AgreementAcceptance {
 model DatingProfile {
   id            String   @id @default(cuid())
   authorId      Int
-  name          String // 展示昵称（匿名，可与账号昵称不同）
-  gender        String   @default("unknown") // male / female / unknown
-  age           Int? // 年龄（可选）
-  intro         String // 自我介绍
+  name          String // 昵称（必填）
+  gender        String   @default("unknown") // male / female
+  birthMonth    String? // 出生年月，存 YYYY-MM，展示成 1981.3
+  hometown      String? // 籍贯（必填）
+  residence     String? // 居住地（必填）
+  education     String? // 学历（必填）
+  height        Int? // 身高 cm（必填）
+  weight        Int? // 体重 kg（必填）
+  occupation    String? // 职业（必填）
+  houseCar      String? // 房车情况（选填，空则显示「保密」）
+  income        String? // 年收入（选填）
+  maritalStatus String? // 婚姻状态（必填）
+  family        String? // 家庭情况（选填）
+  intro         String // 自我描述（必填）
+  criteria      String? // 择偶标准（必填）
+  // 联系方式可见性：public 公开 / request 同意后可见 / secret 保密（空联系方式等同保密）
+  contactVisibility String @default("secret")
   wechat        String? // 微信号（隐匿）
   qq            String? // QQ 号（隐匿）
   phone         String? // 电话（隐匿）

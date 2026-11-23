@@ -46,6 +46,7 @@ import {
   TrendingUp,
   AlertTriangle,
   HeartHandshake,
+  Heart,
   ScrollText,
   RotateCcw,
   Eye,
@@ -373,6 +374,54 @@ type WishStats = {
   total: number;
 };
 
+type DatingItem = {
+  id: string;
+  name: string;
+  gender: string;
+  birthMonth: string | null;
+  age: number | null;
+  hometown: string | null;
+  residence: string | null;
+  education: string | null;
+  height: number | null;
+  weight: number | null;
+  occupation: string | null;
+  maritalStatus: string | null;
+  intro: string;
+  criteria: string | null;
+  contactVisibility: string;
+  hasContact?: boolean;
+  photoList: string[];
+  status: 'open' | 'removed';
+  createdAt: string;
+  reportCount: number;
+  hiddenAt: string | null;
+  removedAt: string | null;
+  removedReason: string | null;
+  approvedContacts: number;
+  reportTotal: number;
+  commentTotal: number;
+  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
+  reports: { reporterId: number; reason: string; createdAt: string }[];
+  comments: { authorId: number; content: string; createdAt: string }[];
+};
+
+type DatingStats = {
+  open: number;
+  todayCreated: number;
+  pending: number;
+  removed: number;
+  comments: number;
+  contactRequests: number;
+  total: number;
+};
+
+const DATING_GENDER_LABEL: Record<string, string> = {
+  male: '男',
+  female: '女',
+  unknown: '保密',
+};
+
 type AgreementVersionRow = {
   version: number;
   title: string;
@@ -477,7 +526,7 @@ const BOT_FEATURES: {
   {
     key: 'games',
     label: '成语接龙 / 脑筋急转弯 / 笑话',
-    desc: '群内接龙与猜谜游戏，说「停止」可结束接龙',
+    desc: '群内接龙与猜谜游戏，3 分钟无人接自动结束，说「停止」可提前结束',
     icon: Gamepad2,
   },
   {
@@ -585,6 +634,7 @@ export default function AdminPage() {
     | 'words'
     | 'drift'
     | 'wish'
+    | 'dating'
     | 'agreement'
     | 'bot'
   >('users');
@@ -614,6 +664,18 @@ export default function AdminPage() {
   const [wishQ, setWishQ] = useState('');
   const [wishPage, setWishPage] = useState(1);
   const [loadingWish, setLoadingWish] = useState(false);
+
+  // 相亲区监管：与上面两个同一套交互，多一列「已同意的联系方式申请」
+  const [dating, setDating] = useState<{
+    stats: DatingStats;
+    items: DatingItem[];
+    page: number;
+  } | null>(null);
+  const [datingStatus, setDatingStatus] = useState<'all' | 'open' | 'removed'>('all');
+  const [datingPending, setDatingPending] = useState(false);
+  const [datingQ, setDatingQ] = useState('');
+  const [datingPage, setDatingPage] = useState(1);
+  const [loadingDating, setLoadingDating] = useState(false);
 
   // 协议管理：两份协议各自版本化，保存即追加新版本
   const [agreements, setAgreements] = useState<AgreementDoc[] | null>(null);
@@ -1111,6 +1173,7 @@ export default function AdminPage() {
       | 'words'
       | 'drift'
       | 'wish'
+      | 'dating'
       | 'agreement'
       | 'bot',
   ) {
@@ -1121,6 +1184,7 @@ export default function AdminPage() {
     else if (next === 'words') loadBlockedWords();
     else if (next === 'drift') loadDrift(1);
     else if (next === 'wish') loadWish(1);
+    else if (next === 'dating') loadDating(1);
     else if (next === 'agreement') loadAgreements();
     else if (next === 'bot') loadBot();
     else {
@@ -1272,6 +1336,69 @@ export default function AdminPage() {
     }
     flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
     await Promise.all([loadWish(wishPage), loadStats()]);
+  }
+
+  async function loadDating(
+    page = datingPage,
+    status = datingStatus,
+    pendingOnly = datingPending,
+    q = datingQ,
+  ) {
+    setLoadingDating(true);
+    const params = new URLSearchParams({
+      status,
+      page: String(page),
+      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(q ? { q } : {}),
+    });
+    const res = await fetch(`/api/admin/dating?${params.toString()}`);
+    if (handleUnauthorized(res)) {
+      setLoadingDating(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingDating(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载相亲区失败');
+      return;
+    }
+    setDating({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
+    setDatingPage(page);
+    setDatingStatus(status);
+    setDatingPending(pendingOnly);
+    setDatingQ(q);
+  }
+
+  async function datingAction(id: string, action: 'remove' | 'restore') {
+    const res = await fetch('/api/admin/dating', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action }),
+    });
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash('error', data.error ?? '操作失败');
+      return;
+    }
+    flash('success', action === 'remove' ? '已下架，资料与举报记录都保留' : '已恢复展示');
+    await loadDating(datingPage);
+  }
+
+  async function datingBanAuthor(authorId: number, name: string) {
+    const res = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: authorId, banned: true }),
+    });
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '封禁失败');
+      return;
+    }
+    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
+    await Promise.all([loadDating(datingPage), loadStats()]);
   }
 
   async function loadBot() {
@@ -1702,6 +1829,22 @@ export default function AdminPage() {
             {wish && wish.stats.pending > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
                 {wish.stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('dating')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'dating'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Heart className="w-4 h-4" />
+            相亲区
+            {dating && dating.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {dating.stats.pending}
               </span>
             )}
           </button>
@@ -3418,6 +3561,257 @@ export default function AdminPage() {
                   <button
                     onClick={() => loadWish(wishPage + 1)}
                     disabled={wishPage * 20 >= wish.stats.total || loadingWish}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'dating' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Heart className="w-4 h-4 text-rose-500" />
+                  <h3 className="font-bold text-gray-900">相亲区监管</h3>
+                  <span className="text-[11px] text-gray-400">
+                    联系方式默认打码，下架不删记录
+                  </span>
+                </div>
+                <button
+                  onClick={() => loadDating(datingPage)}
+                  disabled={loadingDating}
+                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  {loadingDating ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+                {[
+                  ['展示中', dating?.stats.open ?? 0, 'text-rose-600'],
+                  ['今日发布', dating?.stats.todayCreated ?? 0, 'text-sky-600'],
+                  ['留言总数', dating?.stats.comments ?? 0, 'text-emerald-600'],
+                  ['联系方式申请', dating?.stats.contactRequests ?? 0, 'text-violet-600'],
+                  ['待处理', dating?.stats.pending ?? 0, 'text-rose-600'],
+                  ['已下架', dating?.stats.removed ?? 0, 'text-gray-500'],
+                ].map(([label, value, tone]) => (
+                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
+                    <div className="text-[11px] text-gray-500">{label}</div>
+                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['open', '展示中'],
+                    ['removed', '已下架'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadDating(1, value, datingPending, datingQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      datingStatus === value
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => loadDating(1, datingStatus, !datingPending, datingQ)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                  datingPending
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
+                }`}
+              >
+                只看待处理
+              </button>
+              <div className="ml-auto flex items-center gap-2">
+                <input
+                  value={datingQ}
+                  onChange={(e) => setDatingQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadDating(1, datingStatus, datingPending, datingQ);
+                  }}
+                  placeholder="搜索昵称或简介"
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-44 focus:outline-none focus:border-amber-300"
+                />
+                <button
+                  onClick={() => loadDating(1, datingStatus, datingPending, datingQ)}
+                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                >
+                  搜索
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
+              {loadingDating && !dating ? (
+                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
+              ) : !dating?.items.length ? (
+                <div className="p-8 text-center text-sm text-gray-400">
+                  {datingPending ? '没有待处理的资料' : '没有符合条件的资料'}
+                </div>
+              ) : (
+                dating.items.map((item) => (
+                  <div key={item.id} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-gray-900">{item.name}</span>
+                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
+                            {DATING_GENDER_LABEL[item.gender] ?? '保密'}
+                            {item.age ? ` · ${item.age}岁` : ''}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-gray-500">
+                          {[
+                            item.birthMonth?.replace('-', '.'),
+                            item.hometown,
+                            item.residence,
+                            item.education,
+                            item.height ? `${item.height}cm` : '',
+                            item.weight ? `${item.weight}kg` : '',
+                            item.occupation,
+                            item.maritalStatus,
+                            `联系方式：${
+                              item.contactVisibility === 'public'
+                                ? '公开'
+                                : item.contactVisibility === 'request'
+                                  ? '申请可见'
+                                  : '保密'
+                            }`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        <p className="mt-1.5 text-sm text-gray-900 break-words whitespace-pre-wrap">
+                          {item.intro}
+                        </p>
+                        {item.criteria && (
+                          <p className="mt-1 text-[12px] text-gray-600 break-words whitespace-pre-wrap">
+                            择偶标准：{item.criteria}
+                          </p>
+                        )}
+                        {item.photoList.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {item.photoList.map((ph) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={ph}
+                                src={ph}
+                                alt=""
+                                className="h-14 w-14 rounded-lg object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                          <span>
+                            作者：{item.author?.name ?? '已注销'}
+                            {item.author ? `（#${item.author.id}）` : ''}
+                            {item.author?.banned && (
+                              <span className="ml-1 text-rose-600">已封禁</span>
+                            )}
+                          </span>
+                          <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
+                          <span
+                            className={
+                              item.removedAt
+                                ? 'text-gray-500'
+                                : item.hiddenAt
+                                  ? 'text-rose-600'
+                                  : 'text-rose-500'
+                            }
+                          >
+                            {item.removedAt
+                              ? `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`
+                              : item.hiddenAt
+                                ? '举报过多已隐藏'
+                                : '展示中'}
+                          </span>
+                          <span>{item.commentTotal} 条留言</span>
+                          <span>同意联系方式 {item.approvedContacts}</span>
+                          {item.reportCount > 0 && (
+                            <span className="text-rose-600">举报 {item.reportCount}</span>
+                          )}
+                        </div>
+                        {item.comments.length > 0 && (
+                          <div className="mt-2 space-y-1 border-l-2 border-rose-300 pl-2 text-[12px] text-gray-600">
+                            {item.comments.map((c, i) => (
+                              <div key={i} className="break-words">
+                                留言：{c.content}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {item.reports.length > 0 && (
+                          <div className="mt-1 text-[11px] text-rose-500">
+                            举报理由：{item.reports.map((r) => r.reason).join('、')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.removedAt ? (
+                          <button
+                            onClick={() => datingAction(item.id, 'restore')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                          >
+                            恢复
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => datingAction(item.id, 'remove')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
+                          >
+                            下架
+                          </button>
+                        )}
+                        {item.author && !item.author.banned && (
+                          <button
+                            onClick={() => datingBanAuthor(item.author!.id, item.author!.name)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                          >
+                            封禁作者
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {dating && dating.stats.total > 20 && (
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span>
+                  共 {dating.stats.total} 条 · 第 {dating.page} 页
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => loadDating(Math.max(1, datingPage - 1))}
+                    disabled={datingPage <= 1 || loadingDating}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    onClick={() => loadDating(datingPage + 1)}
+                    disabled={datingPage * 20 >= dating.stats.total || loadingDating}
                     className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
                   >
                     下一页

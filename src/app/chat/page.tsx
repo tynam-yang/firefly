@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import Modal from '@/components/Modal';
-import NightCard from '@/components/NightCard';
+import NightScreen from '@/components/NightScreen';
 import DriftBottlePanel from '@/components/DriftBottlePanel';
 import WishWallPanel from '@/components/WishWallPanel';
 import DatingPanel from '@/components/DatingPanel';
@@ -1838,25 +1838,12 @@ export default function ChatPage() {
       .catch(() => {});
   }
 
-  // 漂流瓶入口的副标题：只说自己的事，不暴露池子里有多少瓶子
-  function driftHint(): string {
-    if (user?.isGuest) return '投瓶、捞瓶';
-    if (driftUnseen > 0) return `${driftUnseen} 封回信还没看`;
-    return '写一句话，等陌生人捞起';
-  }
-
-  // 许愿墙入口的副标题（同样不提墙上总量）
-  function wishHint(): string {
-    if (user?.isGuest) return '许愿、帮忙';
-    if (wishUnseen > 0) return `${wishUnseen} 条回应还没看`;
-    return '匿名留个愿望，等路过的人';
-  }
-
-  // 相亲区入口的副标题
-  function datingHint(): string {
-    if (user?.isGuest) return '认识新朋友';
-    if (datingUnseen > 0) return `${datingUnseen} 个申请待处理`;
-    return '发布资料，认识新朋友';
+  // 打开功能面板时，桌面端保留左侧会话列表（面板就在右侧展示）；
+  // 移动端侧栏是整屏抽屉，不收起来就看不到面板，所以只在窄屏收起。
+  function closeDrawerOnMobile() {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+      setSidebarOpen(false);
+    }
   }
 
   // 保存单个入口开关：先乐观更新，失败再回滚 —— 开关按下去要立刻有反应
@@ -1867,6 +1854,7 @@ export default function ChatPage() {
     if (!value) {
       if (key === 'drift') setShowDrift(false);
       if (key === 'wish') setShowWish(false);
+      if (key === 'dating') setShowDating(false);
     }
 
     try {
@@ -2123,28 +2111,14 @@ export default function ChatPage() {
 
   return (
     <div className="night-ui night-shell h-dvh flex relative">
-      {/* 下班禁用遮罩：一张可截图分享的归林卡片 */}
+      {/* 下班禁用遮罩：一屏夜林 + 一张可截图分享的归林卡片 */}
       {disabled && (
-        <div className="absolute inset-0 z-50 disabled-overlay overflow-y-auto text-mist">
-          <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">
-            {nightCard ? (
-              <NightCard
-                people={nightCard.people}
-                messages={nightCard.messages}
-                line={nightCard.line}
-                dateLabel={nightCard.dateLabel}
-                nextLabel={formatNextLamp(nextChangeAt, workStart.replace(/^0/, ''))}
-              />
-            ) : (
-              <div className="aspect-[3/4] w-[min(78vw,340px)] animate-pulse rounded-[26px] bg-white/[0.06] ring-1 ring-white/10 sm:w-[360px]" />
-            )}
-
-            <div className="mt-5 text-center text-[11px] leading-relaxed text-ash">
-              工具仅限上班时间（{workStart}-{workEnd}）可用<br />
-              现在是下班时间，请好好陪陪家人~
-            </div>
-          </div>
-        </div>
+        <NightScreen
+          card={nightCard}
+          nextLabel={formatNextLamp(nextChangeAt, workStart.replace(/^0/, ''))}
+          workStart={workStart}
+          workEnd={workEnd}
+        />
       )}
 
       {/* 侧边栏 */}
@@ -2157,9 +2131,17 @@ export default function ChatPage() {
       )}
 
       <aside
-        style={{ '--sw': `${sidebarWidth}px` } as React.CSSProperties}
+        style={
+          {
+            '--sw': `${sidebarWidth}px`,
+            // 收起时用内联宽度：工具类在模板字符串里有可能没被 Tailwind 扫到；
+            // max-width 没有过渡，能立刻把抽屉收干净，不会卡在中途挡住大厅
+            width: sidebarOpen ? undefined : 0,
+            maxWidth: sidebarOpen ? undefined : 0,
+          } as React.CSSProperties
+        }
         className={`${
-          sidebarOpen ? 'w-full md:w-[var(--sw)]' : 'w-0'
+          sidebarOpen ? 'w-full md:w-[var(--sw)]' : 'w-[0px]'
         } fixed md:relative inset-y-0 left-0 z-30 md:z-auto ${
           resizing ? '' : 'transition-[width] duration-300 ease-out'
         } bg-white border-r border-gray-100 flex flex-col overflow-hidden flex-shrink-0`}
@@ -2486,18 +2468,24 @@ export default function ChatPage() {
           ))}
         </div>
 
-        {/* 漂流瓶 / 许愿墙入口：常驻在会话列表下方，像两条「特殊会话」。
+        {/* 漂流瓶 / 许愿墙 / 相亲区入口：常驻在会话列表下方，像几条「特殊会话」。
             不排进会话列表、不跟着列表滚动，位置稳定才不会被消息顶走。
-            被用户在「设置」里关掉时整块收起，两个都关就不占位置。 */}
-        {(prefs.drift || prefs.wish) && (
+            被用户在「设置」里关掉时整块收起，全部关掉就不占位置。 */}
+        {(prefs.drift || prefs.wish || prefs.dating) && (
           <div className="mt-1 space-y-1.5 border-t border-gray-100 px-3 pb-2 pt-2.5">
             {prefs.drift && (
               <button
                 type="button"
                 onClick={() => {
-                  setShowDrift(true);
-                  setShowWish(false);
-                  setSidebarOpen(false);
+                  // 再次点击同一入口则收起，否则切到该面板
+                  if (showDrift) {
+                    setShowDrift(false);
+                  } else {
+                    setShowDrift(true);
+                    setShowWish(false);
+                    setShowDating(false);
+                    closeDrawerOnMobile();
+                  }
                   refreshDriftBadge();
                 }}
                 aria-haspopup="dialog"
@@ -2516,9 +2504,6 @@ export default function ChatPage() {
                       </span>
                     )}
                   </div>
-                  <p className="ff-side-entry__sub mt-0.5 truncate text-[11px]">
-                    {driftHint()}
-                  </p>
                 </div>
                 {user.isGuest && (
                   <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
@@ -2532,9 +2517,14 @@ export default function ChatPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setShowWish(true);
-                  setShowDrift(false);
-                  setSidebarOpen(false);
+                  if (showWish) {
+                    setShowWish(false);
+                  } else {
+                    setShowWish(true);
+                    setShowDrift(false);
+                    setShowDating(false);
+                    closeDrawerOnMobile();
+                  }
                   refreshWishBadge();
                 }}
                 aria-haspopup="dialog"
@@ -2553,9 +2543,45 @@ export default function ChatPage() {
                       </span>
                     )}
                   </div>
-                  <p className="ff-side-entry__sub mt-0.5 truncate text-[11px]">
-                    {wishHint()}
-                  </p>
+                </div>
+                {user.isGuest && (
+                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                    需注册
+                  </span>
+                )}
+              </button>
+            )}
+
+            {prefs.dating && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (showDating) {
+                    setShowDating(false);
+                  } else {
+                    setShowDating(true);
+                    setShowDrift(false);
+                    setShowWish(false);
+                    closeDrawerOnMobile();
+                  }
+                  refreshDatingBadge();
+                }}
+                aria-haspopup="dialog"
+                data-active={showDating}
+                className="ff-side-entry ff-side-entry--rose flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+              >
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-rose-400 to-pink-500 text-white">
+                  <Heart className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">相亲区</span>
+                    {datingUnseen > 0 && (
+                      <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-medium text-white">
+                        {datingUnseen > 99 ? '99+' : datingUnseen}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 {user.isGuest && (
                   <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
@@ -2695,7 +2721,6 @@ export default function ChatPage() {
               refreshDriftBadge();
             }}
             onUnseenChange={setDriftUnseen}
-            initialTab={driftUnseen > 0 ? 'mine' : 'pool'}
           />
         )}
         {showWish && (
@@ -2706,11 +2731,16 @@ export default function ChatPage() {
               refreshWishBadge();
             }}
             onUnseenChange={setWishUnseen}
-            initialTab={wishUnseen > 0 ? 'mine' : 'wall'}
+          />
+        )}
+        {showDating && (
+          <DatingPanel
+            variant="inline"
+            onPendingChange={setDatingUnseen}
           />
         )}
 
-        {!showDrift && !showWish && (
+        {!showDrift && !showWish && !showDating && (
         <>
         {/* 顶部 */}
         <header className="h-14 md:h-16 bg-white border-b border-gray-100 px-3 md:px-6 flex items-center justify-between gap-2 flex-shrink-0">

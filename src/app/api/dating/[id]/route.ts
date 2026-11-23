@@ -7,18 +7,17 @@ import {
   DATING,
   datingDetail,
   datingRejected,
+  datingInputRejected,
   datingTextRejected,
   datingUser,
   inspectDatingText,
-  isDatingGender,
   myRequestStatus,
-  sanitizeContacts,
-  sanitizePhotos,
+  readDatingProfile,
 } from '@/lib/dating';
 
 const CHANNEL = { id: 'dating', name: '相亲区' } as const;
 
-// 详情：主人可见联系方式与申请状态；申请人按同意情况看联系方式
+// 详情：主人可见联系方式与申请状态；公开的直接给，申请可见的按同意状态给
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const guard = await datingUser();
   if (datingRejected(guard)) {
@@ -62,41 +61,52 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: '请求格式不正确' }, { status: 400 });
   }
 
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const intro = typeof body.intro === 'string' ? body.intro : '';
-  const gender = isDatingGender(body.gender) ? body.gender : 'unknown';
-  const ageRaw = body.age === undefined || body.age === null ? null : Number(body.age);
-  const age =
-    ageRaw !== null && Number.isInteger(ageRaw) && ageRaw >= 18 && ageRaw <= 99 ? ageRaw : null;
-
-  if (name.length < DATING.nameMin || name.length > DATING.nameMax) {
-    return NextResponse.json(
-      { error: `展示昵称需 ${DATING.nameMin}–${DATING.nameMax} 个字` },
-      { status: 400 },
-    );
+  const parsed = readDatingProfile(body as Record<string, unknown>);
+  if (datingInputRejected(parsed)) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
-
-  const contacts = sanitizeContacts(body.contacts);
-  const photos = sanitizePhotos(body.photos);
+  const input = parsed.data;
 
   const customWords = await getCustomBlockedWords();
-  const inspected = inspectDatingText(intro, customWords);
-  if (datingTextRejected(inspected)) {
-    return rejectPublicContent(req, user, intro, inspected, CHANNEL, '编辑');
+  const intro = inspectDatingText(input.intro, customWords, {
+    min: DATING.introMin,
+    max: DATING.introMax,
+  });
+  if (datingTextRejected(intro)) {
+    return rejectPublicContent(req, user, input.intro, intro, CHANNEL, '编辑');
+  }
+  const criteria = inspectDatingText(input.criteria, customWords, {
+    min: DATING.criteriaMin,
+    max: DATING.criteriaMax,
+  });
+  if (datingTextRejected(criteria)) {
+    return rejectPublicContent(req, user, input.criteria, criteria, CHANNEL, '编辑');
   }
 
   await prisma.datingProfile.update({
     where: { id },
     data: {
-      name,
-      gender,
-      age,
-      intro: inspected.content,
-      wechat: contacts.wechat,
-      qq: contacts.qq,
-      phone: contacts.phone,
-      email: contacts.email,
-      photos: JSON.stringify(photos),
+      name: input.name,
+      gender: input.gender,
+      birthMonth: input.birthMonth,
+      hometown: input.hometown,
+      residence: input.residence,
+      education: input.education,
+      height: input.height,
+      weight: input.weight,
+      occupation: input.occupation,
+      houseCar: input.houseCar,
+      income: input.income,
+      maritalStatus: input.maritalStatus,
+      family: input.family,
+      intro: intro.content,
+      criteria: criteria.content,
+      contactVisibility: input.contactVisibility,
+      wechat: input.contacts.wechat,
+      qq: input.contacts.qq,
+      phone: input.contacts.phone,
+      email: input.contacts.email,
+      photos: JSON.stringify(input.photos),
     },
   });
 
