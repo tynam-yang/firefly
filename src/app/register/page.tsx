@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Check } from 'lucide-react';
 import PasswordInput from '@/components/PasswordInput';
 import IcpFooter from '@/components/IcpFooter';
 import ThemeToggle from '@/components/ThemeToggle';
 import { generateRandomName } from '@/lib/guest';
 import { getClientInfo } from '@/lib/client-info';
 import { validatePhone, validatePassword } from '@/lib/validate';
+import { AGREEMENT_LINKS } from '@/lib/agreement-meta';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -20,10 +21,18 @@ export default function RegisterPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const submittingRef = useRef(false);
-  // 游客身份：有值时走「原地升级」，保留同一个账号与全部历史数据
+  // 游客身份：有值时可以选择「保留」（原地升级）或「不保留」（注册成新用户）
   const [upgrade, setUpgrade] = useState<{ name: string; days: number } | null>(null);
+  // 是否保留游客身份：默认勾选，取消即按全新用户注册
+  const [keepIdentity, setKeepIdentity] = useState(true);
   // 身份判断完成前不允许提交，避免游客抢在判断之前被当成新用户注册（会丢历史数据）
   const [checkingUpgrade, setCheckingUpgrade] = useState(true);
+  // 提交时用哪个接口：勾选保留走原地升级，否则走普通注册
+  const useUpgrade = !!upgrade && keepIdentity;
+  // 协议同意：默认不勾选，注册必须主动勾选（不做默认勾选，避免「被同意」）
+  const [agreed, setAgreed] = useState(false);
+  const [agreeMissing, setAgreeMissing] = useState(false);
+  const agreeRef = useRef<HTMLInputElement | null>(null);
 
   // 随机昵称放到挂载后生成，避免预渲染阶段读取 Math.random() 导致构建报错
   useEffect(() => {
@@ -61,6 +70,14 @@ export default function RegisterPage() {
     };
   }, []);
 
+  // 勾选框切换：取消保留时，如果昵称还是游客名，换一个，避免新账号沿用旧代号
+  function changeKeepIdentity(next: boolean) {
+    setKeepIdentity(next);
+    if (!next && upgrade && name === upgrade.name) {
+      setName(generateRandomName());
+    }
+  }
+
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     if (submittingRef.current || checkingUpgrade) return;
@@ -79,16 +96,22 @@ export default function RegisterPage() {
       setError(passwordError);
       return;
     }
+    if (!agreed) {
+      setAgreeMissing(true);
+      setError('请先阅读并勾选同意《平台服务协议》和《隐私协议》');
+      agreeRef.current?.focus();
+      return;
+    }
 
     submittingRef.current = true;
     setError('');
     setLoading(true);
 
     try {
-      const res = await fetch(upgrade ? '/api/auth/upgrade' : '/api/auth/register', {
+      const res = await fetch(useUpgrade ? '/api/auth/upgrade' : '/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, realName, password, name, ...getClientInfo() }),
+        body: JSON.stringify({ phone, realName, password, name, agree: agreed, ...getClientInfo() }),
       });
       const data = await res.json().catch(() => ({}));
 
@@ -131,23 +154,6 @@ export default function RegisterPage() {
 
         {/* 右侧：注册表单 */}
         <div className="auth-body">
-          {/* 游客升级：强调「保留身份」而不是「重新注册」 */}
-          {upgrade && (
-            <div className="mb-5 rounded-xl border border-flame/30 bg-flame/10 px-4 py-3.5">
-              <p className="text-sm leading-relaxed text-mist">
-                <span className="block">
-                  {upgrade.days >= 1
-                    ? `你已用「${upgrade.name}」聊了 ${upgrade.days} 天`
-                    : `你正在用「${upgrade.name}」以游客身份聊天`}
-                </span>
-                <span className="block text-flame">注册即可留住这个身份</span>
-              </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-ash">
-                消息、已加入的群和私聊都会原样保留，不用重新开始。
-              </p>
-            </div>
-          )}
-
           {/* 移动端标题 */}
           <div className="md:hidden text-center mb-6">
             <div className="inline-flex items-center justify-center w-12 h-12 mb-3">
@@ -159,6 +165,33 @@ export default function RegisterPage() {
           </div>
 
           <form onSubmit={handleRegister} noValidate className="space-y-4">
+            {/* 游客注册：用勾选框决定要不要保留当前身份（默认保留） */}
+            {upgrade && (
+              <label className="auth-check">
+                <input
+                  type="checkbox"
+                  checked={keepIdentity}
+                  onChange={(e) => changeKeepIdentity(e.target.checked)}
+                  disabled={loading}
+                />
+                <span className="auth-check__box" aria-hidden="true">
+                  <Check className="h-3 w-3" strokeWidth={3} />
+                </span>
+                <span className="min-w-0">
+                  <span className="auth-check__title">
+                    {keepIdentity
+                      ? `保留「${upgrade.name}」这个身份`
+                      : '以新用户身份注册'}
+                  </span>
+                  <span className="auth-check__desc">
+                    {keepIdentity
+                      ? '游客期间的消息、群和私聊都会一起带过来。'
+                      : '会创建一个全新账号，之前的游客消息不会带过来。'}
+                  </span>
+                </span>
+              </label>
+            )}
+
             <div>
               <label className="auth-label" htmlFor="reg-phone">
                 手机号
@@ -224,16 +257,60 @@ export default function RegisterPage() {
               />
             </div>
 
+            {/* 协议同意：必须勾选才能注册，两个链接都在新窗口打开，不打断填写 */}
+            <label
+              className="auth-check auth-check--agree"
+              data-invalid={agreeMissing && !agreed ? 'true' : undefined}
+            >
+              <input
+                ref={agreeRef}
+                type="checkbox"
+                checked={agreed}
+                onChange={(e) => {
+                  setAgreed(e.target.checked);
+                  if (e.target.checked) {
+                    setAgreeMissing(false);
+                    setError('');
+                  }
+                }}
+                disabled={loading}
+                aria-describedby="reg-agree-desc"
+              />
+              <span className="auth-check__box" aria-hidden="true">
+                <Check className="h-3 w-3" strokeWidth={3} />
+              </span>
+              <span className="min-w-0">
+                <span className="auth-check__title">我已阅读并同意以下两份协议</span>
+                <span className="auth-check__desc" id="reg-agree-desc">
+                  {AGREEMENT_LINKS.map((item, index) => (
+                    <span key={item.kind}>
+                      {index > 0 && '和'}
+                      <a
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className="auth-check__link"
+                      >
+                        {item.label}
+                      </a>
+                    </span>
+                  ))}
+                  ，点击可在新窗口阅读。
+                </span>
+              </span>
+            </label>
+
             {error && <div className="auth-error">{error}</div>}
 
             <button type="submit" disabled={loading || checkingUpgrade} className="btn-flame">
               {checkingUpgrade
                 ? '读取身份中…'
                 : loading
-                  ? upgrade
+                  ? useUpgrade
                     ? '保存中…'
                     : '注册中…'
-                  : upgrade
+                  : useUpgrade
                     ? '留住这个身份'
                     : '创建并点亮萤火'}
             </button>

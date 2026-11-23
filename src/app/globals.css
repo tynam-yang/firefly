@@ -425,6 +425,129 @@ a:focus-visible,
   margin-bottom: 0;
 }
 
+/* 注册页：是否保留游客身份（默认勾选） */
+.auth-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid var(--hair-strong);
+  background: rgba(6, 11, 8, 0.45);
+  cursor: pointer;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.auth-check:hover {
+  border-color: rgba(242, 193, 78, 0.4);
+}
+
+.auth-check input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.auth-check__box {
+  flex-shrink: 0;
+  margin-top: 1px;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--hair-strong);
+  background: rgba(255, 255, 255, 0.03);
+  color: #191207;
+  transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.auth-check__box svg {
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.auth-check input:checked + .auth-check__box {
+  border-color: rgba(242, 193, 78, 0.7);
+  background: linear-gradient(135deg, #f7d98b 0%, #f2c14e 55%, #dfa93b 100%);
+}
+
+.auth-check input:checked + .auth-check__box svg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.auth-check input:focus-visible + .auth-check__box {
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.24);
+}
+
+.auth-check__title {
+  display: block;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--mist);
+}
+
+.auth-check__desc {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  line-height: 1.55;
+  color: var(--ash);
+}
+
+/* 协议同意：文案里带链接，链接单独点击不触发勾选 */
+.auth-check--agree .auth-check__title {
+  font-size: 0.8125rem;
+  color: var(--mist-2);
+}
+
+.auth-check--agree .auth-check__desc {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+
+.auth-check__link {
+  color: var(--flame);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 193, 78, 0.35);
+  transition: text-decoration-color 160ms ease;
+}
+
+.auth-check__link:hover {
+  text-decoration-color: var(--flame);
+}
+
+/* 未勾选就提交：整块描红，明确指向问题所在 */
+.auth-check[data-invalid='true'] {
+  border-color: rgba(240, 139, 139, 0.65);
+  background: rgba(240, 139, 139, 0.06);
+}
+
+.auth-check[data-invalid='true'] .auth-check__box {
+  border-color: rgba(240, 139, 139, 0.7);
+}
+
+html[data-theme='light'] .auth-check {
+  background: #ffffff;
+  border-color: rgba(24, 43, 33, 0.16);
+}
+
+html[data-theme='light'] .auth-check:hover {
+  border-color: rgba(138, 95, 10, 0.4);
+}
+
+html[data-theme='light'] .auth-check__box {
+  background: #ffffff;
+  border-color: rgba(24, 43, 33, 0.22);
+}
+
 .auth-input {
   width: 100%;
   padding: 0.75rem 1rem;
@@ -1888,6 +2011,74 @@ html[data-theme='light'] .ff-switch[data-on='true']::after {
   transform: translateY(0);
 }
 
+/* 会话列表下方的功能入口（漂流瓶 / 许愿墙）。
+   不能用 bg-sky-50 / text-amber-900 这类工具类：暗色主题只重映射了 gray 系，
+   彩色系会原样保留，深色侧栏里就会突然亮出一块白卡。这里明暗各写一套。 */
+.ff-side-entry {
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.ff-side-entry__sub {
+  transition: color 160ms ease;
+}
+
+/* 漂流瓶：水色 */
+.ff-side-entry--sky {
+  background-color: #f1f8fd;
+  color: #0b3d5c;
+}
+.ff-side-entry--sky .ff-side-entry__sub {
+  color: #4b7d99;
+}
+.ff-side-entry--sky:hover {
+  background-color: #e4f3fd;
+}
+.ff-side-entry--sky[data-active='true'] {
+  background-color: #d8edfb;
+}
+
+/* 许愿墙：暖琥珀，和漂流瓶区分开，但不抢会话列表的注意力 */
+.ff-side-entry--amber {
+  background-color: #fdf7ea;
+  color: #6a4a08;
+}
+.ff-side-entry--amber .ff-side-entry__sub {
+  color: #8a6a2a;
+}
+.ff-side-entry--amber:hover {
+  background-color: #fbf0d9;
+}
+.ff-side-entry--amber[data-active='true'] {
+  background-color: #f8e8c6;
+}
+
+:root:not([data-theme='light']) .ff-side-entry--sky {
+  background-color: rgba(56, 189, 248, 0.1);
+  color: #d9ecf5;
+}
+:root:not([data-theme='light']) .ff-side-entry--sky .ff-side-entry__sub {
+  color: rgba(184, 220, 238, 0.66);
+}
+:root:not([data-theme='light']) .ff-side-entry--sky:hover {
+  background-color: rgba(56, 189, 248, 0.16);
+}
+:root:not([data-theme='light']) .ff-side-entry--sky[data-active='true'] {
+  background-color: rgba(56, 189, 248, 0.2);
+}
+
+:root:not([data-theme='light']) .ff-side-entry--amber {
+  background-color: rgba(242, 193, 78, 0.09);
+  color: #f0e2c2;
+}
+:root:not([data-theme='light']) .ff-side-entry--amber .ff-side-entry__sub {
+  color: rgba(240, 226, 194, 0.6);
+}
+:root:not([data-theme='light']) .ff-side-entry--amber:hover {
+  background-color: rgba(242, 193, 78, 0.15);
+}
+:root:not([data-theme='light']) .ff-side-entry--amber[data-active='true'] {
+  background-color: rgba(242, 193, 78, 0.19);
+}
+
 /* 归林分享卡：保存按钮不常驻。
    有指针的设备上只在 hover / 键盘聚焦时从卡片底部中间浮出，
    底下压一层由下往上的暗角，保证浅色卡片上按钮也读得清；
@@ -1955,4 +2146,173 @@ html[data-theme='light'] .ff-switch[data-on='true']::after {
   .ff-menu__item, .ff-menu__item svg, .ff-dialog__close { transition: none; }
   .ff-tooltip { transition: none; }
   .ff-night-card__hover, .ff-night-card__hover .ff-btn { transition: none; transform: none; }
+}
+
+/* ============================================================
+   协议阅读页（/agreement/[kind]）
+   正文由 Markdown 渲染，这里只负责排版：行宽、行高、章节层次
+   ============================================================ */
+.agreement-prose {
+  font-size: 15.5px;
+  line-height: 1.95;
+  color: var(--mist-2);
+  letter-spacing: 0.01em;
+  word-break: break-word;
+}
+
+.agreement-prose > *:first-child {
+  margin-top: 0;
+}
+
+.agreement-prose p {
+  margin: 1.05em 0;
+}
+
+.agreement-prose h2 {
+  margin: 2.6em 0 0.9em;
+  padding-top: 1.3em;
+  border-top: 1px solid var(--hair);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--mist);
+  scroll-margin-top: 84px;
+}
+
+.agreement-prose h3 {
+  margin: 1.9em 0 0.7em;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--mist);
+  scroll-margin-top: 84px;
+}
+
+.agreement-prose h4 {
+  margin: 1.5em 0 0.6em;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--mist);
+}
+
+.agreement-prose strong {
+  font-weight: 600;
+  color: var(--mist);
+}
+
+.agreement-prose em {
+  font-style: normal;
+  color: var(--flame);
+}
+
+.agreement-prose a {
+  color: var(--flame);
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 193, 78, 0.35);
+  text-underline-offset: 3px;
+}
+
+.agreement-prose a:hover {
+  text-decoration-color: var(--flame);
+}
+
+.agreement-prose ul,
+.agreement-prose ol {
+  margin: 1em 0;
+  padding-left: 1.2em;
+}
+
+/* Tailwind 的 preflight 会清掉列表样式，这里显式加回来 */
+.agreement-prose ul {
+  list-style: disc;
+}
+
+.agreement-prose ol {
+  list-style: decimal;
+}
+
+.agreement-prose li {
+  margin: 0.5em 0;
+  padding-left: 0.15em;
+}
+
+.agreement-prose li::marker {
+  color: var(--flame);
+}
+
+.agreement-prose li > ul,
+.agreement-prose li > ol {
+  margin: 0.4em 0;
+}
+
+.agreement-prose code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  font-size: 0.9em;
+}
+
+.agreement-prose hr {
+  margin: 2.2em 0;
+  border: 0;
+  border-top: 1px solid var(--hair);
+}
+
+/* 导读卡片：Markdown 里写成引用块，读起来就是「先看这几句」 */
+.agreement-prose blockquote {
+  margin: 1.6em 0;
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  border-left: 2px solid var(--flame);
+  background: var(--panel);
+}
+
+.agreement-prose blockquote p {
+  margin: 0.35em 0;
+}
+
+.agreement-prose blockquote > *:first-child {
+  margin-top: 0;
+}
+
+.agreement-prose blockquote > *:last-child {
+  margin-bottom: 0;
+}
+
+.agreement-prose blockquote ul,
+.agreement-prose blockquote ol {
+  margin: 0.5em 0 0;
+  padding-left: 1.05em;
+}
+
+.agreement-prose blockquote li {
+  margin: 0.35em 0;
+  font-size: 14.5px;
+  line-height: 1.8;
+}
+
+@media (max-width: 640px) {
+  .agreement-prose {
+    font-size: 15px;
+    line-height: 1.9;
+  }
+
+  .agreement-prose h2 {
+    font-size: 18px;
+    margin-top: 2.2em;
+  }
+}
+
+/* 协议页内锚点跳转：只在这一页启用平滑滚动，不影响聊天页的滚动节奏 */
+html:has(.agreement-page) {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.agreement-page) {
+    scroll-behavior: auto;
+  }
 }

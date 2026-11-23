@@ -3,8 +3,10 @@
 > English · [中文](README.md)
 
 > An online chat tool for the workplace — light up at sunrise, rest at sundown 🕯️
+>
+> Current version **v0.2.0**
 
-A lightweight, minimal team chat application with a "Night Forest Firefly" dark theme and a switchable daylight theme, featuring group chats, direct messages, guest identities, message replies, image sharing, user feedback and abuse reports, with a fully built-in admin dashboard.
+A lightweight, minimal team chat application with a "Night Forest Firefly" dark theme and a switchable daylight theme, featuring group chats, direct messages, guest identities, message replies, image sharing, drift bottles and a wishing wall, user feedback and abuse reports, with a fully built-in admin dashboard.
 
 ## ✨ Features
 
@@ -13,6 +15,9 @@ A lightweight, minimal team chat application with a "Night Forest Firefly" dark 
 - 💬 **Groups + DMs** — Create public / private groups with join approvals; private chats auto-created with unique pair constraints
 - 🖼️ **Rich Messages** — Image sharing (PNG / JPG / GIF / WEBP, ≤ 5MB), threaded message replies
 - 📢 **Unread / Pin** — Conversation list shows unread count, supports pinning and hiding (auto-restore when the other side sends a new message)
+- 🍾 **Drift Bottles** — Drop one line into the sea; whoever fishes it out makes it vanish from the pool, and replies arrive asynchronously. You never fish out your own bottle, unclaimed bottles sink after 7 days, and the pool size is never shown
+- 🌠 **Wishing Wall** — Leave one small wish anonymously (a song, some encouragement, a bit of advice); passers-by answer voluntarily and the author can mark it fulfilled. Wishes sink after 14 days without a reply, and the wall size is never shown
+- 🎚️ **Optional Entries** — "Settings" in the avatar menu hides random speed chat, drift bottles or the wishing wall; the choice follows the account, and hidden entries disappear from both the sidebar and the toolbar
 - 📝 **Feedback & Reports** — Logged-in users can submit feedback or report abusive content; admins review and reply
 - 🤖 **In-Group Bot** — Firefly Assistant: send check-in, heist, points, idiom-chain and riddle commands directly without @-mentioning it; mention it for small talk, time reporting, feature guide, issue collection and daily tips
 - 🪙 **Points System** — Earn points from check-ins and word/riddle games, gift points, daily heist, personal rank & leaderboard
@@ -259,7 +264,7 @@ The analytics board breaks the funnel apart: daily active users, new guests, gue
 | Feature | Description |
 |---|---|
 | Guest enter | No registration, random "adjective + 的 + noun" nickname, one-click join |
-| Sign in / up | Phone + real name sign-up, bcryptjs-hashed passwords |
+| Sign in / up | Phone + real name sign-up, bcryptjs-hashed passwords. Guests can tick whether to keep their current identity; unticking creates a brand-new account |
 | Forgot password | Reset by matching phone + real name |
 | Group chats | Create public (visible to everyone) or private groups with join approvals; owners can edit name, description, visibility and approval, and publish announcements |
 | Direct messages | Click an avatar to start a DM; each user pair maps to exactly one conversation |
@@ -270,9 +275,12 @@ The analytics board breaks the funnel apart: daily active users, new guests, gue
 | Points | Registered users start with 100 points; earn via check-ins/games/gifts, 5 heists per day; guests excluded |
 | Themes | One-click switch between "Night Forest Firefly" dark and daylight light; preference persisted with no first-paint flash |
 | Emoji & mentions | 88 built-in emojis; @-mention with member autocomplete |
+| Drift bottles | Registered users drop a one-liner into the sea; whoever fishes it out removes it from the pool and can reply asynchronously. You never fish your own bottle; uncaught bottles sink after 7 days. Neither the entry nor the panel reveals how many bottles are in the pool — only unread replies are badged |
+| Wishing wall | Registered users anonymously post a small wish (a song, encouragement, advice); anyone passing by may answer, once per wish per person. Authors can mark a wish fulfilled; unfulfilled wishes sink after 14 days. Neither the entry nor the panel reveals the total on the wall — only unread replies are badged |
 | Feedback & reports | Submit text + screenshots, view processing status in "My Records" |
 | Status indicator | Small dot next to the avatar shows work status; hover reveals countdown |
 | Profile | Edit nickname, avatar and gender (male / female / unknown, defaults to unknown) |
+| Settings | Hide the random speed-chat, drift-bottle and wishing-wall entries from the avatar menu; the preference is stored per account, and hidden entries disappear from the sidebar and toolbar |
 
 ### Admin
 
@@ -281,6 +289,8 @@ The analytics board breaks the funnel apart: daily active users, new guests, gue
 | User management | Numeric user IDs in the first column, filters (guest / registered, normal / banned), ban / unban / delete (also bans the IP) |
 | Group moderation | Ban groups, inspect members, delete conversations, publish announcements |
 | Message monitoring | Only "extreme" content raises alerts; mild profanity is auto-filtered |
+| Drift moderation | Pool / today's drops, catches, replies and pending counts; filter by status or text; take down or restore a bottle, ban its author; three reports auto-hide a bottle |
+| Wishing-wall moderation | On-wall / today's wishes, replies, fulfilled and pending counts; filter by status or text; read anonymous replies; take down or restore a wish, ban its author; three reports auto-hide it |
 | Feedback & reports | List view, image thumbnails, admin replies |
 | Login logs | Multi-dimensional capture — browser, IP, device, screen resolution, **login city** |
 | Bot settings | Master switch plus per-feature toggles: chat, games, points, feature guide, time report, issue collection, daily hint |
@@ -303,7 +313,7 @@ Statutory holidays and make-up workdays are listed in `HOLIDAY_RANGES` / `MAKEUP
 
 ## 📝 Database Models
 
-Core tables: `User` (numeric auto-increment ID, gender / points / super-admin flag), `Conversation`, `GroupMember`, `Message`, `PrivateMessage`, `PointLog`, `BlockedWord`, `BotConfig`, `Feedback`, `LoginLog`, `IpBan`, `ModerationAlert`.
+Core tables: `User` (numeric auto-increment ID, gender / points / super-admin flag / UI preferences), `Conversation`, `GroupMember`, `Message`, `PrivateMessage`, `PointLog`, `UserBlock`, `BlockedWord`, `BotConfig`, `Feedback`, `LoginLog`, `IpBan`, `ModerationAlert`, `AnalyticsEvent`, `DriftBottle` / `DriftBottleReport`, `Wish` / `WishReply` / `WishReport`.
 
 > User IDs were upgraded from cuid strings to numeric auto-increment (ID 1 is the super admin). For production migration see `scripts/migrate-user-id.mjs`; always back up `dev.db` before running it.
 

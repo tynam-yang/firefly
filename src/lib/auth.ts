@@ -24,6 +24,8 @@ export type AuthUser = {
   phone?: string;
   realName?: string;
   gender?: string;
+  // 界面偏好原始 JSON（客户端用 parseUiPrefs 解析），游客恒为空
+  uiPrefs?: string;
 };
 
 export async function createSession(userId: number, remember = false) {
@@ -85,6 +87,7 @@ export async function getSessionUser(): Promise<AuthUser | null> {
       phone: user.phone ?? undefined,
       realName: user.realName ?? undefined,
       gender: user.gender ?? 'unknown',
+      uiPrefs: user.uiPrefs ?? undefined,
     };
   } catch {
     return null;
@@ -132,6 +135,7 @@ function toAuthUser(user: {
   phone?: string | null;
   realName?: string | null;
   gender?: string | null;
+  uiPrefs?: string | null;
 }): AuthUser {
   return {
     id: user.id,
@@ -146,6 +150,7 @@ function toAuthUser(user: {
     phone: user.phone ?? undefined,
     realName: user.realName ?? undefined,
     gender: user.gender ?? 'unknown',
+    uiPrefs: user.uiPrefs ?? undefined,
   };
 }
 

@@ -43,8 +43,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '请选择图片文件' }, { status: 400 });
   }
 
-  // 聊天图片与头像共用上传接口：聊天图片需要额外做安全检测与压缩
-  const context = form?.get('context') === 'chat' ? 'chat' : 'avatar';
+  // 聊天图片与头像共用上传接口：聊天/相亲图片需要额外做安全检测与压缩
+  const context = form?.get('context') === 'chat' ? 'chat' : form?.get('context') === 'dating' ? 'dating' : 'avatar';
   const conversationId =
     typeof form?.get('conversationId') === 'string' ? String(form.get('conversationId')) : '';
 
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
   let data = Buffer.from(await file.arrayBuffer());
   let outExt = ext;
 
-  if (context === 'chat') {
+  if (context === 'chat' || context === 'dating') {
     // 色情图片：直接封禁账号与关联 IP
     const scan = await scanImageForNsfw(data);
     if (scan.flagged) {

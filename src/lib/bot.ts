@@ -458,8 +458,8 @@ async function activityReply(at: string, conversationId: string): Promise<string
   );
 }
 
-// 游客引导：链接由聊天页渲染成可点击，点进去就是「原地升级」注册页
-const GUEST_UPGRADE_TIP = '👉 一键升级（消息和群都会保留）：/register?from=bot';
+// 游客引导：链接部分由聊天页渲染成「点击此处一键注册」，不直接暴露地址
+const GUEST_UPGRADE_TIP = '👉 注册后消息和群都会保留，/register?from=bot';
 
 // 头衔 / 成长值：规则、排行榜、我的头衔
 async function titleReply(at: string, text: string, userId?: number): Promise<string> {

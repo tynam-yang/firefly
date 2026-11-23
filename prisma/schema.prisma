@@ -31,6 +31,7 @@ model User {
   exp              Int       @default(0) // 成长值，用于计算头衔等级
   guestToken       String?   @unique
   passwordHash     String?
+  uiPrefs          String? // 界面偏好 JSON：{ speedChat, drift, wish }，false 表示隐藏对应入口
   deletedAt        DateTime? // 后台注销时间：保留数据，仅隐藏账号
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -120,6 +121,99 @@ model AnalyticsEvent {
   @@index([name, day])
   @@index([day])
   @@index([userId, day])
+}
+
+// 短句漂流瓶：注册用户写一句话丢进池子，被捞起即离开池子，回信异步送达。
+// 不建外键：审核与统计需要在账号注销后仍然完整；状态全部落在本行，便于后台追溯。
+model DriftBottle {
+  id            String    @id @default(cuid())
+  authorId      Int
+  content       String // 已按内置 + 自定义屏蔽词处理过的正文
+  status        String    @default("pool") // pool 漂在池中 / fished 已被捞走 / removed 下架
+  riskLevel     String    @default("normal") // normal 正常 / masked 含被屏蔽词
+  createdAt     DateTime  @default(now())
+  expiresAt     DateTime // 到点自动离池（默认 7 天），无需定时任务
+  fishedById    Int?
+  fishedAt      DateTime?
+  reply         String? // 捞到的人留下的回信
+  repliedAt     DateTime?
+  replySeenAt   DateTime? // 作者是否已读回信，用于入口红点
+  reportCount   Int       @default(0)
+  hiddenAt      DateTime? // 举报达阈值后的自动隐藏
+  removedById   Int? // 后台下架的操作人（聊天页超管也为 Int）
+  removedAt     DateTime?
+  removedReason String?
+
+  @@index([status, expiresAt])
+  @@index([authorId, createdAt])
+  @@index([fishedById])
+  @@index([createdAt])
+}
+
+// 漂流瓶举报：同一人对同一瓶只能举报一次，去重靠唯一索引
+model DriftBottleReport {
+  id         String   @id @default(cuid())
+  bottleId   String
+  reporterId Int
+  reason     String
+  createdAt  DateTime @default(now())
+
+  @@unique([bottleId, reporterId])
+  @@index([bottleId])
+  @@index([createdAt])
+}
+
+// 许愿墙：注册用户匿名留一句小愿望，别人自愿回应。
+// 与漂流瓶相反，愿望不消耗、可以被很多人看到并回应，所以状态只有
+// open（挂在墙上）/ done（作者已标记实现）/ removed（撤回或下架）。
+model Wish {
+  id            String    @id @default(cuid())
+  authorId      Int
+  content       String // 已按内置 + 自定义屏蔽词处理过的正文
+  category      String    @default("other") // song 求歌 / cheer 求鼓励 / advice 求建议 / other 其他
+  status        String    @default("open") // open / done / removed
+  riskLevel     String    @default("normal")
+  replyCount    Int       @default(0)
+  unseenReplies Int       @default(0) // 作者还没看的回应数，用于入口红点
+  createdAt     DateTime  @default(now())
+  expiresAt     DateTime // 14 天后自然沉底
+  doneAt        DateTime?
+  reportCount   Int       @default(0)
+  hiddenAt      DateTime? // 举报达阈值后的自动隐藏
+  removedById   Int?
+  removedAt     DateTime?
+  removedReason String?
+
+  @@index([status, createdAt])
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+  @@index([expiresAt])
+}
+
+// 许愿墙的回应：同一个愿望可以被多人（含同一人多次）回应，不设唯一限制
+model WishReply {
+  id        String   @id @default(cuid())
+  wishId    String
+  authorId  Int
+  content   String
+  riskLevel String   @default("normal")
+  createdAt DateTime @default(now())
+
+  @@index([wishId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+// 许愿墙举报：同一人对同一个愿望只能举报一次
+model WishReport {
+  id         String   @id @default(cuid())
+  wishId     String
+  reporterId Int
+  reason     String
+  createdAt  DateTime @default(now())
+
+  @@unique([wishId, reporterId])
+  @@index([wishId])
+  @@index([createdAt])
 }
 
 // IP 封禁：管理员封禁用户时同步封禁其最近使用的 IP，到期自动失效
@@ -314,3 +408,116 @@ model Feedback {
   @@index([userId])
   @@index([status, createdAt])
 }
+
+// 协议版本：隐私协议 / 平台服务协议，每次保存都追加一条新版本，历史永不覆盖
+model AgreementVersion {
+  id        Int      @id @default(autoincrement())
+  kind      String // privacy 隐私协议, terms 平台服务协议
+  version   Int // 同一 kind 内从 1 递增
+  title     String
+  content   String // Markdown 正文
+  note      String? // 本次修改说明
+  editorId  Int? // 后台管理员标记，不建外键，注销后仍可追溯
+  createdAt DateTime @default(now())
+
+  @@unique([kind, version])
+  @@index([kind, createdAt])
+}
+
+// 协议同意记录：注册 / 升级时按当时生效的版本落库，便于日后追溯
+model AgreementAcceptance {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  kind       String
+  version    Int
+  ip         String?
+  acceptedAt DateTime @default(now())
+
+  @@unique([userId, kind, version])
+  @@index([kind, version])
+  @@index([userId])
+}
+
+// 相亲区：注册用户发布交友资料，联系方式默认隐匿，需主人同意后才能查看。
+// 与漂流瓶/许愿墙一样不建外键，靠 userId 关联、后台可下架并封禁作者。
+model DatingProfile {
+  id            String   @id @default(cuid())
+  authorId      Int
+  name          String // 展示昵称（匿名，可与账号昵称不同）
+  gender        String   @default("unknown") // male / female / unknown
+  age           Int? // 年龄（可选）
+  intro         String // 自我介绍
+  wechat        String? // 微信号（隐匿）
+  qq            String? // QQ 号（隐匿）
+  phone         String? // 电话（隐匿）
+  email         String? // 邮箱（隐匿）
+  photos        String   @default("[]") // 照片 JSON 数组，最多 5 张，可为空
+  status        String   @default("open") // open 展示中 / removed 下架或撤回
+  reportCount   Int      @default(0)
+  hiddenAt      DateTime? // 举报达阈值自动隐藏
+  removedById   Int? // 后台下架操作人
+  removedAt     DateTime?
+  removedReason String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+}
+
+// 相亲区留言：对某个资料公开留言，作者与其他人可见
+model DatingComment {
+  id        String   @id @default(cuid())
+  profileId String
+  authorId  Int
+  content   String
+  riskLevel String   @default("normal")
+  createdAt DateTime @default(now())
+
+  @@index([profileId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+// 申请查看联系方式：主人同意后才把隐匿的联系方式展示给申请人
+model DatingContactRequest {
+  id         String   @id @default(cuid())
+  profileId  String
+  requesterId Int
+  status     String   @default("pending") // pending 待处理 / approved 已同意 / rejected 已拒绝
+  createdAt  DateTime @default(now())
+  respondedAt DateTime?
+
+  @@unique([profileId, requesterId])
+  @@index([profileId, status])
+  @@index([requesterId])
+}
+
+// 申请在线聊天：主人同意后建立一对一会话
+model DatingChatRequest {
+  id          String   @id @default(cuid())
+  profileId   String
+  requesterId Int
+  status      String   @default("pending") // pending / approved / rejected
+  conversationId String? // 同意后创建的一对一会话 id
+  createdAt   DateTime @default(now())
+  respondedAt DateTime?
+
+  @@unique([profileId, requesterId])
+  @@index([profileId, status])
+  @@index([requesterId])
+}
+
+// 相亲区举报：同一人对同一资料只能举报一次
+model DatingReport {
+  id         String   @id @default(cuid())
+  profileId  String
+  reporterId Int
+  reason     String
+  createdAt  DateTime @default(now())
+
+  @@unique([profileId, reporterId])
+  @@index([profileId])
+  @@index([createdAt])
+}
+

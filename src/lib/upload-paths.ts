@@ -2,7 +2,7 @@ import path from 'path';
 
 // 上传图片统一按「用途 → 会话 → 时间」分目录存放，避免单目录堆积海量文件。
 // 磁盘路径与对外 URL 共用同一套相对目录，读取路由 /uploads/[...path] 直接按段解析。
-export type UploadContext = 'avatar' | 'chat' | 'feedback';
+export type UploadContext = 'avatar' | 'chat' | 'feedback' | 'dating';
 
 // 时间分桶：按年月。聊天大群内容多时，进一步分散到月份目录。
 function monthBucket(d = new Date()): string {
@@ -26,6 +26,8 @@ export function uploadRelDir(context: UploadContext, conversationId?: string): s
       return `chat/${safeConversationId(conversationId)}/${month}`;
     case 'feedback':
       return `feedback/${month}`;
+    case 'dating':
+      return `dating/${month}`;
     case 'avatar':
     default:
       return 'avatars';
@@ -54,11 +56,20 @@ export function isUploadUrl(url: unknown): url is string {
   return true;
 }
 
-// 头像地址：新版为 /uploads/avatars/…，历史数据可能是 /avatars/…，两者都接受。
+// 头像字段历史上承载了两种语义，校验时要一起接受：
+//   1) 图片地址：新版 /uploads/avatars/…、旧版 /avatars/…、站内静态图 /icon.svg
+//   2) 系统给游客随机分配的色块颜色（#RRGGBB）——不是图片，
+//      UserAvatar 会把它当底色渲染成「色块 + 昵称后两位」
+// 编辑资料时前端会把当前头像原样带上，若只认 /uploads/ 与 /avatars/，
+// 游客升级上来的账号一保存就会被判「头像地址不合法」。
 export function isAvatarUrl(url: unknown): url is string {
-  if (isUploadUrl(url)) return true;
   if (typeof url !== 'string') return false;
-  if (/[\u0000-\u001f\\]/.test(url)) return false;
-  if (url.includes('..') || url.includes('//')) return false;
-  return url.startsWith('/avatars/');
+  const value = url.trim();
+  if (!value || value.length > 300) return false;
+  if (/[\u0000-\u001f\\]/.test(value)) return false; // 控制字符与反斜杠
+  if (value.includes('..') || value.includes('//')) return false; // 目录穿越、空段、协议相对外链
+  // 系统默认色块头像
+  if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value)) return true;
+  // 站内图片：/uploads/…、/avatars/…，以及 /icon.svg 这类静态资源
+  return value.startsWith('/');
 }

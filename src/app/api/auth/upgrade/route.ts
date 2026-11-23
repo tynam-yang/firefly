@@ -3,6 +3,8 @@ import { createSession, getSessionUser } from '@/lib/auth';
 import { recordLogin } from '@/lib/login-log';
 import { trackEvent } from '@/lib/analytics';
 import { validatePhone, validatePassword } from '@/lib/validate';
+import { getClientIp } from '@/lib/ip-ban';
+import { acceptAgreements } from '@/lib/agreements';
 import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
@@ -52,7 +54,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '请求参数格式错误' }, { status: 400 });
   }
 
-  const { phone, realName, password, name, screen, language, timezone, platform } = body;
+  const { phone, realName, password, name, agree, screen, language, timezone, platform } = body;
+
+  // 协议同意由服务端再校验一次：前端勾选只是提示，不能作为唯一依据
+  if (agree !== true) {
+    return NextResponse.json(
+      { error: '请先阅读并同意《平台服务协议》和《隐私协议》' },
+      { status: 400 },
+    );
+  }
 
   const phoneError = validatePhone(phone);
   if (phoneError) return NextResponse.json({ error: phoneError }, { status: 400 });
@@ -91,6 +101,10 @@ export async function POST(req: NextRequest) {
 
     // 游客 Cookie 是会话级的，升级后改为记住 7 天，避免关掉浏览器又要重新登录
     await createSession(upgraded.id, true);
+    // 记录同意的是哪一版协议（失败不影响注册，仅记录日志）
+    await acceptAgreements(upgraded.id, getClientIp(req.headers)).catch((err) => {
+      console.error('[upgrade] 记录协议同意失败', err);
+    });
     await recordLogin({
       userId: upgraded.id,
       phone: upgraded.phone,

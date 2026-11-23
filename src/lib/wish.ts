@@ -1,0 +1,368 @@
+// 许愿墙：注册用户匿名留下一句小愿望，路过的人自愿回应。
+//
+// 和漂流瓶的区别（也是产品定位上的取舍）：
+//   - 瓶子是「一对一、捞完即走」，愿望是「挂在墙上、可以有很多人回应」；
+//   - 所以愿望不消耗、不抢占，作者可以自己标记「已实现」把愿望收下来；
+//   - 回应只是一句善意，不做私聊、不做关注、不展示任何身份，避免社交压力。
+//
+// 监管与漂流瓶同一套：写入前过滤（长度 / 联系方式 / 敏感链接 / 涉政 / 脏话），
+// 落库后可举报、达阈值自动隐藏，后台可下架并封禁作者。
+
+import { prisma } from './prisma';
+import { checkBareSensitive, checkPolitical, checkSensitiveLink, moderateText } from './moderation';
+import { featureRejected, featureUser, todayStart, type FeatureGuard } from './feature-access';
+
+export const WISH = {
+  /** 正文长度（按字符数，不是字节） */
+  minLength: 5,
+  maxLength: 80,
+  /** 每日次数上限 */
+  dailyWishes: 3,
+  dailyHelps: 10,
+  dailyReports: 5,
+  /** 两次许愿之间的冷却 */
+  cooldownMs: 60_000,
+  /** 墙上同时挂着的愿望上限，超出后最旧的先沉底 */
+  wallLimit: 200,
+  /** 一个愿望的寿命：14 天，比瓶子长，因为愿望需要被路过的人看到 */
+  expireDays: 14,
+  /** 举报人数达到该值自动隐藏，等后台处理 */
+  autoHideReports: 3,
+  /** 单个愿望最多展示的回应数，超出后只显示计数 */
+  maxReplies: 20,
+} as const;
+
+/** 愿望分类：只做粗略分组，不追求齐全，避免选择成本 */
+export const WISH_CATEGORIES = [
+  { value: 'song', label: '求首歌', hint: '推荐一首最近单曲循环的歌' },
+  { value: 'cheer', label: '求鼓励', hint: '说一句能让人撑过今天的话' },
+  { value: 'advice', label: '求建议', hint: '给一点你自己的经验就好' },
+  { value: 'other', label: '随便聊聊', hint: '想到什么写什么' },
+] as const;
+
+export type WishCategory = (typeof WISH_CATEGORIES)[number]['value'];
+
+export function isWishCategory(value: unknown): value is WishCategory {
+  return WISH_CATEGORIES.some((c) => c.value === value);
+}
+
+export function wishCategoryLabel(value: string): string {
+  return WISH_CATEGORIES.find((c) => c.value === value)?.label ?? '随便聊聊';
+}
+
+export type WishInspect =
+  | { ok: true; content: string; riskLevel: 'normal' | 'masked' }
+  | { ok: false; error: string; strike?: 'link' | 'political' };
+
+/** 显式守卫，避免 strictNullChecks 关闭时收窄失效 */
+export function wishTextRejected(
+  result: WishInspect,
+): result is { ok: false; error: string; strike?: 'link' | 'political' } {
+  return !result.ok;
+}
+
+export type WishGuard = FeatureGuard;
+
+/** 显式守卫，避免 strictNullChecks 关闭时收窄失效 */
+export function wishRejected(
+  guard: WishGuard,
+): guard is { ok: false; error: string; status: number; reason: 'banned' | 'guest' | 'closed' } {
+  return !guard.ok;
+}
+
+/** 许愿墙的使用资格：与漂流瓶完全一致（注册 + 未封禁 + 上班时间） */
+export async function wishUser(): Promise<WishGuard> {
+  const guard = await featureUser();
+  if (featureRejected(guard) && guard.reason === 'guest') {
+    return { ...guard, error: '许愿墙仅对注册用户开放，注册后即可许愿与回应' };
+  }
+  return guard;
+}
+
+/** 手机号 / 微信号等联系方式：许愿墙是公开的，不允许留 */
+const CONTACT_PATTERN =
+  /(?:1[3-9]\d{9})|(?:(?:微信|weixin|wechat|vx|wx|qq|扣扣)\s*(?:号|id)?\s*[:：]?\s*[a-zA-Z0-9_-]{5,})/i;
+
+/**
+ * 正文检查：许愿与回应都走这里。
+ * 返回修正后的文本（脏话按 * 屏蔽），或拒绝原因。
+ */
+export function inspectWishText(input: string, customWords: string[] = []): WishInspect {
+  // 愿望允许多短句，换行压成单个空格，保持墙上排版整齐
+  const text = input.replace(/\s+/g, ' ').trim();
+  const length = Array.from(text).length;
+
+  if (length < WISH.minLength) {
+    return { ok: false, error: `至少写 ${WISH.minLength} 个字，把愿望说清楚一点` };
+  }
+  if (length > WISH.maxLength) {
+    return { ok: false, error: `最多 ${WISH.maxLength} 个字，短一点更容易被回应` };
+  }
+  if (CONTACT_PATTERN.test(text)) {
+    return { ok: false, error: '这里不能留手机号、微信或 QQ，免得被当成引流' };
+  }
+
+  const link = checkSensitiveLink(text);
+  if (link.hit) {
+    return { ok: false, error: '内容包含敏感网站，已被拦截', strike: 'link' };
+  }
+
+  if (checkBareSensitive(text)) {
+    return { ok: false, error: '内容包含不适信息，已被拦截' };
+  }
+
+  const political = checkPolitical(text);
+  if (political.hit) {
+    return { ok: false, error: '该内容涉及敏感话题，已被拦截', strike: 'political' };
+  }
+
+  const moderated = moderateText(text, customWords);
+  if (moderated.severity === 'danger' || moderated.severity === 'extreme') {
+    return { ok: false, error: '这句话里有不文明用语，换个说法再试一次' };
+  }
+
+  return {
+    ok: true,
+    content: moderated.text,
+    riskLevel: moderated.hit ? 'masked' : 'normal',
+  };
+}
+
+export async function countTodayWishes(userId: number): Promise<number> {
+  return prisma.wish.count({
+    where: { authorId: userId, createdAt: { gte: todayStart() } },
+  });
+}
+
+export async function countTodayHelps(userId: number): Promise<number> {
+  return prisma.wishReply.count({
+    where: { authorId: userId, createdAt: { gte: todayStart() } },
+  });
+}
+
+export async function countTodayReports(userId: number): Promise<number> {
+  return prisma.wishReport.count({
+    where: { reporterId: userId, createdAt: { gte: todayStart() } },
+  });
+}
+
+/** 墙上还挂着的愿望数（未隐藏、未下架、未过期） */
+export async function wallCount(): Promise<number> {
+  return prisma.wish.count({
+    where: {
+      status: 'open',
+      hiddenAt: null,
+      removedAt: null,
+      expiresAt: { gt: new Date() },
+    },
+  });
+}
+
+/**
+ * 许愿前的额度检查：次数、冷却、重复内容、墙上容量。
+ * 返回 null 表示可以许愿，否则返回拒绝原因。
+ */
+export async function checkWishAllowed(
+  userId: number,
+  content: string,
+): Promise<string | null> {
+  const [wishes, latest] = await Promise.all([
+    countTodayWishes(userId),
+    prisma.wish.findFirst({
+      where: { authorId: userId },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    }),
+  ]);
+
+  if (wishes >= WISH.dailyWishes) {
+    return `一天最多许 ${WISH.dailyWishes} 个愿望，明天再来吧`;
+  }
+
+  if (latest && Date.now() - latest.createdAt.getTime() < WISH.cooldownMs) {
+    const wait = Math.ceil((WISH.cooldownMs - (Date.now() - latest.createdAt.getTime())) / 1000);
+    return `慢一点，${wait} 秒后再许下一个`;
+  }
+
+  // 同一个愿望 7 天内只许一次，避免刷屏
+  const duplicate = await prisma.wish.findFirst({
+    where: {
+      authorId: userId,
+      content,
+      createdAt: { gte: new Date(Date.now() - 7 * 24 * 3600_000) },
+    },
+    select: { id: true },
+  });
+  if (duplicate) return '这个愿望你已经许过了，等一等再来';
+
+  if ((await wallCount()) >= WISH.wallLimit) {
+    return '现在许愿的人有点多，稍晚一点再来吧';
+  }
+
+  return null;
+}
+
+/** 过期的愿望顺手沉底：只动「还挂着且已过期」的，已实现的不动 */
+export async function sweepExpired(): Promise<void> {
+  await prisma.wish
+    .updateMany({
+      where: { status: 'open', expiresAt: { lt: new Date() } },
+      data: { status: 'removed', removedAt: new Date(), removedReason: '过期沉底' },
+    })
+    .catch(() => {});
+}
+
+/** 入口红点：我的愿望收到、但我还没看的回应数 */
+export async function unseenReplyCount(userId: number): Promise<number> {
+  const rows = await prisma.wish.aggregate({
+    where: { authorId: userId, removedAt: null },
+    _sum: { unseenReplies: true },
+  });
+  return rows._sum.unseenReplies ?? 0;
+}
+
+/** 打开「我许的」时清零，等价于已读 */
+export async function markRepliesSeen(userId: number): Promise<void> {
+  await prisma.wish
+    .updateMany({ where: { authorId: userId, unseenReplies: { gt: 0 } }, data: { unseenReplies: 0 } })
+    .catch(() => {});
+}
+
+type ReplyRow = { id: string; wishId: string; content: string; createdAt: Date };
+
+/** 按愿望分组取回应，并裁到展示上限 */
+function groupReplies(rows: ReplyRow[]): Map<string, ReplyRow[]> {
+  const map = new Map<string, ReplyRow[]>();
+  for (const row of rows) {
+    const list = map.get(row.wishId) ?? [];
+    if (list.length < WISH.maxReplies) list.push(row);
+    map.set(row.wishId, list);
+  }
+  return map;
+}
+
+/**
+ * 墙上的愿望（大厅）：全部展示，最新的在前，最多 100 个。
+ * 排除隐藏的、下架的、过期的、作者被封禁或注销的、以及与自己有拉黑关系的。
+ * 自己的愿望也在大厅展示，方便确认它正被别人看到。
+ */
+export async function wallWishes(userId: number) {
+  const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
+    `SELECT w.id FROM "Wish" w
+      WHERE w.status = 'open'
+        AND w.hiddenAt IS NULL
+        AND w.removedAt IS NULL
+        AND w.expiresAt > ?
+        AND w.authorId NOT IN (SELECT "blockedId" FROM "UserBlock" WHERE "blockerId" = ?)
+        AND w.authorId NOT IN (SELECT "blockerId" FROM "UserBlock" WHERE "blockedId" = ?)
+        AND NOT EXISTS (
+          SELECT 1 FROM "User" u WHERE u.id = w.authorId AND (u.banned = 1 OR u."deletedAt" IS NOT NULL)
+        )
+      ORDER BY w.createdAt DESC LIMIT 100`,
+    new Date(),
+    userId,
+    userId,
+  );
+
+  const ids = rows.map((r) => r.id);
+  if (!ids.length) return [];
+
+  const [wishes, replies, mine] = await Promise.all([
+    prisma.wish.findMany({ where: { id: { in: ids } } }),
+    prisma.wishReply.findMany({
+      where: { wishId: { in: ids } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, wishId: true, content: true, createdAt: true },
+    }),
+    prisma.wishReply.findMany({
+      where: { wishId: { in: ids }, authorId: userId },
+      select: { wishId: true },
+    }),
+  ]);
+
+  const replyMap = groupReplies(replies);
+  const replied = new Set(mine.map((r) => r.wishId));
+  const wishMap = new Map(wishes.map((w) => [w.id, w]));
+
+  return ids
+    .map((id) => wishMap.get(id))
+    .filter((w): w is NonNullable<typeof w> => Boolean(w))
+    .map((w) => ({
+      id: w.id,
+      content: w.content,
+      category: w.category,
+      createdAt: w.createdAt,
+      expiresAt: w.expiresAt,
+      replyCount: w.replyCount,
+      repliedByMe: replied.has(w.id),
+      replies: replyMap.get(w.id) ?? [],
+    }));
+}
+
+/** 我许的愿望（最近的 20 个），带收到的回应 */
+export async function myWishes(userId: number) {
+  const wishes = await prisma.wish.findMany({
+    where: { authorId: userId },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+  });
+  if (!wishes.length) return [];
+
+  const replies = await prisma.wishReply.findMany({
+    where: { wishId: { in: wishes.map((w) => w.id) } },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, wishId: true, content: true, createdAt: true },
+  });
+  const replyMap = groupReplies(replies);
+
+  return wishes.map((w) => ({
+    id: w.id,
+    content: w.content,
+    category: w.category,
+    status: w.status,
+    createdAt: w.createdAt,
+    expiresAt: w.expiresAt,
+    doneAt: w.doneAt,
+    reportCount: w.reportCount,
+    hiddenAt: w.hiddenAt,
+    removedAt: w.removedAt,
+    removedReason: w.removedReason,
+    replyCount: w.replyCount,
+    replies: replyMap.get(w.id) ?? [],
+  }));
+}
+
+/** 我帮过的愿望（最近的 20 个），带自己写的那句回应 */
+export async function helpedWishes(userId: number) {
+  const replies = await prisma.wishReply.findMany({
+    where: { authorId: userId },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+    select: { wishId: true, content: true, createdAt: true },
+  });
+  if (!replies.length) return [];
+
+  const wishes = await prisma.wish.findMany({
+    where: { id: { in: replies.map((r) => r.wishId) } },
+  });
+  const wishMap = new Map(wishes.map((w) => [w.id, w]));
+
+  return replies
+    .map((r) => {
+      const w = wishMap.get(r.wishId);
+      if (!w) return null;
+      return {
+        id: w.id,
+        content: w.content,
+        category: w.category,
+        status: w.status,
+        createdAt: w.createdAt,
+        doneAt: w.doneAt,
+        hiddenAt: w.hiddenAt,
+        removedAt: w.removedAt,
+        myReply: r.content,
+        helpedAt: r.createdAt,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+}
