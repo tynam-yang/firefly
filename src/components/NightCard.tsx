@@ -298,7 +298,7 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
 
       <p
         aria-live="polite"
-        className="mt-2.5 h-5 text-center text-xs leading-5 text-ash"
+        className="ff-night-card__tip mt-2.5 h-5 text-center text-xs leading-5 text-ash"
       >
         {tip}
       </p>

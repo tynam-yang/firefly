@@ -469,29 +469,38 @@ html[data-theme='light'] .ff-night__fly {
   animation: ff-night-rise 0.78s var(--ff-ease-out) both;
 }
 
-/* 归林页顶部那只「呼吸的萤火虫」：沿用旧版 firefly-glow 节奏，靠 drop-shadow 描边。
-   外面套一圈极淡的提灯边框，让它像挂件而不是贴纸。 */
+/* 卡片下方那一行「保存结果」提示：没内容时不占位，免得把归林页页脚顶下去 */
+.ff-night-card__tip:empty {
+  display: none;
+}
+
+/* 卡片下方的一行：呼吸萤火 + 两行说明。图标高度对齐两行文字，文字左对齐贴着图标 */
+.ff-night__foot {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  max-width: min(92vw, 460px);
+  margin-top: 1.05rem;
+  animation: ff-night-rise 0.7s var(--ff-ease-out) 0.18s both;
+}
+
+/* 会呼吸的萤火虫：不套外圈底/描边，直接让图标本体发光（drop-shadow 跟着轮廓走） */
 .ff-night__emblem {
   display: block;
-  width: 3.25rem;
-  height: 3.25rem;
-  margin: 0 auto 1.15rem;
-  padding: 0.28rem;
-  border-radius: 999px;
-  overflow: hidden;
+  flex: none;
+  width: 2.95rem;
+  height: 2.95rem;
   position: relative;
   z-index: 1;
-  background: radial-gradient(circle at 50% 38%, rgba(242, 193, 78, 0.16), rgba(242, 193, 78, 0.02) 72%);
-  box-shadow: inset 0 0 0 1px rgba(242, 193, 78, 0.22);
 }
 .ff-night__emblem img {
   display: block;
   width: 100%;
   height: 100%;
 }
-html[data-theme='light'] .ff-night__emblem {
-  background: radial-gradient(circle at 50% 38%, rgba(242, 193, 78, 0.28), rgba(242, 193, 78, 0.06) 72%);
-  box-shadow: inset 0 0 0 1px rgba(138, 95, 10, 0.22);
+/* 浅色底上没有黄光可借，薄薄一层投影把图标托起来（不加边框，保持贴纸感） */
+html[data-theme='light'] .ff-night__emblem img {
+  filter: drop-shadow(0 1px 2px rgba(74, 55, 10, 0.22));
 }
 
 /* 卡片背后的一圈提灯光：缓慢呼吸，和整体光斑同频但更收敛 */
@@ -533,13 +542,12 @@ html[data-theme='light'] .ff-night__halo {
 }
 
 .ff-night__note {
-  margin-top: 0;
-  text-align: center;
+  min-width: 0;
+  text-align: left;
   font-size: 13px;
-  line-height: 1.85;
+  line-height: 1.8;
   letter-spacing: 0.01em;
   color: var(--mist-2);
-  animation: ff-night-rise 0.7s var(--ff-ease-out) 0.18s both;
 }
 .ff-night__note p:last-child {
   color: var(--ash);
@@ -571,6 +579,11 @@ html[data-theme='light'] .ff-night__actions .theme-toggle {
   .ff-night__note {
     font-size: 14px;
   }
+  /* 与两行 14px 文字齐高：14 × 1.8 × 2 = 50.4px */
+  .ff-night__emblem {
+    width: 3.15rem;
+    height: 3.15rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -579,7 +592,8 @@ html[data-theme='light'] .ff-night__actions .theme-toggle {
   .ff-night__fly,
   .ff-night__stage,
   .ff-night__halo,
-  .ff-night__note,
+  .ff-night__foot,
+  .ff-night__emblem,
   .ff-night__actions {
     animation: none !important;
   }

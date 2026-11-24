@@ -67,11 +67,6 @@ export default function NightScreen({ card, nextLabel, workStart, workEnd }: Pro
       <div className="relative z-10 flex min-h-full flex-col items-center justify-center px-4 py-3">
         <div className="ff-night__stage">
           <span className="ff-night__halo" aria-hidden="true" />
-          {/* 会呼吸的提灯：旧版归林页的那只萤火虫，换成图标本体发光（drop-shadow 跟着轮廓走） */}
-          <div className="ff-night__emblem firefly-glow" aria-hidden="true">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="" width={48} height={48} className="h-full w-full" />
-          </div>
           {card ? (
             <NightCard
               people={card.people}
@@ -88,11 +83,18 @@ export default function NightScreen({ card, nextLabel, workStart, workEnd }: Pro
           )}
         </div>
 
-        <div className="ff-night__note">
-          <p>
-            工具仅限上班时间（{workStart}-{workEnd}）可用
-          </p>
-          <p>现在是下班时间，好好陪陪家人</p>
+        {/* 卡片下方：呼吸萤火（高度约等于两行说明） + 左对齐的两行文字 */}
+        <div className="ff-night__foot">
+          <div className="ff-night__emblem firefly-glow" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icon.svg" alt="" width={48} height={48} className="h-full w-full" />
+          </div>
+          <div className="ff-night__note">
+            <p>
+              工具仅限上班时间（{workStart}-{workEnd}）可用
+            </p>
+            <p>现在是下班时间，好好陪陪家人</p>
+          </div>
         </div>
       </div>
     </div>
