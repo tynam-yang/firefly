@@ -135,6 +135,7 @@ model DriftBottle {
   expiresAt     DateTime // 到点自动离池（默认 7 天），无需定时任务
   fishedById    Int?
   fishedAt      DateTime?
+  fishedSeenAt  DateTime? // 捞取者是否已查看，用于「我捞的」入口红点
   reply         String? // 捞到的人留下的回信
   repliedAt     DateTime?
   replySeenAt   DateTime? // 作者是否已读回信，用于入口红点
@@ -144,10 +145,29 @@ model DriftBottle {
   removedAt     DateTime?
   removedReason String?
 
+  messages      DriftBottleMessage[]
+
   @@index([status, expiresAt])
   @@index([authorId, createdAt])
   @@index([fishedById])
   @@index([createdAt])
+}
+
+// 漂流瓶往来消息：作者与捞取者交替对话，谁都不能连续发两条
+model DriftBottleMessage {
+  id        String   @id @default(cuid())
+  bottleId  String
+  senderId  Int
+  content   String
+  riskLevel String   @default("normal")
+  createdAt DateTime @default(now())
+  // 接收方是否已读；发送方自己那条不需要读
+  seenAt    DateTime?
+
+  bottle    DriftBottle @relation(fields: [bottleId], references: [id], onDelete: Cascade)
+
+  @@index([bottleId, createdAt])
+  @@index([senderId, createdAt])
 }
 
 // 漂流瓶举报：同一人对同一瓶只能举报一次，去重靠唯一索引

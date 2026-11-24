@@ -19,9 +19,9 @@ import {
 import { featureRejected, featureUser, type FeatureGuard } from './feature-access';
 
 export const DRIFT = {
-  /** 正文长度（按字符数，不是字节） */
-  minLength: 4,
-  maxLength: 60,
+  /** 正文长度（按字符数，不是字节）：一个字也能投，只要不是空的 */
+  minLength: 1,
+  maxLength: 200,
   /** 每日次数上限 */
   dailyThrows: 5,
   dailyFishes: 5,
@@ -93,7 +93,7 @@ export function inspectDriftText(input: string, customWords: string[] = []): Dri
   const length = Array.from(text).length;
 
   if (length < DRIFT.minLength) {
-    return { ok: false, error: `至少写 ${DRIFT.minLength} 个字，一句话也算数` };
+    return { ok: false, error: '写一句话再发出去' };
   }
   if (length > DRIFT.maxLength) {
     return { ok: false, error: `最多 ${DRIFT.maxLength} 个字，短一点更容易被捞起来` };
@@ -243,16 +243,157 @@ export async function fishDriftBottle(userId: number) {
   return null;
 }
 
-/** 入口红点：别人回信但我还没读的瓶数 */
+/** 入口红点：作者视角，捞取者发来但我还没读的瓶数 */
 export async function unseenReplyCount(userId: number): Promise<number> {
   return prisma.driftBottle.count({
     where: {
       authorId: userId,
-      reply: { not: null },
-      replySeenAt: null,
       removedAt: null,
+      messages: { some: { senderId: { not: userId }, seenAt: null } },
     },
   });
+}
+
+/** 入口红点：我捞到的瓶子里，有刚捞没看的，或对方又回了新消息 */
+export async function unseenFishedCount(userId: number): Promise<number> {
+  return prisma.driftBottle.count({
+    where: {
+      fishedById: userId,
+      OR: [
+        { fishedSeenAt: null },
+        { messages: { some: { senderId: { not: userId }, seenAt: null } } },
+      ],
+    },
+  });
+}
+
+/** 打开「我丢的 / 我捞的」时，把对方发来的消息标记为已读 */
+export async function markThreadSeen(userId: number, side: 'author' | 'fisher'): Promise<void> {
+  const bottles = await prisma.driftBottle.findMany({
+    where: side === 'author' ? { authorId: userId } : { fishedById: userId },
+    select: { id: true },
+  });
+  if (bottles.length === 0) return;
+  await prisma.driftBottleMessage.updateMany({
+    where: {
+      bottleId: { in: bottles.map((b) => b.id) },
+      senderId: { not: userId },
+      seenAt: null,
+    },
+    data: { seenAt: new Date() },
+  });
+}
+
+/** 打开「我捞的」时标记已查看，入口红点随之消失 */
+export async function markFishedSeen(userId: number): Promise<number> {
+  const result = await prisma.driftBottle.updateMany({
+    where: { fishedById: userId, fishedSeenAt: null },
+    data: { fishedSeenAt: new Date() },
+  });
+  await markThreadSeen(userId, 'fisher');
+  return result.count;
+}
+
+type ThreadMessage = { id: string; senderId: number; content: string; createdAt: Date };
+
+/**
+ * 瓶子往来消息：作者与捞取者谁最后发的，就该轮到另一方。
+ * 只有对方回过之后才能继续回复，避免一个人自说自话。
+ */
+export async function driftThread(bottleId: string, userId: number) {
+  const bottle = await prisma.driftBottle.findUnique({
+    where: { id: bottleId },
+    select: {
+      id: true,
+      authorId: true,
+      fishedById: true,
+      content: true,
+      status: true,
+      createdAt: true,
+      hiddenAt: true,
+      removedAt: true,
+    },
+  });
+  if (!bottle) return null;
+
+  const isAuthor = bottle.authorId === userId;
+  const isFisher = bottle.fishedById === userId;
+  if (!isAuthor && !isFisher) return null;
+
+  const messages = (await prisma.driftBottleMessage.findMany({
+    where: { bottleId },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, senderId: true, content: true, createdAt: true },
+  })) as ThreadMessage[];
+
+  // 顺手把对方发来的消息标记已读
+  await prisma.driftBottleMessage.updateMany({
+    where: { bottleId, senderId: { not: userId }, seenAt: null },
+    data: { seenAt: new Date() },
+  });
+
+  const last = messages[messages.length - 1];
+  // 作者必须等对方先开口；捞取者第一次可以直接回
+  const canReply =
+    !bottle.hiddenAt &&
+    !bottle.removedAt &&
+    !!bottle.fishedById &&
+    (isAuthor ? !!last && last.senderId !== userId : !last || last.senderId !== userId);
+
+  return {
+    bottle,
+    isAuthor,
+    canReply,
+    messages: messages.map((m) => ({ ...m, mine: m.senderId === userId })),
+  };
+}
+
+/** 追加一条往来消息：必须先由对方发过，自己才能接话 */
+export async function appendDriftMessage(opts: {
+  bottleId: string;
+  userId: number;
+  content: string;
+  riskLevel: string;
+}) {
+  const { bottleId, userId, content, riskLevel } = opts;
+  const bottle = await prisma.driftBottle.findUnique({
+    where: { id: bottleId },
+    select: { id: true, authorId: true, fishedById: true, hiddenAt: true, removedAt: true },
+  });
+  if (!bottle) return { ok: false as const, status: 404, error: '瓶子不存在' };
+  if (bottle.authorId !== userId && bottle.fishedById !== userId) {
+    return { ok: false as const, status: 403, error: '只能回复自己参与过的瓶子' };
+  }
+  if (bottle.removedAt) return { ok: false as const, status: 403, error: '这只瓶子已被下架' };
+  if (bottle.hiddenAt) return { ok: false as const, status: 403, error: '这只瓶子因举报过多已被隐藏' };
+  if (!bottle.fishedById) return { ok: false as const, status: 409, error: '这只瓶子还没被捞起' };
+
+  const last = await prisma.driftBottleMessage.findFirst({
+    where: { bottleId },
+    orderBy: { createdAt: 'desc' },
+    select: { senderId: true },
+  });
+  // 作者不能自说自话：必须等捞取者先回一句
+  if (bottle.authorId === userId && !last) {
+    return { ok: false as const, status: 409, error: '等对方回复后再继续' };
+  }
+  if (last && last.senderId === userId) {
+    return { ok: false as const, status: 409, error: '等对方回复后再继续' };
+  }
+
+  const message = await prisma.driftBottleMessage.create({
+    data: { bottleId, senderId: userId, content, riskLevel },
+    select: { id: true, senderId: true, content: true, createdAt: true },
+  });
+
+  // 兼容后台旧字段：第一次由捞取者回复时同步 reply
+  if (userId === bottle.fishedById) {
+    await prisma.driftBottle.updateMany({
+      where: { id: bottleId, reply: null },
+      data: { reply: content, repliedAt: new Date() },
+    });
+  }
+  return { ok: true as const, message };
 }
 
 /** 面板展示用的「我丢的 / 我捞的」列表（不含任何对方的身份信息） */
@@ -275,6 +416,12 @@ export async function driftLists(userId: number) {
         hiddenAt: true,
         removedAt: true,
         removedReason: true,
+        fishedById: true,
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { senderId: true, content: true, createdAt: true },
+        },
       },
     }),
     prisma.driftBottle.findMany({
@@ -288,13 +435,47 @@ export async function driftLists(userId: number) {
         content: true,
         status: true,
         fishedAt: true,
+        fishedSeenAt: true,
         repliedAt: true,
         reply: true,
         hiddenAt: true,
         removedAt: true,
+        authorId: true,
+        messages: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { senderId: true, content: true, createdAt: true },
+        },
       },
     }),
   ]);
 
-  return { mine, fished };
+  // 附带最后一条消息与能否继续回复，前端列表直接用来显示预览和入口
+  const shape = <
+    T extends {
+      hiddenAt: Date | null;
+      removedAt: Date | null;
+      messages: { senderId: number; content: string; createdAt: Date }[];
+    },
+  >(
+    list: T[],
+  ) =>
+    list.map((b) => {
+      const last = b.messages[0] ?? null;
+      const { messages, ...rest } = b;
+      // mine 是作者视角：没人回复过就不能主动开口；fished 是捞取者视角，首次可以直接回
+      const isAuthorSide = 'fishedById' in b;
+      return {
+        ...rest,
+        lastMessage: last ? { ...last, mine: last.senderId === userId } : null,
+        canReply:
+          !b.hiddenAt &&
+          !b.removedAt &&
+          (isAuthorSide
+            ? !!b.fishedById && !!last && last.senderId !== userId
+            : !last || last.senderId !== userId),
+      };
+    });
+
+  return { mine: shape(mine), fished: shape(fished) };
 }

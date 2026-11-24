@@ -15,6 +15,7 @@ import {
   driftUser,
   inspectDriftText,
   sweepExpired,
+  unseenFishedCount,
   unseenReplyCount,
 } from '@/lib/drift';
 
@@ -37,12 +38,13 @@ export async function GET() {
   }
 
   const userId = guard.user.id;
-  const [thrown, fished, reports, lists, unseen] = await Promise.all([
+  const [thrown, fished, reports, lists, unseen, unseenFished] = await Promise.all([
     countTodayThrows(userId),
     countTodayFishes(userId),
     countTodayReports(userId),
     driftLists(userId),
     unseenReplyCount(userId),
+    unseenFishedCount(userId),
   ]);
 
   return NextResponse.json({
@@ -55,6 +57,7 @@ export async function GET() {
     },
     today: { thrown, fished, reports },
     unseenReplies: unseen,
+    unseenFished,
     ...lists,
   });
 }

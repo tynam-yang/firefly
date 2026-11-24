@@ -1924,6 +1924,10 @@ export default function ChatPage() {
 
   // 点击会话：未加入的公开群先自动加入
   async function openConversation(c: ConversationItem) {
+    // 漂流瓶 / 许愿墙 / 相亲区占用整个右侧区域，切换会话时先退出这些面板
+    setShowDrift(false);
+    setShowWish(false);
+    setShowDating(false);
     if (c.type === 'group' && c.joined === false) {
       if (joiningRef.current.has(c.id)) return;
       joiningRef.current.add(c.id);

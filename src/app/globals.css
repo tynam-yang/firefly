@@ -2887,19 +2887,21 @@ html[data-theme='light'] .ff-sea__wave--3 { background: #6cb2a6; opacity: 0.85; 
   50% { transform: translate3d(1.5%, -12px, 0) scaleY(1.05); }
 }
 
-/* 漂过来的瓶子：外层慢慢横向游移，内层上下浮动 + 轻微摇摆。
-   top 多给 12px，让瓶底落在水面弧线以下 —— 否则浮在浪尖上像悬空 */
+/* 漂在海面上的瓶子：外层慢慢横向游移，内层上下浮动 + 轻微摇摆。
+   位置（left / bottom）与时长由组件按瓶子逐个给，海面同时漂着好几只 */
 .ff-sea__drift {
   position: absolute;
-  left: 16%;
-  /* 贴着水线（水线约在下方 42%）：瓶底没入水面一点点，才不像悬在空里 */
-  bottom: calc(42% - 22px);
   z-index: 3;
   animation: ff-sea-drift 18s var(--ff-ease-in-out) infinite alternate;
 }
 @keyframes ff-sea-drift {
-  from { transform: translate(-40px, 2px); }
-  to { transform: translate(150px, -6px); }
+  from { transform: translate(-14px, 2px); }
+  to { transform: translate(32px, -6px); }
+}
+
+/* 窄屏放不下太远的瓶子，只留近处两只，避免挤成一团 */
+@media (max-width: 640px) {
+  .ff-sea__drift--far { display: none; }
 }
 
 .ff-sea__bottle {
@@ -2954,6 +2956,28 @@ html[data-theme='light'] .ff-bottle__ink { stroke: #b08a52; }
   align-items: center;
   gap: 4px;
   animation: ff-sea-bob 6.5s var(--ff-ease-in-out) infinite;
+  /* 整只船是同一个热区：船体和下面的「捞一瓶」标签都能点 */
+  padding: 6px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.ff-sea__boat[data-disabled='true'] { cursor: not-allowed; }
+.ff-sea__boat[data-disabled='true'] .ff-sea__boat-btn { opacity: 0.5; cursor: not-allowed; }
+.ff-sea__boat svg { transition: transform 180ms var(--ff-ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .ff-sea__boat:not([data-disabled='true']):hover svg { transform: translateY(-2px); }
+  .ff-sea__boat:not([data-disabled='true']):hover .ff-sea__boat-btn {
+    background: rgba(5, 16, 15, 0.78);
+    border-color: rgba(242, 193, 78, 0.4);
+  }
+  html[data-theme='light'] .ff-sea__boat:not([data-disabled='true']):hover .ff-sea__boat-btn {
+    background: #fff;
+    border-color: rgba(36, 110, 96, 0.44);
+  }
+}
+.ff-sea__boat:focus-visible {
+  outline: 2px solid rgba(242, 193, 78, 0.55);
+  outline-offset: 2px;
 }
 .ff-sea__boat-btn {
   display: inline-flex;
@@ -2977,8 +3001,7 @@ html[data-theme='light'] .ff-bottle__ink { stroke: #b08a52; }
     border-color: rgba(242, 193, 78, 0.4);
   }
 }
-.ff-sea__boat-btn:active { transform: scale(0.96); }
-.ff-sea__boat-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ff-sea__boat:not([data-disabled='true']):active .ff-sea__boat-btn { transform: scale(0.96); }
 html[data-theme='light'] .ff-sea__boat-btn {
   background: rgba(255, 255, 255, 0.84);
   border-color: rgba(36, 110, 96, 0.26);

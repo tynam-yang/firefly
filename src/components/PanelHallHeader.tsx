@@ -4,6 +4,7 @@
 // 其它页面都收进弹窗，所以这里只留图标；图标说明统一走 data-tip 系统提示。
 
 import type { LucideIcon } from 'lucide-react';
+import ThemeToggle from './ThemeToggle';
 
 export type HallAction = {
   key: string;
@@ -30,21 +31,24 @@ export default function PanelHallHeader({
   title,
   subtitle,
   actions = [],
+  showTheme = false,
 }: {
   icon: LucideIcon;
   tone: 'sky' | 'amber' | 'rose';
   title: string;
   subtitle?: string;
   actions?: HallAction[];
+  // 最右侧的明暗主题切换，与功能图标之间留出间隔
+  showTheme?: boolean;
 }) {
   return (
-    <div className="flex h-14 flex-shrink-0 items-center border-b border-gray-100 bg-white px-4">
-      {/* 宽度必须跟大厅内容一致，否则标题和卡片会错位 */}
-      <div className="mx-auto flex w-full max-w-[620px] items-center gap-3 lg:max-w-[1000px]">
+    <div className="flex h-14 flex-shrink-0 items-center border-b border-gray-100 bg-white px-3 md:h-16 md:px-6">
+      {/* 与聊天头部保持同一套内边距与头像尺寸，标题左边缘和群名对齐 */}
+      <div className="flex w-full items-center gap-2 md:gap-3">
         <div
-          className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${TONE[tone]} text-white`}
+          className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${TONE[tone]} text-white`}
         >
-          <Icon className="h-4 w-4" />
+          <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold text-gray-900">{title}</h2>
@@ -52,7 +56,9 @@ export default function PanelHallHeader({
           {subtitle && <p className="hidden truncate text-[11px] text-gray-400 sm:block">{subtitle}</p>}
         </div>
         {actions.length > 0 && (
-          <div className="-mr-1 flex flex-shrink-0 items-center gap-0.5">
+          <div
+            className={`flex flex-shrink-0 items-center gap-0.5 ${showTheme ? '' : '-mr-1'}`}
+          >
             {actions.map((a) => {
               const ActionIcon = a.icon;
               return (
@@ -75,6 +81,11 @@ export default function PanelHallHeader({
                 </button>
               );
             })}
+          </div>
+        )}
+        {showTheme && (
+          <div className="ml-2 flex flex-shrink-0 items-center border-l border-gray-100 pl-2.5">
+            <ThemeToggle />
           </div>
         )}
       </div>
