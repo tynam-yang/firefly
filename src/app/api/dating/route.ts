@@ -22,7 +22,15 @@ const CHANNEL = { id: 'dating', name: '相亲区' } as const;
 export async function GET() {
   const guard = await datingUser();
   if (datingRejected(guard)) {
-    return NextResponse.json({ error: guard.error }, { status: guard.status });
+    // 游客 / 下班时间：只回规则，一份资料都不下发（前端据此显示注册提示）
+    return NextResponse.json({
+      guest: true,
+      reason: guard.reason,
+      error: guard.error,
+      maxPhotos: DATING.maxPhotos,
+      educations: DATING_EDUCATIONS,
+      maritalStatuses: DATING_MARITAL,
+    });
   }
   const list = await datingList(guard.user.id);
   return NextResponse.json({

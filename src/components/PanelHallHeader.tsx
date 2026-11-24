@@ -3,7 +3,7 @@
 // 三个大厅共用的顶栏：左边功能图标 + 标题，右边一排图标入口。
 // 其它页面都收进弹窗，所以这里只留图标；图标说明统一走 data-tip 系统提示。
 
-import type { LucideIcon } from 'lucide-react';
+import { ChevronLeft, type LucideIcon } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 
 export type HallAction = {
@@ -32,6 +32,7 @@ export default function PanelHallHeader({
   subtitle,
   actions = [],
   showTheme = false,
+  onBack,
 }: {
   icon: LucideIcon;
   tone: 'sky' | 'amber' | 'rose';
@@ -40,11 +41,24 @@ export default function PanelHallHeader({
   actions?: HallAction[];
   // 最右侧的明暗主题切换，与功能图标之间留出间隔
   showTheme?: boolean;
+  // 窄屏下侧栏收起来了，只能靠这里的返回键回到会话；宽屏侧栏常驻，不显示
+  onBack?: () => void;
 }) {
   return (
     <div className="flex h-14 flex-shrink-0 items-center border-b border-gray-100 bg-white px-3 md:h-16 md:px-6">
       {/* 与聊天头部保持同一套内边距与头像尺寸，标题左边缘和群名对齐 */}
       <div className="flex w-full items-center gap-2 md:gap-3">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="返回会话"
+            data-tip="返回会话"
+            className="-ml-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-100 active:scale-95 md:hidden"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+        )}
         <div
           className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${TONE[tone]} text-white`}
         >

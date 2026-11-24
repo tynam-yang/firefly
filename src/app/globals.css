@@ -319,6 +319,304 @@ a:focus-visible,
   animation-delay: 0.24s;
 }
 
+/* ——— 许愿墙：整面墙 + 用图钉钉着的便利贴 ———
+   大厅不再是一列白卡片。背景是一面墙：暗色是深棕灰泥，亮色是米白粉墙；
+   愿望写成一张张微微歪着的便利贴，顶上钉一枚图钉。 */
+.ff-wall {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 50% -12%, rgba(255, 236, 194, 0.07), rgba(255, 236, 194, 0) 62%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.016) 0 1px, rgba(255, 255, 255, 0) 1px 76px),
+    linear-gradient(180deg, #1e1712 0%, #19130f 48%, #120d0a 100%);
+  isolation: isolate;
+}
+html[data-theme='light'] .ff-wall {
+  background:
+    radial-gradient(120% 82% at 50% -10%, #fffdf6 0%, rgba(255, 253, 246, 0) 60%),
+    repeating-linear-gradient(90deg, rgba(158, 130, 92, 0.05) 0 1px, rgba(158, 130, 92, 0) 1px 76px),
+    linear-gradient(180deg, #f4ead8 0%, #ecdfc9 52%, #e2d2b8 100%);
+}
+/* 顶上的一盏灯：墙有了光才有纵深 */
+.ff-wall__lamp {
+  position: absolute;
+  left: 50%;
+  top: -14%;
+  width: min(900px, 132%);
+  height: 52%;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse at 50% 0%, rgba(255, 222, 150, 0.14), rgba(255, 222, 150, 0) 70%);
+  pointer-events: none;
+}
+html[data-theme='light'] .ff-wall__lamp {
+  background: radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 70%);
+}
+/* 底部暗角：越往下越暗，视线自然落在贴上 */
+.ff-wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.3) 100%);
+  pointer-events: none;
+}
+html[data-theme='light'] .ff-wall::after {
+  background: linear-gradient(180deg, rgba(120, 96, 60, 0) 64%, rgba(120, 96, 60, 0.1) 100%);
+}
+
+/* 便利贴：纸色 + 轻微歪斜 + 卷边阴影 */
+.ff-note {
+  --note-bg: #f3e5bb;
+  --note-ink: #3a3125;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 15px 14px 12px;
+  border-radius: 2px;
+  background: var(--note-bg);
+  color: var(--note-ink);
+  transform: rotate(var(--note-rot, 0deg));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 12px 20px -14px rgba(0, 0, 0, 0.85),
+    0 2px 5px rgba(0, 0, 0, 0.18);
+  transition: transform 220ms var(--ff-ease-out), box-shadow 220ms var(--ff-ease-out);
+}
+/* 纸张下沿压一道浅影，像纸边微微翘起 */
+.ff-note::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 9px;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.055));
+  pointer-events: none;
+}
+.ff-note:hover,
+.ff-note:focus-within {
+  z-index: 2;
+  transform: rotate(0deg) translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 18px 28px -16px rgba(0, 0, 0, 0.9),
+    0 3px 7px rgba(0, 0, 0, 0.2);
+}
+
+/* 图钉：钉在纸的顶边正中 */
+.ff-note__pin {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff6e6 0%, #f2b271 30%, #b95a2c 72%, #7a3418 100%);
+  box-shadow: 0 3px 4px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(0, 0, 0, 0.1);
+  pointer-events: none;
+}
+
+/* 四种纸色按分类区分；暗色下压一档亮度，免得整面墙在夜里刺眼 */
+.ff-note[data-cat='song'] { --note-bg: #f5e5b0; }
+.ff-note[data-cat='cheer'] { --note-bg: #f7dbcd; }
+.ff-note[data-cat='advice'] { --note-bg: #d8e8d7; }
+.ff-note[data-cat='other'] { --note-bg: #dbe5f4; }
+:root:not([data-theme='light']) .ff-note[data-cat='song'] { --note-bg: #e6d6a4; }
+:root:not([data-theme='light']) .ff-note[data-cat='cheer'] { --note-bg: #e8cabb; }
+:root:not([data-theme='light']) .ff-note[data-cat='advice'] { --note-bg: #cadcc9; }
+:root:not([data-theme='light']) .ff-note[data-cat='other'] { --note-bg: #ccd8e9; }
+
+/* 顺次歪一点点，才像手贴上去的；用 nth-child 固定，避免每次渲染都在动 */
+.ff-wall__notes > *:nth-child(4n + 1) { --note-rot: -0.7deg; }
+.ff-wall__notes > *:nth-child(4n + 2) { --note-rot: 0.5deg; }
+.ff-wall__notes > *:nth-child(4n + 3) { --note-rot: -0.35deg; }
+.ff-wall__notes > *:nth-child(4n) { --note-rot: 0.75deg; }
+
+.ff-note__text {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  line-height: 1.8;
+  letter-spacing: 0.01em;
+  color: var(--note-ink);
+}
+.ff-note__tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(58, 49, 37, 0.09);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(58, 49, 37, 0.72);
+}
+.ff-note__stamp { font-size: 10px; color: rgba(58, 49, 37, 0.48); }
+
+.ff-note__replies {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(58, 49, 37, 0.16);
+}
+.ff-note__reply { font-size: 12px; line-height: 1.7; color: rgba(58, 49, 37, 0.78); }
+.ff-note__more { font-size: 10px; color: rgba(58, 49, 37, 0.48); }
+
+/* 自己许的那张：右上角折一角，像自己掀过一下——不占文字，一眼能认出来 */
+.ff-note[data-mine='true']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 28px;
+  height: 28px;
+  /* 折角是纸背：比纸面更亮更白，靠近折痕的一侧压一点纸色 */
+  background:
+    /* 折痕阴影：一条沿着斜边的软影，纸才像被翻起来 */
+    linear-gradient(
+      45deg,
+      rgba(58, 49, 37, 0) 0%,
+      rgba(58, 49, 37, 0) 50.5%,
+      rgba(58, 49, 37, 0.17) 54%,
+      rgba(58, 49, 37, 0) 62%
+    ),
+    linear-gradient(225deg, #fffef9 0%, #fdf7ea 46%, #efe2c4 100%);
+  background:
+    linear-gradient(
+      45deg,
+      rgba(58, 49, 37, 0) 0%,
+      rgba(58, 49, 37, 0) 50.5%,
+      rgba(58, 49, 37, 0.17) 54%,
+      rgba(58, 49, 37, 0) 62%
+    ),
+    linear-gradient(
+      225deg,
+      color-mix(in srgb, var(--note-bg) 12%, #fffef9) 0%,
+      color-mix(in srgb, var(--note-bg) 40%, #fdf9ee) 48%,
+      color-mix(in srgb, var(--note-bg) 88%, #e8dabd) 100%
+    );
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  /* 折痕落在纸上：先一道贴边细影当纸厚，再一层柔和投影 */
+  filter: drop-shadow(0 0 0.7px rgba(58, 49, 37, 0.5))
+    drop-shadow(-1.5px 2.5px 2.5px rgba(58, 49, 37, 0.36));
+  transform-origin: 100% 0;
+  transition: transform 200ms var(--ff-ease-out), filter 200ms var(--ff-ease-out);
+  pointer-events: none;
+  z-index: 1;
+}
+/* 右上的时间戳让开折角，别被压住 */
+.ff-note[data-mine='true'] .ff-note__stamp { padding-right: 24px; }
+/* hover 时折角轻轻掀一下，暗示「这张是你的」 */
+.ff-note[data-mine='true']:hover::before {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 0.8px rgba(58, 49, 37, 0.5))
+    drop-shadow(-2.5px 3.5px 3.5px rgba(58, 49, 37, 0.4));
+}
+
+/* 已实现：贴在分类标签旁边的小标，不抢正文的注意力 */
+.ff-note__done {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(22, 101, 52, 0.22);
+  background: rgba(22, 101, 52, 0.1);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: #2f6b45;
+}
+
+/* 「我来帮」的输入框：浮在便贴上方，绝对定位不参与网格排版。
+   之前它是流内元素，一展开就把整行便贴一起撑高，下面的内容全被推走。 */
+.ff-note__editor {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: calc(100% - 2px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--note-bg);
+  outline: 1px solid rgba(58, 49, 37, 0.14);
+  box-shadow:
+    0 22px 40px -24px rgba(0, 0, 0, 0.72),
+    0 4px 12px rgba(0, 0, 0, 0.2);
+  transform: rotate(0deg);
+}
+
+/* 正在写的那张纸回正、抬到最上层，否则弹层会被下一张压住 */
+.ff-note[data-editing='true'] {
+  z-index: 40;
+  transform: rotate(0deg) translateY(-1px);
+}
+
+.ff-note__count {
+  font-size: 10px;
+  color: rgba(58, 49, 37, 0.5);
+}
+
+/* 触屏没有 hover：举报常驻半透明，否则移动端完全没有举报入口 */
+@media (hover: none) {
+  .ff-note__report {
+    opacity: 0.55;
+  }
+}
+
+.ff-note__foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
+}
+.ff-note__act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: rgba(58, 49, 37, 0.78);
+  transition: color 140ms var(--ff-ease-out);
+}
+.ff-note__act:hover { color: #7a3f10; }
+/* 举报刻意低调：平时不出现，hover / 键盘聚焦 / 展开留言时才露出来 */
+.ff-note__report {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: rgba(58, 49, 37, 0.42);
+  opacity: 0;
+  transition: opacity 160ms var(--ff-ease-out), color 140ms var(--ff-ease-out);
+}
+.ff-note:hover .ff-note__report,
+.ff-note:focus-within .ff-note__report { opacity: 1; }
+.ff-note__report:hover { color: #a63a3a; }
+
+/* 便利贴里的输入框：底色要跟着纸走，不能套大厅那套深色 ff-field */
+.ff-note__input {
+  width: 100%;
+  resize: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(58, 49, 37, 0.2);
+  background: rgba(255, 255, 255, 0.6);
+  color: #2f271c;
+  font-size: 13px;
+  line-height: 1.7;
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+.ff-note__input::placeholder { color: rgba(58, 49, 37, 0.42); }
+.ff-note__input:focus {
+  border-color: rgba(58, 49, 37, 0.42);
+  box-shadow: 0 0 0 3px rgba(58, 49, 37, 0.08);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .firefly-glow,
   .moon-glow,
@@ -1984,10 +2282,28 @@ textarea.ff-field { resize: none; line-height: 1.6; }
   color: #191207;
   font-weight: 600;
   border-color: rgba(242, 193, 78, 0.5);
+  /* 浅黄压在白色弹窗上容易糊边，垫一道极轻的暗影把轮廓托住 */
+  box-shadow: 0 1px 2px rgba(90, 62, 6, 0.16);
 }
+/* hover 往下压一档，而不是原来的 brightness(1.05) 提亮：
+   越 hover 越浅的黄在白底上会糊成一块光斑，按钮边界和背景分不开。
+   改成加深 + 描边收紧，黄色饱和度上来，轮廓和文字同时变清楚。 */
 .ff-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.05);
-  box-shadow: 0 8px 24px -12px rgba(242, 193, 78, 0.6);
+  filter: saturate(1.08) brightness(0.96);
+  border-color: rgba(206, 150, 32, 0.9);
+  box-shadow: 0 10px 22px -14px rgba(140, 96, 8, 0.55), 0 1px 2px rgba(90, 62, 6, 0.2);
+}
+/* 浅色主题：白底上的浅黄本来就弱，底子再压深一档，hover 继续加深而不是提亮 */
+html[data-theme='light'] .ff-btn--primary {
+  background: linear-gradient(135deg, #f2cb68 0%, #e6b23a 52%, #cd9622 100%);
+  color: #1b1204;
+  border-color: rgba(176, 122, 12, 0.55);
+}
+html[data-theme='light'] .ff-btn--primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ebbe50 0%, #d9a228 52%, #bd8614 100%);
+  filter: none;
+  border-color: rgba(150, 103, 8, 0.78);
+  box-shadow: 0 10px 20px -14px rgba(140, 96, 8, 0.6), 0 1px 2px rgba(90, 62, 6, 0.22);
 }
 .ff-btn--ghost {
   background: transparent;
@@ -2006,6 +2322,17 @@ textarea.ff-field { resize: none; line-height: 1.6; }
 }
 .ff-btn--danger:hover:not(:disabled) { background: rgba(240, 139, 139, 0.2); }
 .ff-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* 主按钮的禁用态不走「半透明黄」：输入框还空着时，一大块肉黄糊在弹窗里，
+   看着像坏掉的按钮。改成中性底 + 发丝描边 + 弱化文字，安静地待着；
+   busy 也是禁用态，灰下来正好表示「正在处理」。
+   用双类名压过浅色主题那组渐变，免得亮色下又变回黄的。 */
+.ff-btn.ff-btn--primary:disabled {
+  background: var(--panel-2);
+  border-color: var(--hair-strong);
+  color: var(--ash);
+  box-shadow: none;
+  opacity: 1;
+}
 .ff-btn--block { width: 100%; }
 .ff-btn--sm { padding: 0.36rem 0.72rem; font-size: 0.75rem; }
 
@@ -2378,101 +2705,73 @@ html[data-theme='light'] .ff-switch[data-on='true']::after {
   transform: translateY(0);
 }
 
-/* 会话列表下方的功能入口（漂流瓶 / 许愿墙）。
-   不能用 bg-sky-50 / text-amber-900 这类工具类：暗色主题只重映射了 gray 系，
-   彩色系会原样保留，深色侧栏里就会突然亮出一块白卡。这里明暗各写一套。 */
+/* 会话列表下方的功能入口（漂流瓶 / 许愿墙 / 相亲区）。
+   默认状态刻意做轻：透明底、灰字、小小的灰色图标，和普通会话项一个量级，
+   不要三块彩色卡片压着会话列表。只有 hover 与选中（data-active）时才显出主色，
+   选中用「彩色实心图标 + 浅色底 + 加粗标题」，一眼能认出正在看哪一个。
+   彩色系不能用工具类：暗色主题只重映射 gray 系，这里明暗各写一套。 */
 .ff-side-entry {
+  /* 暗色为默认 */
+  --ff-entry-hover: rgba(226, 240, 229, 0.06);
+  --ff-entry-tint: rgba(226, 240, 229, 0.11);
+  --ff-entry-ink: var(--mist-2);
+  --ff-entry-ink-active: var(--mist);
+  --ff-entry-icon: var(--ash);
+  --ff-entry-accent: #7fb2c9;
+  background-color: transparent;
+  color: var(--ff-entry-ink);
   transition: background-color 160ms ease, color 160ms ease;
 }
-.ff-side-entry__sub {
-  transition: color 160ms ease;
+html[data-theme='light'] .ff-side-entry {
+  --ff-entry-hover: rgba(24, 43, 33, 0.045);
+  --ff-entry-tint: rgba(24, 43, 33, 0.075);
 }
 
-/* 漂流瓶：水色 */
+.ff-side-entry:hover {
+  background-color: var(--ff-entry-hover);
+}
+
+/* 图标：默认只是个小符号，选中才变成实心色块 */
+.ff-side-entry__icon {
+  color: var(--ff-entry-icon);
+  background-color: transparent;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.ff-side-entry__title {
+  font-weight: 500;
+}
+
+.ff-side-entry[data-active='true'] {
+  background-color: var(--ff-entry-tint);
+  color: var(--ff-entry-ink-active);
+}
+.ff-side-entry[data-active='true'] .ff-side-entry__title {
+  font-weight: 600;
+}
+.ff-side-entry[data-active='true'] .ff-side-entry__icon {
+  background-color: var(--ff-entry-accent);
+  color: #fff;
+}
+
+/* 三块各自的主色，只在选中时真正露出来 */
 .ff-side-entry--sky {
-  background-color: #f1f8fd;
-  color: #0b3d5c;
+  --ff-entry-accent: #2f9bc4;
 }
-.ff-side-entry--sky .ff-side-entry__sub {
-  color: #4b7d99;
-}
-.ff-side-entry--sky:hover {
-  background-color: #e4f3fd;
-}
-.ff-side-entry--sky[data-active='true'] {
-  background-color: #d8edfb;
-}
-
-/* 许愿墙：暖琥珀，和漂流瓶区分开，但不抢会话列表的注意力 */
 .ff-side-entry--amber {
-  background-color: #fdf7ea;
-  color: #6a4a08;
+  --ff-entry-accent: #dda02b;
 }
-.ff-side-entry--amber .ff-side-entry__sub {
-  color: #8a6a2a;
-}
-.ff-side-entry--amber:hover {
-  background-color: #fbf0d9;
-}
-.ff-side-entry--amber[data-active='true'] {
-  background-color: #f8e8c6;
-}
-
-/* 相亲区：玫瑰粉，和上面两个入口区分开，但同样压低饱和度不抢注意力 */
 .ff-side-entry--rose {
-  background-color: #fdf2f5;
-  color: #7a1f36;
+  --ff-entry-accent: #dd5f86;
 }
-.ff-side-entry--rose .ff-side-entry__sub {
-  color: #9c5870;
+html[data-theme='light'] .ff-side-entry--sky {
+  --ff-entry-accent: #1b7fa8;
 }
-.ff-side-entry--rose:hover {
-  background-color: #fbe7ee;
+html[data-theme='light'] .ff-side-entry--amber {
+  --ff-entry-accent: #b0790f;
 }
-.ff-side-entry--rose[data-active='true'] {
-  background-color: #f8dde6;
-}
-
-:root:not([data-theme='light']) .ff-side-entry--sky {
-  background-color: rgba(56, 189, 248, 0.1);
-  color: #d9ecf5;
-}
-:root:not([data-theme='light']) .ff-side-entry--sky .ff-side-entry__sub {
-  color: rgba(184, 220, 238, 0.66);
-}
-:root:not([data-theme='light']) .ff-side-entry--sky:hover {
-  background-color: rgba(56, 189, 248, 0.16);
-}
-:root:not([data-theme='light']) .ff-side-entry--sky[data-active='true'] {
-  background-color: rgba(56, 189, 248, 0.2);
-}
-
-:root:not([data-theme='light']) .ff-side-entry--amber {
-  background-color: rgba(242, 193, 78, 0.09);
-  color: #f0e2c2;
-}
-:root:not([data-theme='light']) .ff-side-entry--amber .ff-side-entry__sub {
-  color: rgba(240, 226, 194, 0.6);
-}
-:root:not([data-theme='light']) .ff-side-entry--amber:hover {
-  background-color: rgba(242, 193, 78, 0.15);
-}
-:root:not([data-theme='light']) .ff-side-entry--amber[data-active='true'] {
-  background-color: rgba(242, 193, 78, 0.19);
-}
-
-:root:not([data-theme='light']) .ff-side-entry--rose {
-  background-color: rgba(244, 114, 152, 0.1);
-  color: #f4dbe4;
-}
-:root:not([data-theme='light']) .ff-side-entry--rose .ff-side-entry__sub {
-  color: rgba(240, 214, 224, 0.62);
-}
-:root:not([data-theme='light']) .ff-side-entry--rose:hover {
-  background-color: rgba(244, 114, 152, 0.16);
-}
-:root:not([data-theme='light']) .ff-side-entry--rose[data-active='true'] {
-  background-color: rgba(244, 114, 152, 0.2);
+html[data-theme='light'] .ff-side-entry--rose {
+  --ff-entry-accent: #bd3f66;
 }
 
 /* 面板里的浮层（详情 / 发布表单）。
@@ -2754,15 +3053,18 @@ html:has(.agreement-page) {
 }
 /* 按下要有回应：0.97 的收缩，比任何颜色变化都直接 */
 .ff-hall-action:active { transform: scale(0.94); }
-/* 主操作（写一瓶 / 许个愿 / 发布资料）默认就带一点底色 */
+/* 主操作（许个愿 / 发布资料）：默认只把图标点亮成暖色。
+   别再默认铺底色 + 描边——那看起来像这个按钮已经被选中了；
+   底色和描边留到 hover，默认态和旁边两个图标保持同一个量级。 */
 .ff-hall-action[data-accent='true'] {
-  color: var(--mist);
-  background: var(--panel-2);
-  border-color: var(--hair-strong);
+  background: transparent;
+  border-color: transparent;
+  color: var(--flame-soft);
 }
 @media (hover: hover) and (pointer: fine) {
   .ff-hall-action[data-accent='true']:hover {
     color: var(--flame-soft);
+    background: var(--panel-2);
     border-color: rgba(242, 193, 78, 0.42);
   }
 }
@@ -3121,6 +3423,8 @@ html[data-theme='light'] .ff-sea__dock {
   /* 眩晕敏感的人需要「更少」而不是「没有」：位移去掉，颜色和淡入留着 */
   .ff-sea__wave, .ff-sea__drift, .ff-sea__bottle, .ff-sea__boat { animation: none; }
   .ff-sea__bottle svg, .ff-sea__boat-btn, .ff-hall-action, .ff-select__trigger { transition-property: color, background-color, border-color, opacity; }
+  .ff-note { transition-property: box-shadow; }
+  .ff-note:hover, .ff-note:focus-within { transform: rotate(var(--note-rot, 0deg)); }
   .ff-hall-action:active, .ff-sea__boat-btn:active, .ff-select__trigger:active,
   .ff-btn:active:not(:disabled), .ff-sea__bottle:active svg { transform: none; }
   .ff-select__panel {

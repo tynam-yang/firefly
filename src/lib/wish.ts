@@ -13,9 +13,11 @@ import { checkBareSensitive, checkPolitical, checkSensitiveLink, moderateText } 
 import { featureRejected, featureUser, todayStart, type FeatureGuard } from './feature-access';
 
 export const WISH = {
-  /** 正文长度（按字符数，不是字节） */
-  minLength: 5,
-  maxLength: 80,
+  /** 正文长度（按字符数，不是字节）：不限下限，写一个字也能发 */
+  minLength: 1,
+  maxLength: 200,
+  /** 回应上限与愿望一致，都是 200 */
+  replyMaxLength: 200,
   /** 每日次数上限 */
   dailyWishes: 3,
   dailyHelps: 10,
@@ -48,6 +50,15 @@ export function isWishCategory(value: unknown): value is WishCategory {
 
 export function wishCategoryLabel(value: string): string {
   return WISH_CATEGORIES.find((c) => c.value === value)?.label ?? '随便聊聊';
+}
+
+/** 作者自己下架时写进 removedReason 的值；老数据里是「作者撤回」，两种都算自己下架的 */
+export const SELF_REMOVED_REASON = '作者下架';
+const LEGACY_SELF_REMOVED_REASON = '作者撤回';
+
+/** 这条是不是作者自己下架的（只有这种才能再上架） */
+export function isSelfRemoved(reason: string | null | undefined): boolean {
+  return reason === SELF_REMOVED_REASON || reason === LEGACY_SELF_REMOVED_REASON;
 }
 
 export type WishInspect =
@@ -87,16 +98,20 @@ const CONTACT_PATTERN =
  * 正文检查：许愿与回应都走这里。
  * 返回修正后的文本（脏话按 * 屏蔽），或拒绝原因。
  */
-export function inspectWishText(input: string, customWords: string[] = []): WishInspect {
+export function inspectWishText(
+  input: string,
+  customWords: string[] = [],
+  maxLength: number = WISH.maxLength,
+): WishInspect {
   // 愿望允许多短句，换行压成单个空格，保持墙上排版整齐
   const text = input.replace(/\s+/g, ' ').trim();
   const length = Array.from(text).length;
 
   if (length < WISH.minLength) {
-    return { ok: false, error: `至少写 ${WISH.minLength} 个字，把愿望说清楚一点` };
+    return { ok: false, error: '写一句再发吧' };
   }
-  if (length > WISH.maxLength) {
-    return { ok: false, error: `最多 ${WISH.maxLength} 个字，短一点更容易被回应` };
+  if (length > maxLength) {
+    return { ok: false, error: `最多 ${maxLength} 个字，短一点更容易被回应` };
   }
   if (CONTACT_PATTERN.test(text)) {
     return { ok: false, error: '这里不能留手机号、微信或 QQ，免得被当成引流' };
@@ -228,6 +243,38 @@ export async function markRepliesSeen(userId: number): Promise<void> {
     .catch(() => {});
 }
 
+/** 「我帮的」里有多少条在上次查看之后有了新动静（被收下 / 被下架 / 被隐藏） */
+export async function unseenHelpedCount(userId: number): Promise<number> {
+  const seen = await prisma.wishHelpedSeen.findUnique({ where: { userId } });
+  // 从没打开过「我帮的」：不亮角标，免得第一次点开就被一串数字糊住
+  if (!seen) return 0;
+
+  const replies = await prisma.wishReply.findMany({
+    where: { authorId: userId },
+    select: { wishId: true },
+  });
+  if (!replies.length) return 0;
+
+  const wishes = await prisma.wish.findMany({
+    where: { id: { in: replies.map((r) => r.wishId) } },
+    select: { doneAt: true, removedAt: true, hiddenAt: true },
+  });
+  return wishes.filter((w) =>
+    [w.doneAt, w.removedAt, w.hiddenAt].some((t) => t && t > seen.seenAt),
+  ).length;
+}
+
+/** 打开「我帮的」时调用：把新动静的角标清掉 */
+export async function markHelpedSeen(userId: number): Promise<void> {
+  await prisma.wishHelpedSeen
+    .upsert({
+      where: { userId },
+      create: { userId },
+      update: { seenAt: new Date() },
+    })
+    .catch(() => {});
+}
+
 type ReplyRow = { id: string; wishId: string; content: string; createdAt: Date };
 
 /** 大厅一页的条数：前端「再看一些」按这个粒度追加，首屏也是这个数 */
@@ -239,10 +286,15 @@ export type WallWish = {
   id: string;
   content: string;
   category: string;
+  status: string;
   createdAt: Date;
   expiresAt: Date;
+  /** 作者标记「已实现」的时间；非空时墙上打一个已实现的标 */
+  doneAt: Date | null;
   replyCount: number;
   repliedByMe: boolean;
+  /** 这条是当前用户自己许的：大厅里打个「我许的」的标，别认错 */
+  isMine: boolean;
   replies: ReplyRow[];
 };
 
@@ -267,13 +319,15 @@ function groupReplies(rows: ReplyRow[]): Map<string, ReplyRow[]> {
 
 /**
  * 大厅里能看到的愿望的过滤条件：
+ * 显示中（open）和作者已标记实现的（done）都留在墙上——实现是被别人帮着实现的，
+ * 那句「谢谢」和后来人的回应都还有意义。
  * 排除隐藏的、下架的、过期的、作者被封禁或注销的、以及与自己有拉黑关系的。
  * 单拎出来是因为分页查询和总数统计必须用同一套条件，否则「还有 N 条」会对不上。
  *
  * 时间参数统一传毫秒数（SQLite 里 DateTime 存的就是整数毫秒），
  * 避免驱动层对 Date 的绑定方式不一样导致比较失效。
  */
-const WALL_FILTER = `w.status = 'open'
+const WALL_FILTER = `w.status IN ('open', 'done')
         AND w.hiddenAt IS NULL
         AND w.removedAt IS NULL
         AND w.expiresAt > ?
@@ -356,10 +410,13 @@ export async function wallWishes(
       id: w.id,
       content: w.content,
       category: w.category,
+      status: w.status,
       createdAt: w.createdAt,
       expiresAt: w.expiresAt,
+      doneAt: w.doneAt,
       replyCount: w.replyCount,
       repliedByMe: replied.has(w.id),
+      isMine: w.authorId === userId,
       replies: replyMap.get(w.id) ?? [],
     }));
 
@@ -400,6 +457,9 @@ export async function myWishes(userId: number) {
     removedReason: w.removedReason,
     replyCount: w.replyCount,
     replies: replyMap.get(w.id) ?? [],
+    // 上下架只看「在不在墙上」，跟实现与否、过期与否都不挂钩：
+    // 自己下架的都能上架（隐藏/过期的上架后大厅仍不展示，前端按 note 提示）
+    canRestore: Boolean(w.removedAt) && isSelfRemoved(w.removedReason),
   }));
 }
 

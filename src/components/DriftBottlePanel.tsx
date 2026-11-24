@@ -20,6 +20,7 @@ import {
   Undo2,
   Waves,
 } from 'lucide-react';
+import GuestGate from './GuestGate';
 import Modal from './Modal';
 import PanelHallHeader from './PanelHallHeader';
 import ReportDialog, { type ReportPayload, reportReasonText } from './ReportDialog';
@@ -368,6 +369,7 @@ export default function DriftBottlePanel({
 
   const header = (
     <PanelHallHeader
+      onBack={onClose}
       icon={Waves}
       tone="sky"
       title="漂流瓶"
@@ -486,30 +488,29 @@ export default function DriftBottlePanel({
           否则它会把下面海面上的瓶子挡住 */}
       <div className="pointer-events-none relative z-10 flex w-full flex-1 flex-col">
         {data?.guest ? (
-          <div className="pointer-events-auto mx-auto flex w-full max-w-[620px] flex-1 flex-col justify-center px-5 py-8 text-center lg:max-w-[1000px]">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50">
-              <Waves className="h-6 w-6 text-amber-600" />
-            </div>
-            {data.reason === 'banned' ? (
-              <p className="text-sm leading-relaxed text-mist">账号已被封禁，暂时不能投瓶或捞瓶。</p>
-            ) : data.reason === 'closed' ? (
-              <p className="text-sm leading-relaxed text-mist">下班了，漂流瓶也一起归林了。</p>
-            ) : (
-              <>
-                <p className="text-sm leading-relaxed text-mist">
-                  注册后就能投瓶、捞瓶、收陌生人的回信。
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.location.href = '/register?from=bottle';
-                  }}
-                  className="ff-btn ff-btn--primary ff-btn--cta mt-4"
-                >
-                  去注册
-                </button>
-              </>
-            )}
+          <div className="pointer-events-auto mx-auto flex w-full max-w-[620px] flex-1 flex-col px-5 lg:max-w-[1000px]">
+            <GuestGate
+              icon={Waves}
+              title={
+                data.reason === 'banned'
+                  ? '账号已被封禁，暂时不能投瓶或捞瓶。'
+                  : data.reason === 'closed'
+                    ? '下班了，漂流瓶也一起归林了。'
+                    : '注册后就能投瓶、捞瓶、收陌生人的回信。'
+              }
+              description={
+                data.reason === 'banned'
+                  ? '如有疑问，可以在「反馈」里联系管理员。'
+                  : data.reason === 'closed'
+                    ? undefined
+                    : '游客身份是一次性的，出了问题无从追溯，所以漂流瓶只对注册用户开放。'
+              }
+              href={
+                data.reason === 'banned' || data.reason === 'closed'
+                  ? undefined
+                  : '/register?from=bottle'
+              }
+            />
           </div>
         ) : (
           <div className="ff-sea__dock pointer-events-auto mt-auto">
@@ -548,7 +549,7 @@ export default function DriftBottlePanel({
       {sheet === 'write' && (
         <Modal
           title="投一只瓶子"
-          subtitle="一句话就好"
+          subtitle="写点此刻想说的，写完就交给海"
           size="auto"
           icon={<PenLine className="h-[18px] w-[18px]" strokeWidth={1.7} />}
           onClose={() => setSheet(null)}
@@ -792,7 +793,7 @@ export default function DriftBottlePanel({
                   type="button"
                   onClick={reply}
                   disabled={busy || !replyText.trim()}
-                  className="ff-btn ff-btn--primary ml-auto h-9 px-4 text-[13px]"
+                  className="ff-btn ff-btn--primary ff-btn--cta ml-auto"
                 >
                   {busy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -948,6 +949,8 @@ function BottleThreadDialog({
 
   const closed = !!thread?.bottle.hiddenAt || !!thread?.bottle.removedAt;
 
+  // 发送收进底部操作条，和「投一只瓶子」保持同一套：正文只留输入框，
+  // 不在输入框下面再单摆一个又宽又空的按钮
   return (
     <Modal
       title="瓶子对话"
@@ -956,9 +959,33 @@ function BottleThreadDialog({
       icon={<Fish className="h-[18px] w-[18px]" strokeWidth={1.7} />}
       onClose={onClose}
       footer={
-        <button type="button" onClick={onClose} className="ff-btn ff-btn--quiet ml-auto">
-          关 闭
-        </button>
+        thread?.canReply ? (
+          <>
+            <span className="mr-auto text-[11px] tabular-nums text-ash">
+              {Array.from(text).length} / {maxLength}
+            </span>
+            <button type="button" onClick={onClose} className="ff-btn ff-btn--quiet">
+              关 闭
+            </button>
+            <button
+              type="button"
+              onClick={send}
+              disabled={busy || !text.trim()}
+              className="ff-btn ff-btn--primary ff-btn--cta"
+            >
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              发 送
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={onClose} className="ff-btn ff-btn--quiet ml-auto">
+            关 闭
+          </button>
+        )
       }
     >
       {loading ? (
@@ -1021,25 +1048,6 @@ function BottleThreadDialog({
                   {error}
                 </p>
               )}
-              {/* 字数与发送按钮同一行：字数弱化在左，按钮短小靠右 */}
-              <div className="mt-2 flex items-center gap-3">
-                <span className="text-[11px] tabular-nums text-ash">
-                  {Array.from(text).length} / {maxLength}
-                </span>
-                <button
-                  type="button"
-                  onClick={send}
-                  disabled={busy || !text.trim()}
-                  className="ff-btn ff-btn--primary ml-auto h-9 px-4 text-[13px]"
-                >
-                  {busy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Send className="h-3.5 w-3.5" />
-                  )}
-                  发 送
-                </button>
-              </div>
             </>
           ) : closed ? (
             <p className="mt-3 border-t border-gray-100 pt-3 text-[12px] text-ash">

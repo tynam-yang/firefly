@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Check,
   ChevronDown,
   Feather,
@@ -21,8 +23,8 @@ import {
   MessageSquareQuote,
   Send,
   Sparkles,
-  Undo2,
 } from 'lucide-react';
+import GuestGate from './GuestGate';
 import Modal from './Modal';
 import PanelHallHeader from './PanelHallHeader';
 import ReportDialog, { type ReportPayload, reportReasonText } from './ReportDialog';
@@ -35,10 +37,13 @@ type WallWish = {
   id: string;
   content: string;
   category: string;
+  status: string;
   createdAt: string;
   expiresAt: string;
+  doneAt: string | null;
   replyCount: number;
   repliedByMe: boolean;
+  isMine?: boolean;
   replies: WallReply[];
 };
 
@@ -56,6 +61,8 @@ type MyWish = {
   removedReason: string | null;
   replyCount: number;
   replies: WallReply[];
+  /** 自己下架的、没被举报、也没过期：能给「上架」按钮（老接口不返回时按不能上架处理） */
+  canRestore?: boolean;
 };
 
 type HelpedWish = {
@@ -74,6 +81,7 @@ type HelpedWish = {
 type Rules = {
   minLength: number;
   maxLength: number;
+  replyMaxLength: number;
   dailyWishes: number;
   dailyHelps: number;
   categories: { value: string; label: string; hint: string }[];
@@ -85,6 +93,7 @@ type Summary = {
   rules: Rules;
   today?: { wishes: number; helps: number; reports: number };
   unseenReplies?: number;
+  unseenHelped?: number;
   wishes?: WallWish[];
   /** 墙上还挂着的愿望总数，不受分页影响 */
   wallTotal?: number;
@@ -100,8 +109,9 @@ type Summary = {
 const FALLBACK_PAGE_SIZE = 20;
 
 const FALLBACK_RULES: Rules = {
-  minLength: 5,
-  maxLength: 80,
+  minLength: 1,
+  maxLength: 200,
+  replyMaxLength: 200,
   dailyWishes: 3,
   dailyHelps: 10,
   categories: [
@@ -110,17 +120,6 @@ const FALLBACK_RULES: Rules = {
     { value: 'advice', label: '求建议', hint: '给一点你自己的经验就好' },
     { value: 'other', label: '随便聊聊', hint: '想到什么写什么' },
   ],
-};
-
-// 只用「暗色主题已经重映射过」的色阶（gray / amber / emerald / violet），
-// 明暗两套下都读得清；sky 系在暗色里不会被重映射，容易亮成一块白牌。
-// 分类标签只用本项目调色板里有的色相：暖黄（萤火）/ 苔绿 / 青 / 灰。
-// 原来的 violet 是凭空多出来的一支，跟夜林这套配色打架。
-const CATEGORY_TONE: Record<string, string> = {
-  song: 'bg-amber-50 text-amber-700',
-  cheer: 'bg-emerald-50 text-emerald-700',
-  advice: 'bg-teal-50 text-teal-700',
-  other: 'bg-gray-100 text-gray-600',
 };
 
 function categoryLabel(rules: Rules, value: string): string {
@@ -138,18 +137,26 @@ function timeAgo(iso: string | null): string {
   return `${Math.floor(hour / 24)} 天前`;
 }
 
-/** 「我许的」状态文案：一句话说清它现在在哪 */
-function wishStatus(w: MyWish): { label: string; tone: string } {
-  if (w.removedAt) {
-    return {
-      label: w.removedReason === '作者撤回' ? '你已收回' : w.removedReason ?? '已下架',
-      tone: 'text-ash',
-    };
+/**
+ * 「我许的」上的几个状态小标。上下架与实现与否是两条独立的线，
+ * 所以这里只摆事实（已实现 / 已下架 / 已隐藏 / 已过期），不再说「挂在墙上」。
+ */
+function wishTags(w: MyWish): Array<{ label: string; tone: string }> {
+  const tags: Array<{ label: string; tone: string }> = [];
+  if (w.doneAt) tags.push({ label: '已实现', tone: 'text-emerald-600' });
+  if (w.removedAt) tags.push({ label: '已下架', tone: 'text-ash' });
+  if (w.hiddenAt) tags.push({ label: '举报过多，已隐藏', tone: 'text-rose-600' });
+  if (!w.removedAt && !w.hiddenAt && new Date(w.expiresAt).getTime() < Date.now()) {
+    tags.push({ label: '已过期', tone: 'text-ash' });
   }
-  if (w.hiddenAt) return { label: '举报过多，已隐藏', tone: 'text-rose-600' };
-  if (w.status === 'done') return { label: '已实现，收下了', tone: 'text-emerald-600' };
-  if (new Date(w.expiresAt).getTime() < Date.now()) return { label: '已过期', tone: 'text-ash' };
-  return { label: '挂在墙上', tone: 'text-amber-600' };
+  return tags;
+}
+
+/** 上架之后它到底会不会回到大厅：藏起来/过期的，上架也看不见，得说清楚 */
+function putBackHint(w: MyWish): string {
+  if (w.hiddenAt) return '还在处理举报，上架后也不会出现在大厅';
+  if (new Date(w.expiresAt).getTime() < Date.now()) return '已经过期了，上架后大厅也不展示';
+  return '上架后会重新出现在大厅';
 }
 
 type Sheet = null | 'write' | 'mine' | 'helped';
@@ -193,8 +200,22 @@ export default function WishWallPanel({
   const [replyText, setReplyText] = useState('');
   // 正在举报的愿望（弹窗形态，选类型 + 可选说明）
   const [reportId, setReportId] = useState<string | null>(null);
+  // 等待本人确认「已实现」的愿望：这个状态一旦写下去不能回退，先问一句
+  const [doneId, setDoneId] = useState<string | null>(null);
 
-  const flash = (text: string, bad = false) => setNotice({ text, bad });
+  // 顶部轻提示：2.6 秒后自动消失，与漂流瓶、聊天页保持同一套提示语言
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flash = (text: string, bad = false) => {
+    setNotice({ text, bad });
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+  };
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
 
   const applySummary = useCallback(
     (json: Summary) => {
@@ -202,7 +223,7 @@ export default function WishWallPanel({
       setWall(json.wishes ?? []);
       setWallTotal(json.wallTotal ?? json.wishes?.length ?? 0);
       setWallCursor(json.wallCursor ?? null);
-      onUnseenChange?.(json.unseenReplies ?? 0);
+      onUnseenChange?.((json.unseenReplies ?? 0) + (json.unseenHelped ?? 0));
     },
     [onUnseenChange],
   );
@@ -275,12 +296,26 @@ export default function WishWallPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 打开「我许的」时清红点
-  useEffect(() => {
-    if (sheet !== 'mine' || !data || data.guest) return;
-    void fetch('/api/wish/seen', { method: 'POST' }).catch(() => {});
-    onUnseenChange?.(0);
-  }, [sheet, data, onUnseenChange]);
+  // 点开「我许的」/「我帮的」就算看过：告诉服务端，并把角标就地清掉。
+  // 刻意不做成 effect：这里的动作由一次点击触发，放到 effect 里会多一轮级联渲染。
+  function openSheet(next: 'write' | 'mine' | 'helped') {
+    setNotice(null);
+    setSheet(next);
+    if (next === 'write' || !data || data.guest) return;
+
+    const mine = next === 'mine';
+    if (!(mine ? data.unseenReplies : data.unseenHelped)) return;
+
+    void fetch('/api/wish/seen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: mine ? 'replies' : 'helped' }),
+    }).catch(() => {});
+
+    const updated = mine ? { ...data, unseenReplies: 0 } : { ...data, unseenHelped: 0 };
+    setData(updated);
+    onUnseenChange?.((updated.unseenReplies ?? 0) + (updated.unseenHelped ?? 0));
+  }
 
   async function postWish() {
     if (busy) return;
@@ -373,24 +408,50 @@ export default function WishWallPanel({
         flash(json?.error ?? '操作失败，请稍后再试', true);
         return;
       }
-      flash('愿望收下了，它不会再出现在墙上');
+      flash('已标记为已实现，愿望还留在墙上');
       await load(wall.length);
     } finally {
       setBusy(false);
     }
   }
 
-  async function recall(id: string) {
+  // 下架：只是从大厅撤下来，随时能再上架，所以不做二次确认
+  async function takeDown(id: string) {
     if (busy) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/wish/${id}`, { method: 'DELETE' });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
-        flash(json?.error ?? '撤回失败', true);
+        flash(json?.error ?? '下架失败', true);
         return;
       }
-      flash('愿望已收回');
+      flash('已下架，大厅里看不到它了');
+      await load(wall.length);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // 上架：把下架的愿望挂回大厅，时间戳沿用原来的，不会插到最前面
+  async function putBack(id: string) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/wish/${id}/restore`, { method: 'POST' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        flash(json?.error ?? '上架失败', true);
+        return;
+      }
+      // 上架成功但大厅依旧看不到（隐藏中 / 已过期），提示别骗人
+      flash(
+        json?.note === 'hidden'
+          ? '已上架，但举报还在处理中，暂时不会出现在大厅'
+          : json?.note === 'expired'
+            ? '已上架，不过它已经过期了，大厅不展示过期愿望'
+            : '已重新上架，等一个刚好路过的人',
+      );
       await load(wall.length);
     } finally {
       setBusy(false);
@@ -399,14 +460,15 @@ export default function WishWallPanel({
 
   const rules = data?.rules ?? FALLBACK_RULES;
   const remainingWishes = Math.max(0, rules.dailyWishes - (data?.today?.wishes ?? 0));
-  const remainingHelps = Math.max(0, rules.dailyHelps - (data?.today?.helps ?? 0));
 
   const header = (
     <PanelHallHeader
+      onBack={onClose}
       icon={HeartHandshake}
       tone="amber"
-      title="许愿墙（测试版）"
+      title="许愿墙"
       subtitle="匿名留一句小愿望，路过的人愿意就搭把手"
+      showTheme
       actions={
         data?.guest
           ? []
@@ -416,10 +478,7 @@ export default function WishWallPanel({
                 icon: Feather,
                 accent: true,
                 tip: remainingWishes > 0 ? `许个愿（今天还能许 ${remainingWishes} 个）` : '今天的愿望许完了',
-                onClick: () => {
-                  setNotice(null);
-                  setSheet('write');
-                },
+                onClick: () => openSheet('write'),
                 disabled: remainingWishes === 0,
               },
               {
@@ -427,133 +486,166 @@ export default function WishWallPanel({
                 icon: Sparkles,
                 tip: data?.unseenReplies ? `${data.unseenReplies} 条回应还没看` : '我许的愿望',
                 badge: data?.unseenReplies || 0,
-                onClick: () => {
-                  setNotice(null);
-                  setSheet('mine');
-                },
+                onClick: () => openSheet('mine'),
               },
               {
                 key: 'helped',
                 icon: HandHeart,
-                tip: '我帮过的愿望',
-                badge: data?.helped?.length,
-                onClick: () => {
-                  setNotice(null);
-                  setSheet('helped');
-                },
+                tip: data?.unseenHelped
+                  ? `${data.unseenHelped} 个帮过的愿望有新动静`
+                  : '我帮过的愿望',
+                badge: data?.unseenHelped || 0,
+                onClick: () => openSheet('helped'),
               },
             ]
       }
     />
   );
 
+  // 墙上的每一条都是一张贴纸：纸色按分类走，顶上一枚图钉，点正文就能写一句
   const wallList = (
-    <div className="space-y-2.5">
+    <div className="space-y-4">
       {!wall.length ? (
-        <p className="py-10 text-center text-[12px] text-ash">
+        <p className="py-16 text-center text-[12px] text-ash">
           墙上还空着。许一个愿望，或者过一会儿再来看看。
         </p>
       ) : (
-        // 宽屏排两列：愿望大多只有一两行，一列铺到底会把右半边全空着
-        <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-2">
-          {wall.map((w) => (
-            <div key={w.id} className="rounded-2xl border border-gray-100 bg-white p-3 transition duration-150 hover:border-amber-300/70 active:scale-[0.995] motion-reduce:active:scale-100">
-            <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
-              <span
-                className={`rounded-full px-2 py-0.5 ${
-                  CATEGORY_TONE[w.category] ?? CATEGORY_TONE.other
-                }`}
+        <div className="ff-wall__notes grid grid-cols-1 items-start gap-x-4 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+          {wall.map((w) => {
+            const editing = replyTo === w.id;
+            return (
+              <article
+                key={w.id}
+                className="ff-note"
+                data-cat={w.category}
+                data-mine={w.isMine ? 'true' : undefined}
+                data-editing={editing ? 'true' : undefined}
               >
-                {categoryLabel(rules, w.category)}
-              </span>
-              <span className="text-ash">
-                {w.replyCount > 0 ? `${w.replyCount} 人回应` : '还没人回应'} ·{' '}
-                {timeAgo(w.createdAt)}
-              </span>
-            </div>
-            <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-mist">
-              {w.content}
-            </p>
-
-            {w.replies.length > 0 && (
-              <div className="mt-2 space-y-1.5 rounded-lg bg-gray-100 px-3 py-2">
-                {w.replies.slice(0, 3).map((r) => (
-                  <div key={r.id} className="flex gap-1.5 text-[13px] leading-relaxed">
-                    <MessageSquareQuote className="mt-0.5 h-3 w-3 flex-shrink-0 text-amber-600/70" />
-                    <span className="break-words text-mist/90">{r.content}</span>
-                  </div>
-                ))}
-                {w.replyCount > 3 && (
-                  <p className="pl-[18px] text-[11px] text-ash">
-                    还有 {w.replyCount - 3} 条回应
-                  </p>
-                )}
-              </div>
-            )}
-
-            {replyTo === w.id ? (
-              <div className="mt-2">
-                <textarea
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  maxLength={rules.maxLength}
-                  rows={2}
-                  autoFocus
-                  placeholder="写一句想对 TA 说的话，对方只会看到这句。"
-                  className="ff-field w-full text-sm"
-                />
-                <div className="mt-2 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReplyTo(null);
-                      setReplyText('');
-                    }}
-                    className="text-[11px] text-ash hover:text-mist"
-                  >
-                    先不写了
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => help(w.id)}
-                    disabled={busy || !replyText.trim()}
-                    className="ff-btn ff-btn--primary ff-btn--sm"
-                  >
-                    {busy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="h-3.5 w-3.5" />
-                    )}
-                    送出去
-                  </button>
+                <span aria-hidden className="ff-note__pin" />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="ff-note__tag">{categoryLabel(rules, w.category)}</span>
+                    {/* 自己那几张靠右上角的折角认（纯视觉），读屏靠这句 */}
+                    {w.isMine && <span className="sr-only">你自己的愿望</span>}
+                    {/* 已实现的愿望继续留在墙上，打个标，别人照样能补一句 */}
+                    {w.doneAt && <span className="ff-note__done">已实现</span>}
+                  </span>
+                  <span className="ff-note__stamp">
+                    {w.replyCount > 0 ? `${w.replyCount} 人回应` : '还没人搭把手'} ·{' '}
+                    {timeAgo(w.createdAt)}
+                  </span>
                 </div>
-              </div>
-            ) : (
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReportId(w.id)}
-                  disabled={busy}
-                  className="inline-flex items-center gap-1 text-[11px] text-ash transition hover:text-rose-600"
-                >
-                  <Flag className="h-3 w-3" />
-                  举报
-                </button>
+
+                {/* 点正文就等于「我来帮」：比先找按钮再点少一步 */}
                 <button
                   type="button"
                   onClick={() => {
+                    // 自己的愿望不能回应（服务端会拒），别打开一个发不出去的输入框
+                    if (editing || w.isMine) return;
                     setReplyTo(w.id);
                     setReplyText('');
                   }}
-                  className="ff-btn ff-btn--quiet ff-btn--sm"
+                  className="text-left"
                 >
-                  <HeartHandshake className="h-3.5 w-3.5" />
-                  {w.repliedByMe ? '再帮一句' : '我来帮'}
+                  <span className="ff-note__text block whitespace-pre-wrap break-words">
+                    {w.content}
+                  </span>
                 </button>
-              </div>
-            )}
-            </div>
-          ))}
+
+                {/* 别人写的回应都摆出来，看到「有人在帮」才愿意开口 */}
+                {w.replies.length > 0 && (
+                  <div className="ff-note__replies">
+                    {w.replies.map((r) => (
+                      <p key={r.id} className="ff-note__reply break-words">
+                        {r.content}
+                      </p>
+                    ))}
+                    {w.replyCount > w.replies.length && (
+                      <p className="ff-note__more">
+                        还有 {w.replyCount - w.replies.length} 条回应
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* 输入框浮在便贴上层：绝对定位，不参与网格排版，
+                    展开时不会把这一行其它便贴一起撑高 */}
+                {editing && (
+                  <div className="ff-note__editor">
+                    <textarea
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      maxLength={rules.replyMaxLength}
+                      rows={3}
+                      autoFocus
+                      placeholder="写一句想对 TA 说的话，对方只会看到这句。"
+                      className="ff-note__input"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="ff-note__count">
+                        {Array.from(replyText).length} / {rules.replyMaxLength}
+                      </span>
+                      {/* 「先不写了」贴着发送按钮：都是这一格里的动作，别再单独占一条底栏 */}
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyTo(null);
+                            setReplyText('');
+                          }}
+                          className="ff-note__act"
+                        >
+                          先不写了
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => help(w.id)}
+                          disabled={busy || !replyText.trim()}
+                          className="ff-btn ff-btn--primary ff-btn--sm"
+                        >
+                          {busy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          送出去
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 举报只在 hover 时从左下角浮出来；展开输入框后整条底栏让位给输入框 */}
+                {/* 自己那张不摆任何操作：大厅只负责看和帮别人，
+                    上下架统一在「我许的」里做。别人的才给举报和「我来帮」 */}
+                {!editing && !w.isMine && (
+                  <div className="ff-note__foot">
+                    <button
+                      type="button"
+                      onClick={() => setReportId(w.id)}
+                      disabled={busy}
+                      className="ff-note__report"
+                      aria-label="举报这个愿望"
+                    >
+                      <Flag className="h-3 w-3" />
+                      举报
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyTo(w.id);
+                        setReplyText('');
+                      }}
+                      className="ff-note__act"
+                    >
+                      <HeartHandshake className="h-3 w-3" />
+                      {w.repliedByMe ? '再帮一句' : '我来帮'}
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -585,59 +677,39 @@ export default function WishWallPanel({
     </div>
   );
 
+  // 大厅就是一整面墙：便利贴钉在上面，内容压在墙上
   const hall = (
-    <div className="mx-auto w-full max-w-[620px] space-y-3 px-5 py-4 lg:max-w-[1000px]">
-      {notice && (
-        <p
-          role="status"
-          className={`rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
-            notice.bad
-              ? 'bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/25'
-              : 'bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25'
-          }`}
-        >
-          {notice.text}
-        </p>
-      )}
-
-      {data?.guest ? (
-        <div className="py-8 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50">
-            <HeartHandshake className="h-6 w-6 text-amber-600" />
-          </div>
-          {data.reason === 'banned' ? (
-            <p className="text-sm leading-relaxed text-mist">账号已被封禁，暂时不能许愿或回应。</p>
-          ) : data.reason === 'closed' ? (
-            <p className="text-sm leading-relaxed text-mist">下班了，许愿墙也一起归林了。</p>
-          ) : (
-            <>
-              <p className="text-sm leading-relaxed text-mist">
-                注册后就能留下自己的小愿望，也能帮别人一个忙。
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.href = '/register?from=wish';
-                }}
-                className="ff-btn ff-btn--primary ff-btn--cta mt-4"
-              >
-                去注册
-              </button>
-            </>
-          )}
+    <div className="relative flex min-h-full w-full flex-col">
+      {!data?.guest && (
+        <div className="ff-wall" aria-hidden>
+          <div className="ff-wall__lamp" />
         </div>
+      )}
+      {data?.guest ? (
+        <GuestGate
+          icon={HeartHandshake}
+          title={
+            data.reason === 'banned'
+              ? '账号已被封禁，暂时不能许愿或回应。'
+              : data.reason === 'closed'
+                ? '下班了，许愿墙也一起归林了。'
+                : '注册后就能留下自己的小愿望，也能帮别人一个忙。'
+          }
+          description={
+            data.reason === 'banned'
+              ? '如有疑问，可以在「反馈」里联系管理员。'
+              : data.reason === 'closed'
+                ? undefined
+                : '游客身份是一次性的，出了问题无从追溯，所以许愿墙只对注册用户开放。'
+          }
+          href={
+            data.reason === 'banned' || data.reason === 'closed' ? undefined : '/register?from=wish'
+          }
+        />
       ) : (
-        <>
-          <div className="flex items-center gap-2 px-1 text-[11px] text-ash">
-            <Sparkles className="h-3 w-3 text-amber-500" />
-            <span>{wallTotal > 0 ? `墙上挂着 ${wallTotal} 个愿望` : '墙上还没有愿望'}</span>
-            <span className="ml-auto">
-              {remainingWishes > 0 ? `还能许 ${remainingWishes} 个` : '今天许完了'} · 可帮{' '}
-              {remainingHelps} 次
-            </span>
-          </div>
+        <div className="relative z-10 mx-auto w-full max-w-[720px] px-5 py-5 lg:max-w-[1040px]">
           {wallList}
-        </>
+        </div>
       )}
     </div>
   );
@@ -672,8 +744,8 @@ export default function WishWallPanel({
       {sheet === 'write' && (
         <Modal
           title="留一个小愿望"
-          subtitle={`匿名挂在墙上，${rules.minLength}–${rules.maxLength} 字`}
-          size="sm"
+          subtitle="匿名挂在墙上，等一个刚好路过的人"
+          size="auto"
           icon={<Feather className="h-[18px] w-[18px]" strokeWidth={1.7} />}
           onClose={() => setSheet(null)}
           footer={
@@ -693,19 +765,8 @@ export default function WishWallPanel({
             </>
           }
         >
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={rules.maxLength}
-            rows={4}
-            autoFocus
-            placeholder="比如：最近有点累，想听一首能安静下来的歌。"
-            className="ff-field w-full text-sm"
-          />
-          <p className="mt-1.5 text-right text-[11px] text-ash">
-            {Array.from(text).length} / {rules.maxLength}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-1.5">
+          {/* 类型放在输入框上面：先定调子，再动笔，写起来更省力 */}
+          <div className="flex flex-wrap gap-1.5">
             {rules.categories.map((c) => (
               <button
                 key={c.value}
@@ -722,6 +783,21 @@ export default function WishWallPanel({
               </button>
             ))}
           </div>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={rules.maxLength}
+            rows={7}
+            autoFocus
+            placeholder="比如：最近有点累，想听一首能安静下来的歌。"
+            className="ff-field mt-3 w-full text-sm"
+          />
+          {/* 只在开始写之后才露出计数，空着的时候不多占一行 */}
+          {text.length > 0 && (
+            <p className="mt-1.5 text-right text-[11px] text-ash">
+              {Array.from(text).length} / {rules.maxLength}
+            </p>
+          )}
         </Modal>
       )}
 
@@ -741,11 +817,17 @@ export default function WishWallPanel({
               </p>
             ) : (
               data.mine.map((w) => {
-                const status = wishStatus(w);
+                const tags = wishTags(w);
                 return (
                   <div key={w.id} className="rounded-xl border border-gray-100 bg-white p-3">
                     <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-                      <span className={status.tone}>{status.label}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        {tags.map((t) => (
+                          <span key={t.label} className={t.tone}>
+                            {t.label}
+                          </span>
+                        ))}
+                      </span>
                       <span className="text-ash">{timeAgo(w.createdAt)}</span>
                     </div>
                     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-mist">
@@ -771,28 +853,45 @@ export default function WishWallPanel({
                       </div>
                     )}
 
-                    {w.status === 'open' && !w.removedAt && !w.hiddenAt && (
-                      <div className="mt-2 flex items-center gap-3">
+                    {/* 每条都有上下架：在墙上就能下架，下架了就能挂回去，
+                        跟有没有实现、有没有过期都无关 */}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {w.status === 'open' && !w.removedAt && !w.hiddenAt && (
                         <button
                           type="button"
-                          onClick={() => done(w.id)}
+                          onClick={() => setDoneId(w.id)}
                           disabled={busy}
-                          className="inline-flex items-center gap-1 text-[11px] text-amber-600 hover:text-amber-200"
+                          className="inline-flex items-center gap-1 text-[11px] text-amber-600 hover:text-amber-700"
                         >
                           <Check className="h-3 w-3" />
                           标记已实现
                         </button>
+                      )}
+                      {w.removedAt ? (
                         <button
                           type="button"
-                          onClick={() => recall(w.id)}
+                          onClick={() => putBack(w.id)}
+                          disabled={busy}
+                          className="inline-flex items-center gap-1 text-[11px] text-amber-600 hover:text-amber-700"
+                        >
+                          <ArrowUpFromLine className="h-3 w-3" />
+                          上架
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => takeDown(w.id)}
                           disabled={busy}
                           className="inline-flex items-center gap-1 text-[11px] text-ash hover:text-mist"
                         >
-                          <Undo2 className="h-3 w-3" />
-                          撤回
+                          <ArrowDownToLine className="h-3 w-3" />
+                          下架
                         </button>
-                      </div>
-                    )}
+                      )}
+                      {w.removedAt && (
+                        <span className="text-[11px] text-ash">{putBackHint(w)}</span>
+                      )}
+                    </div>
                   </div>
                 );
               })
@@ -821,7 +920,7 @@ export default function WishWallPanel({
                   <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-ash">
                     <span>
                       {w.removedAt
-                        ? '已下架'
+                        ? '不在大厅展示了'
                         : w.hiddenAt
                           ? '已隐藏'
                           : w.status === 'done'
@@ -843,12 +942,50 @@ export default function WishWallPanel({
         </Modal>
       )}
 
+      {/* 标记已实现：状态只能由许愿的人自己改，改之前再确认一次（写完不能回退） */}
+      {doneId && (
+        <Modal
+          title="标记为已实现？"
+          subtitle="这个状态只有许愿的你能改"
+          size="xs"
+          icon={<Check className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+          onClose={busy ? () => {} : () => setDoneId(null)}
+        >
+          <p className="ff-confirm-text">
+            标记之后不能再改回「还挂着」。愿望会留在墙上、带一个「已实现」的标，其他人仍然可以在下面补一句。
+          </p>
+          <div className="ff-confirm-actions">
+            <button
+              type="button"
+              className="ff-btn ff-btn--ghost"
+              onClick={() => setDoneId(null)}
+              disabled={busy}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="ff-btn ff-btn--primary"
+              onClick={() => {
+                const id = doneId;
+                setDoneId(null);
+                void done(id);
+              }}
+              disabled={busy}
+            >
+              确认已实现
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {/* 举报：单独一层弹窗，压在「我帮的」之上也没问题 */}
       {reportId && (
         <ReportDialog
           title="举报这个愿望"
           subtitle="会送到管理员那里，对方看不到是谁报的"
           types={REPORT_TYPES}
+          maxDetail={200}
           onSubmit={submitReport}
           onClose={() => setReportId(null)}
         />
@@ -856,11 +993,24 @@ export default function WishWallPanel({
     </>
   );
 
+  // 顶部轻提示：宽度随文字走，2.6 秒后自动消失
+  const toast = notice && (
+    <div
+      role="status"
+      className={`fixed left-1/2 top-5 z-[70] -translate-x-1/2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm text-white shadow-lg ${
+        notice.bad ? 'bg-rose-500' : 'bg-emerald-500'
+      }`}
+    >
+      {notice.text}
+    </div>
+  );
+
   if (variant === 'inline') {
     return (
       <>
         {panelBody}
         {sheets}
+        {toast}
       </>
     );
   }
@@ -868,7 +1018,7 @@ export default function WishWallPanel({
   return (
     <>
       <Modal
-        title="许愿墙（测试版）"
+        title="许愿墙"
         subtitle="匿名留一句小愿望，路过的人愿意就搭把手"
         size="lg"
         icon={<HeartHandshake className="w-[18px] h-[18px]" strokeWidth={1.7} />}
@@ -882,6 +1032,7 @@ export default function WishWallPanel({
         {hall}
       </Modal>
       {sheets}
+      {toast}
     </>
   );
 }

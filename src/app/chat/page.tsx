@@ -1813,15 +1813,17 @@ export default function ChatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, disabled, prefs.drift, prefs.wish, prefs.dating]);
 
-  // 许愿墙：我的愿望收到新回应后，在入口上亮个角标。同样不必实时推送，
-  // 打开页面、关闭面板时各刷一次就够。
+  // 许愿墙：收到新回应、或是帮过的愿望有了新动静，都在入口亮角标。
+  // 两类消息在面板里点开就算看过，看过之后角标自己就没了。
   function refreshWishBadge() {
     if (!user || user.isGuest || disabled) return;
     fetch('/api/wish', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        const n = Number(data?.unseenReplies);
-        setWishUnseen(Number.isFinite(n) ? n : 0);
+        const replies = Number(data?.unseenReplies);
+        const helped = Number(data?.unseenHelped);
+        const n = (Number.isFinite(replies) ? replies : 0) + (Number.isFinite(helped) ? helped : 0);
+        setWishUnseen(n);
       })
       .catch(() => {});
   }
@@ -2494,14 +2496,14 @@ export default function ChatPage() {
                 }}
                 aria-haspopup="dialog"
                 data-active={showDrift}
-                className="ff-side-entry ff-side-entry--sky flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                className="ff-side-entry ff-side-entry--sky flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left"
               >
-                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-600 text-white">
-                  <Waves className="h-4 w-4" />
+                <div className="ff-side-entry__icon flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg">
+                  <Waves className="h-[15px] w-[15px]" strokeWidth={1.8} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium">漂流瓶</span>
+                    <span className="ff-side-entry__title truncate text-sm">漂流瓶</span>
                     {driftUnseen > 0 && (
                       <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-medium text-white">
                         {driftUnseen > 99 ? '99+' : driftUnseen}
@@ -2510,9 +2512,7 @@ export default function ChatPage() {
                   </div>
                 </div>
                 {user.isGuest && (
-                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-                    需注册
-                  </span>
+                  <span className="flex-shrink-0 text-[10px] text-ash">需注册</span>
                 )}
               </button>
             )}
@@ -2533,14 +2533,14 @@ export default function ChatPage() {
                 }}
                 aria-haspopup="dialog"
                 data-active={showWish}
-                className="ff-side-entry ff-side-entry--amber flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                className="ff-side-entry ff-side-entry--amber flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left"
               >
-                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-white">
-                  <HeartHandshake className="h-4 w-4" />
+                <div className="ff-side-entry__icon flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg">
+                  <HeartHandshake className="h-[15px] w-[15px]" strokeWidth={1.8} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium">许愿墙</span>
+                    <span className="ff-side-entry__title truncate text-sm">许愿墙</span>
                     {wishUnseen > 0 && (
                       <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-medium text-white">
                         {wishUnseen > 99 ? '99+' : wishUnseen}
@@ -2549,9 +2549,7 @@ export default function ChatPage() {
                   </div>
                 </div>
                 {user.isGuest && (
-                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-                    需注册
-                  </span>
+                  <span className="flex-shrink-0 text-[10px] text-ash">需注册</span>
                 )}
               </button>
             )}
@@ -2572,14 +2570,14 @@ export default function ChatPage() {
                 }}
                 aria-haspopup="dialog"
                 data-active={showDating}
-                className="ff-side-entry ff-side-entry--rose flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+                className="ff-side-entry ff-side-entry--rose flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left"
               >
-                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-rose-400 to-pink-500 text-white">
-                  <Heart className="h-4 w-4" />
+                <div className="ff-side-entry__icon flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg">
+                  <Heart className="h-[15px] w-[15px]" strokeWidth={1.8} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium">相亲区</span>
+                    <span className="ff-side-entry__title truncate text-sm">相亲区</span>
                     {datingUnseen > 0 && (
                       <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-medium text-white">
                         {datingUnseen > 99 ? '99+' : datingUnseen}
@@ -2588,9 +2586,7 @@ export default function ChatPage() {
                   </div>
                 </div>
                 {user.isGuest && (
-                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
-                    需注册
-                  </span>
+                  <span className="flex-shrink-0 text-[10px] text-ash">需注册</span>
                 )}
               </button>
             )}
@@ -2740,6 +2736,10 @@ export default function ChatPage() {
         {showDating && (
           <DatingPanel
             variant="inline"
+            onClose={() => {
+              setShowDating(false);
+              refreshDatingBadge();
+            }}
             onPendingChange={setDatingUnseen}
           />
         )}

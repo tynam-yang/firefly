@@ -21,7 +21,7 @@ import { featureRejected, featureUser, type FeatureGuard } from './feature-acces
 export const DRIFT = {
   /** 正文长度（按字符数，不是字节）：一个字也能投，只要不是空的 */
   minLength: 1,
-  maxLength: 200,
+  maxLength: 205,
   /** 每日次数上限 */
   dailyThrows: 5,
   dailyFishes: 5,

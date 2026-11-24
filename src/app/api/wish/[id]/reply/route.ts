@@ -40,8 +40,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (wish.hiddenAt) {
     return NextResponse.json({ error: '这个愿望因举报过多已被隐藏' }, { status: 403 });
   }
-  if (wish.status !== 'open') {
-    return NextResponse.json({ error: '这个愿望已经收下啦' }, { status: 409 });
+  // 已实现（done）的愿望继续接受回应：它是别人帮着实现的，后来人想补一句也很正常
+  if (wish.status !== 'open' && wish.status !== 'done') {
+    return NextResponse.json({ error: '这个愿望已经不在墙上了' }, { status: 409 });
   }
   if (wish.expiresAt.getTime() <= Date.now()) {
     return NextResponse.json({ error: '这个愿望已经沉底了' }, { status: 409 });
@@ -59,17 +60,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const raw = typeof body?.content === 'string' ? body.content : '';
 
   const customWords = await getCustomBlockedWords();
-  const inspected = inspectWishText(raw, customWords);
+  const inspected = inspectWishText(raw, customWords, WISH.replyMaxLength);
   if (wishTextRejected(inspected)) {
     return rejectPublicContent(req, user, raw, inspected, CHANNEL, '回应');
   }
 
   try {
     // 计数与回应放在同一个事务里：先按状态条件抢占，失败就整体回滚，
-    // 不会出现「愿望已被收下，却多出一条回应」的脏数据。
+    // 不会出现「愿望已被下架，却多出一条回应」的脏数据。
     const ok = await prisma.$transaction(async (tx) => {
       const updated = await tx.wish.updateMany({
-        where: { id, status: 'open', removedAt: null, hiddenAt: null },
+        where: { id, status: { in: ['open', 'done'] }, removedAt: null, hiddenAt: null },
         data: {
           replyCount: { increment: 1 },
           unseenReplies: { increment: 1 },
@@ -87,7 +88,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return true;
     });
     if (!ok) {
-      return NextResponse.json({ error: '这个愿望已经收下啦' }, { status: 409 });
+      return NextResponse.json({ error: '这个愿望刚被下架了，回应没发出去' }, { status: 409 });
     }
   } catch {
     return NextResponse.json({ error: '回应没发出去，稍后再试一次' }, { status: 500 });

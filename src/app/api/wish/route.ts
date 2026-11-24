@@ -16,6 +16,7 @@ import {
   isWishCategory,
   myWishes,
   sweepExpired,
+  unseenHelpedCount,
   unseenReplyCount,
   wallWishes,
   wishRejected,
@@ -29,6 +30,7 @@ function rules() {
   return {
     minLength: WISH.minLength,
     maxLength: WISH.maxLength,
+    replyMaxLength: WISH.replyMaxLength,
     dailyWishes: WISH.dailyWishes,
     dailyHelps: WISH.dailyHelps,
     categories: WISH_CATEGORIES.map((c) => ({ value: c.value, label: c.label, hint: c.hint })),
@@ -52,7 +54,8 @@ export async function GET(req: NextRequest) {
   // 首屏只取一页；已经翻过几页的用户刷新时按他看过的量补齐，不至于被弹回顶部
   const want = Number(new URL(req.url).searchParams.get('wallLimit') ?? '') || WALL_PAGE_SIZE;
 
-  const [wall, todayWishes, todayHelps, todayReports, mine, helped, unseen] = await Promise.all([
+  const [wall, todayWishes, todayHelps, todayReports, mine, helped, unseen, unseenHelped] =
+    await Promise.all([
     wallWishes(userId, { limit: want }),
     countTodayWishes(userId),
     countTodayHelps(userId),
@@ -60,6 +63,7 @@ export async function GET(req: NextRequest) {
     myWishes(userId),
     helpedWishes(userId),
     unseenReplyCount(userId),
+    unseenHelpedCount(userId),
   ]);
 
   return NextResponse.json({
@@ -67,6 +71,7 @@ export async function GET(req: NextRequest) {
     rules: rules(),
     today: { wishes: todayWishes, helps: todayHelps, reports: todayReports },
     unseenReplies: unseen,
+    unseenHelped,
     wishes: wall.wishes,
     wallTotal: wall.total,
     wallCursor: wall.nextCursor,

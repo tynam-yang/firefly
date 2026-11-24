@@ -236,6 +236,12 @@ model WishReport {
   @@index([createdAt])
 }
 
+// 许愿墙：帮过的人最后一次查看「我帮的」的时间，看过之后入口角标就清掉
+model WishHelpedSeen {
+  userId Int      @id
+  seenAt DateTime @default(now())
+}
+
 // IP 封禁：管理员封禁用户时同步封禁其最近使用的 IP，到期自动失效
 model IpBan {
   id        String   @id @default(cuid())

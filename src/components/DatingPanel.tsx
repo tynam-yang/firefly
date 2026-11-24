@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import FfSelect from './FfSelect';
+import GuestGate from './GuestGate';
 import Modal from './Modal';
 import PanelHallHeader from './PanelHallHeader';
 import ReportDialog, { type ReportPayload, reportReasonText } from './ReportDialog';
@@ -266,12 +267,15 @@ export default function DatingPanel({
   variant = 'inline',
   initialTab = 'hall',
   onPendingChange,
+  onClose,
 }: {
   variant?: 'modal' | 'inline';
   // 打开时落在哪个页签：有没处理的申请时直接进「收到的申请」
   initialTab?: 'hall' | 'mine' | 'requests';
   // 待处理申请数变化时回传，用于侧栏入口角标
   onPendingChange?: (count: number) => void;
+  // 退出面板：窄屏顶栏的返回键用它回到会话
+  onClose?: () => void;
 }) {
   // 大厅是唯一页面；我的资料 / 收到的申请 / 详情 / 编辑都走弹窗
   const [sheet, setSheet] = useState<null | 'mine' | 'requests'>(
@@ -280,6 +284,11 @@ export default function DatingPanel({
   const [list, setList] = useState<DatingCard[] | null>(null);
   const [my, setMy] = useState<MyData | null>(null);
   const [loading, setLoading] = useState(true);
+  // 游客 / 封禁 / 下班：接口回 guest 标记，大厅整块换成注册提示
+  const [gate, setGate] = useState<{
+    reason: 'banned' | 'guest' | 'closed';
+    error: string;
+  } | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
 
   // 详情弹层
@@ -307,16 +316,33 @@ export default function DatingPanel({
 
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const flash = (text: string, bad = false) => setNotice({ text, bad });
+  // 顶部轻提示：2.6 秒后自动消失，与漂流瓶、许愿墙保持同一套提示语言
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flash = (text: string, bad = false) => {
+    setNotice({ text, bad });
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 2600);
+  };
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
 
   const loadHall = useCallback(async () => {
     try {
       const res = await fetch('/api/dating', { cache: 'no-store' });
       const json = await res.json();
+      if (json?.guest) {
+        setGate({ reason: json.reason ?? 'guest', error: json.error ?? '' });
+        return;
+      }
       if (!res.ok) {
         flash(json?.error ?? '读取失败', true);
         return;
       }
+      setGate(null);
       setList(json.list ?? []);
     } catch {
       flash('读取失败，请稍后再试', true);
@@ -327,6 +353,10 @@ export default function DatingPanel({
     try {
       const res = await fetch('/api/dating/my', { cache: 'no-store' });
       const json = await res.json();
+      if (json?.guest) {
+        setGate({ reason: json.reason ?? 'guest', error: json.error ?? '' });
+        return;
+      }
       if (!res.ok) {
         flash(json?.error ?? '读取失败', true);
         return;
@@ -354,7 +384,11 @@ export default function DatingPanel({
     ])
       .then(([hall, mine]) => {
         if (!alive) return;
-        if (hall?.list) setList(hall.list);
+        if (hall?.guest) {
+          setGate({ reason: hall.reason ?? 'guest', error: hall.error ?? '' });
+        } else if (hall?.list) {
+          setList(hall.list);
+        }
         if (mine?.profiles) {
           setMy(mine);
           onPendingChange?.(
@@ -677,60 +711,75 @@ export default function DatingPanel({
 
   const header = (
     <PanelHallHeader
+      onBack={onClose}
       icon={Heart}
       tone="rose"
       title="相亲区（测试版）"
       subtitle="认识新朋友，联系方式需本人同意才可见"
-      actions={[
-        {
-          key: 'create',
-          icon: Plus,
-          accent: true,
-          tip: '发布一份资料',
-          onClick: () => {
-            setNotice(null);
-            startCreate();
-          },
-        },
-        {
-          key: 'mine',
-          icon: UserRound,
-          tip: '我的资料',
-          badge: my?.profiles?.length,
-          onClick: () => {
-            setNotice(null);
-            setSheet('mine');
-          },
-        },
-        {
-          key: 'requests',
-          icon: Inbox,
-          tip: pendingCount > 0 ? `${pendingCount} 个申请待处理` : '收到的申请',
-          badge: pendingCount,
-          onClick: () => {
-            setNotice(null);
-            setSheet('requests');
-          },
-        },
-      ]}
+      // 游客连操作按钮都不给：生成的都是必然被接口拒掉的请求
+      actions={
+        gate
+          ? []
+          : [
+              {
+                key: 'create',
+                icon: Plus,
+                accent: true,
+                tip: '发布一份资料',
+                onClick: () => {
+                  setNotice(null);
+                  startCreate();
+                },
+              },
+              {
+                key: 'mine',
+                icon: UserRound,
+                tip: '我的资料',
+                badge: my?.profiles?.length,
+                onClick: () => {
+                  setNotice(null);
+                  setSheet('mine');
+                },
+              },
+              {
+                key: 'requests',
+                icon: Inbox,
+                tip: pendingCount > 0 ? `${pendingCount} 个申请待处理` : '收到的申请',
+                badge: pendingCount,
+                onClick: () => {
+                  setNotice(null);
+                  setSheet('requests');
+                },
+              },
+            ]
+      }
     />
   );
 
-  const body = (
+  // 游客态和许愿墙、漂流瓶走同一套版式：外层撑满滚动区，提示才会在正中间
+  const body = gate ? (
+    <div className="relative flex min-h-full w-full flex-col">
+      <GuestGate
+        icon={Heart}
+        title={
+          gate.reason === 'banned'
+            ? '账号已被封禁，暂时不能查看或发布资料。'
+            : gate.reason === 'closed'
+              ? '下班了，相亲区也一起归林了。'
+              : '注册后就能发布资料、给心仪的人留言。'
+        }
+        description={
+          gate.reason === 'banned'
+            ? '如有疑问，可以在「反馈」里联系管理员。'
+            : gate.reason === 'closed'
+              ? undefined
+              : '游客身份是一次性的，出了问题无从追溯，所以相亲区只对注册用户开放。'
+        }
+        href={gate.reason === 'guest' ? '/register?from=dating' : undefined}
+      />
+    </div>
+  ) : (
     <div className="mx-auto w-full max-w-[620px] space-y-3 px-5 py-4 lg:max-w-[1000px]">
-      {notice && (
-        <p
-          role="status"
-          className={`mb-3 rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
-            notice.bad
-              ? 'bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/25'
-              : 'bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25'
-          }`}
-        >
-          {notice.text}
-        </p>
-      )}
-
       {loading ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-ash">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -1212,17 +1261,6 @@ export default function DatingPanel({
       icon={<Heart className="h-[18px] w-[18px]" strokeWidth={1.7} />}
       onClose={() => setEditing(null)}
     >
-        {notice && (
-          <p
-            role="status"
-            className={`mb-3 rounded-lg px-3 py-2 text-[12px] ${
-              notice.bad ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
-            }`}
-          >
-            {notice.text}
-          </p>
-        )}
-
         {formError && (
           <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-[12px] leading-relaxed text-rose-600">
             {formError}
@@ -1562,6 +1600,17 @@ export default function DatingPanel({
       {requestsSheet}
       {detailSheet}
       {editSheet}
+      {/* 顶部轻提示：宽度随文字走，2.6 秒后自动消失 */}
+      {notice && (
+        <div
+          role="status"
+          className={`fixed left-1/2 top-5 z-[70] -translate-x-1/2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm text-white shadow-lg ${
+            notice.bad ? 'bg-rose-500' : 'bg-emerald-500'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
       {/* 举报弹窗放在弹窗层级的最外层：详情弹窗带 transform，嵌在里面 fixed 会失效 */}
       {detail && reportOpen && (
         <ReportDialog

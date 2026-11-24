@@ -11,7 +11,8 @@ import {
 export async function GET() {
   const guard = await datingUser();
   if (datingRejected(guard)) {
-    return NextResponse.json({ error: guard.error }, { status: guard.status });
+    // 与大厅一致：游客 / 下班只回 guest 标记，避免前端把它当成一次失败弹提示
+    return NextResponse.json({ guest: true, reason: guard.reason, error: guard.error });
   }
   const [profiles, requests, pendingCount] = await Promise.all([
     myDatingProfiles(guard.user.id),
