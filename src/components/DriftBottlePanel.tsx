@@ -367,124 +367,138 @@ export default function DriftBottlePanel({
     />
   );
 
+  // 大厅就是一整片海：海面铺满整个区域，瓶子和小船漂在水上，
+  // 提示与两个入口压在浪上（底部 dock），不再是一条「水池 + 白底说明」的拼贴。
   const hall = (
-    <div className="mx-auto flex min-h-full w-full max-w-[620px] flex-col space-y-3 px-5 py-4 lg:max-w-[1000px] md:justify-center">
-      {notice && (
-        <p
-          role="status"
-          className={`rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
-            notice.bad ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
-          }`}
-        >
-          {notice.text}
-        </p>
-      )}
+    <div className="relative flex min-h-full w-full flex-col">
+      {/* 数据还没回来时先不画海，避免空白海面闪一下 */}
+      {!data?.guest && (
+        <div className="ff-sea">
+          <div className="ff-sea__glow" />
+          <div className="ff-sea__wave ff-sea__wave--1" />
+          <div className="ff-sea__wave ff-sea__wave--2" />
+          <div className="ff-sea__wave ff-sea__wave--3" />
 
-      {data?.guest ? (
-        <div className="py-8 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50">
-            <Waves className="h-6 w-6 text-amber-600" />
+          <div className="ff-sea__drift">
+            <button
+              type="button"
+              onClick={fish}
+              disabled={busy || remainingFishes === 0}
+              data-tip="捞起这只瓶子"
+              aria-label="捞起这只瓶子"
+              className="ff-sea__bottle"
+            >
+              <BottleArt />
+            </button>
           </div>
-          {data.reason === 'banned' ? (
-            <p className="text-sm leading-relaxed text-mist">账号已被封禁，暂时不能投瓶或捞瓶。</p>
-          ) : data.reason === 'closed' ? (
-            <p className="text-sm leading-relaxed text-mist">下班了，漂流瓶也一起归林了。</p>
-          ) : (
-            <>
-              <p className="text-sm leading-relaxed text-mist">
-                注册后就能投瓶、捞瓶、收陌生人的回信。
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  window.location.href = '/register?from=bottle';
-                }}
-                className="ff-btn ff-btn--primary ff-btn--cta mt-4"
-              >
-                去注册
-              </button>
-            </>
-          )}
+
+          <div className="ff-sea__boat">
+            <BoatArt />
+            <button
+              type="button"
+              onClick={fish}
+              disabled={busy || remainingFishes === 0}
+              className="ff-sea__boat-btn"
+            >
+              {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Waves className="h-3 w-3" />}
+              捞一瓶
+            </button>
+          </div>
         </div>
-      ) : (
-        <>
-          {/* 海面：瓶子随浪漂，点一下就是捞 */}
-          <div className="ff-sea">
-            <div className="ff-sea__glow" />
-            <div className="ff-sea__wave ff-sea__wave--1" />
-            <div className="ff-sea__wave ff-sea__wave--2" />
-            <div className="ff-sea__wave ff-sea__wave--3" />
-
-            <div className="ff-sea__drift">
-              <button
-                type="button"
-                onClick={fish}
-                disabled={busy || remainingFishes === 0}
-                data-tip="捞起这只瓶子"
-                aria-label="捞起这只瓶子"
-                className="ff-sea__bottle"
-              >
-                <BottleArt />
-              </button>
-            </div>
-
-            <div className="ff-sea__boat">
-              <BoatArt />
-              <button
-                type="button"
-                onClick={fish}
-                disabled={busy || remainingFishes === 0}
-                className="ff-sea__boat-btn"
-              >
-                {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Waves className="h-3 w-3" />}
-                捞一瓶
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-ash">
-            <span>{remainingThrows > 0 ? `今天还能投 ${remainingThrows} 瓶` : '今天投完了，明天再来'}</span>
-            <span className="text-ash/50">·</span>
-            <span>{remainingFishes > 0 ? `还能捞 ${remainingFishes} 个` : '今天捞够了'}</span>
-          </div>
-
-          {/* 海边的两个抽屉：图标入口之外再给一条可点的文字，找得到人才会用 */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setNotice(null);
-                setSheet('mine');
-              }}
-              className="flex items-center gap-2 rounded-xl border border-gray-100 bg-white px-3 py-2.5 text-left text-[12px] text-gray-600 transition hover:border-amber-300 active:scale-[0.99] motion-reduce:active:scale-100"
-            >
-              <Send className="h-3.5 w-3.5 flex-shrink-0 text-amber-600" />
-              <span className="truncate">我丢的瓶子</span>
-              <span className="ml-auto flex-shrink-0 text-ash">
-                {data?.unseenReplies ? (
-                  <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] text-white">
-                    {data.unseenReplies > 99 ? '99+' : data.unseenReplies}
-                  </span>
-                ) : (
-                  data?.mine?.length ?? 0
-                )}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setNotice(null);
-                setSheet('fished');
-              }}
-              className="flex items-center gap-2 rounded-xl border border-gray-100 bg-white px-3 py-2.5 text-left text-[12px] text-gray-600 transition hover:border-teal-300 active:scale-[0.99] motion-reduce:active:scale-100"
-            >
-              <Fish className="h-3.5 w-3.5 flex-shrink-0 text-teal-600" />
-              <span className="truncate">我捞过的</span>
-              <span className="ml-auto flex-shrink-0 text-ash">{data?.fished?.length ?? 0}</span>
-            </button>
-          </div>
-        </>
       )}
+
+      {/* 这一层只负责排布文字与入口：整层不接事件，点得到的只有 dock 和它里面的按钮，
+          否则它会把下面海面上的瓶子挡住 */}
+      <div className="pointer-events-none relative z-10 flex w-full flex-1 flex-col">
+        {notice && (
+          <div className="px-5 pt-4">
+            <p
+              role="status"
+              className={`mx-auto max-w-[620px] rounded-lg px-3 py-2 text-[12px] leading-relaxed lg:max-w-[1000px] ${
+                notice.bad
+                  ? 'bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/25'
+                  : 'bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25'
+              }`}
+            >
+              {notice.text}
+            </p>
+          </div>
+        )}
+
+        {data?.guest ? (
+          <div className="pointer-events-auto mx-auto flex w-full max-w-[620px] flex-1 flex-col justify-center px-5 py-8 text-center lg:max-w-[1000px]">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50">
+              <Waves className="h-6 w-6 text-amber-600" />
+            </div>
+            {data.reason === 'banned' ? (
+              <p className="text-sm leading-relaxed text-mist">账号已被封禁，暂时不能投瓶或捞瓶。</p>
+            ) : data.reason === 'closed' ? (
+              <p className="text-sm leading-relaxed text-mist">下班了，漂流瓶也一起归林了。</p>
+            ) : (
+              <>
+                <p className="text-sm leading-relaxed text-mist">
+                  注册后就能投瓶、捞瓶、收陌生人的回信。
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/register?from=bottle';
+                  }}
+                  className="ff-btn ff-btn--primary ff-btn--cta mt-4"
+                >
+                  去注册
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <div className="ff-sea__dock pointer-events-auto mt-auto">
+            <div className="mx-auto w-full max-w-[620px] px-5 pb-4 lg:max-w-[1000px]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                <span>{remainingThrows > 0 ? `今天还能投 ${remainingThrows} 瓶` : '今天投完了，明天再来'}</span>
+                <span className="opacity-50">·</span>
+                <span>{remainingFishes > 0 ? `还能捞 ${remainingFishes} 个` : '今天捞够了'}</span>
+              </div>
+
+              {/* 海边的两个抽屉：图标入口之外再给一条可点的文字，找得到人才会用 */}
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null);
+                    setSheet('mine');
+                  }}
+                  className="ff-sea__entry"
+                >
+                  <Send className="h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
+                  <span className="truncate">我丢的瓶子</span>
+                  <span className="ml-auto flex-shrink-0 opacity-70">
+                    {data?.unseenReplies ? (
+                      <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] text-white">
+                        {data.unseenReplies > 99 ? '99+' : data.unseenReplies}
+                      </span>
+                    ) : (
+                      data?.mine?.length ?? 0
+                    )}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null);
+                    setSheet('fished');
+                  }}
+                  className="ff-sea__entry"
+                >
+                  <Fish className="h-3.5 w-3.5 flex-shrink-0 text-teal-500" />
+                  <span className="truncate">我捞过的</span>
+                  <span className="ml-auto flex-shrink-0 opacity-70">{data?.fished?.length ?? 0}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 
@@ -750,7 +764,8 @@ export default function DriftBottlePanel({
           </button>
         }
       >
-        {hall}
+        {/* 弹窗形态里内容区没有确定高度，min-h 兜底，海面才不会塌成 0 */}
+        <div className="min-h-[460px]">{hall}</div>
       </Modal>
       {sheets}
     </>

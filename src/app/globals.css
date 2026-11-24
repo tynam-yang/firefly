@@ -2788,37 +2788,29 @@ html:has(.agreement-page) {
   box-shadow: 0 0 0 2px var(--panel);
 }
 
-/* ——— 漂流瓶：海面 ———
-   用本项目夜林色系里偏青的那一段水色，而不是通用的海军蓝/天蓝渐变；
-   光是萤火那盏暖黄，海面才有「归林」的夜晚感。 */
+/* ——— 漂流瓶：整个大厅就是一片海 ———
+   海面用 absolute inset-0 铺满内容区，不再是 300px 的水池；
+   水线的位置全部换成百分比，容器多高都不会变成「一条水沟」。
+   水色取本项目夜林色系里偏青的那一段，光是萤火那盏暖黄。 */
 .ff-sea {
-  position: relative;
-  height: 300px;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   overflow: hidden;
-  border-radius: 20px;
-  border: 1px solid rgba(52, 148, 140, 0.26);
-  background: linear-gradient(180deg, #06120f 0%, #0a1d1e 44%, #08181a 74%, #05100f 100%);
+  background: linear-gradient(180deg, #06120f 0%, #0a1d1e 34%, #08181a 62%, #05100f 100%);
   isolation: isolate;
 }
 html[data-theme='light'] .ff-sea {
-  border-color: rgba(52, 142, 128, 0.24);
   background:
-    radial-gradient(120% 70% at 62% 30%, rgba(255, 246, 214, 0.85), rgba(255, 246, 214, 0) 60%),
-    linear-gradient(180deg, #f4f8f0 0%, #e4f1e7 42%, #d3e8df 72%, #c0dcd3 100%);
-}
-/* 桌面端海面放开一些，大厅才像一片海，而不是一条水沟 */
-@media (min-width: 768px) {
-  .ff-sea { height: 380px; border-radius: 24px; }
-}
-@media (min-width: 1024px) {
-  .ff-sea { height: 400px; }
+    radial-gradient(120% 70% at 62% 26%, rgba(255, 246, 214, 0.85), rgba(255, 246, 214, 0) 60%),
+    linear-gradient(180deg, #f4f8f0 0%, #e4f1e7 30%, #d3e8df 58%, #c0dcd3 100%);
 }
 
 /* 远处一轮低垂的光，海面才有纵深 */
 .ff-sea__glow {
   position: absolute;
   left: 62%;
-  top: 24%;
+  top: 38%;
   z-index: 0;
   width: 172px;
   height: 172px;
@@ -2845,10 +2837,10 @@ html[data-theme='light'] .ff-sea__glow {
   content: '';
   position: absolute;
   left: 62%;
-  top: 44%;
+  top: 57%;
   z-index: 2;
   width: 108px;
-  height: 50%;
+  height: 40%;
   margin-left: -54px;
   border-radius: 50%;
   background: linear-gradient(180deg, rgba(242, 193, 78, 0.13), rgba(242, 193, 78, 0) 76%);
@@ -2859,33 +2851,31 @@ html[data-theme='light'] .ff-sea::after {
   background: linear-gradient(180deg, rgba(255, 228, 156, 0.6), rgba(255, 228, 156, 0) 80%);
 }
 
-/* 三片极宽的水面：只露出顶部一段弧线，靠上下起伏与横向游移凑出浪 */
+/* 三片极宽的水面：只露出顶部一段弧线，靠上下起伏与横向游移凑出浪。
+   高度/位置都用百分比，水线固定在大厅下方约 42% 处 */
 .ff-sea__wave {
   position: absolute;
   left: -50%;
   z-index: 1;
   width: 200%;
-  height: 260px;
+  height: 65%;
   border-radius: 50%;
   pointer-events: none;
   will-change: transform;
 }
 .ff-sea__wave--1 {
-  bottom: -150px;
-  background: #12474a;
-  opacity: 0.55;
+  bottom: -23%;
+  background: linear-gradient(180deg, #1c7076 0%, #15585e 5%, #0d3439 44%, #092126 100%);
   animation: ff-swell 9s var(--ff-ease-in-out) infinite;
 }
 .ff-sea__wave--2 {
-  bottom: -168px;
-  background: #186269;
-  opacity: 0.5;
+  bottom: -27.5%;
+  background: linear-gradient(180deg, #166168 0%, #104a51 5%, #0a2b30 46%, #071b1e 100%);
   animation: ff-swell 13s var(--ff-ease-in-out) infinite reverse;
 }
 .ff-sea__wave--3 {
-  bottom: -186px;
-  background: #1f7d82;
-  opacity: 0.46;
+  bottom: -32%;
+  background: linear-gradient(180deg, #12555c 0%, #0d4046 5%, #08252a 48%, #040e10 100%);
   animation: ff-swell 17s var(--ff-ease-in-out) infinite;
 }
 html[data-theme='light'] .ff-sea__wave--1 { background: #a7d2c6; opacity: 0.95; }
@@ -2902,7 +2892,8 @@ html[data-theme='light'] .ff-sea__wave--3 { background: #6cb2a6; opacity: 0.85; 
 .ff-sea__drift {
   position: absolute;
   left: 16%;
-  top: calc(50% + 6px);
+  /* 贴着水线（水线约在下方 42%）：瓶底没入水面一点点，才不像悬在空里 */
+  bottom: calc(42% - 22px);
   z-index: 3;
   animation: ff-sea-drift 18s var(--ff-ease-in-out) infinite alternate;
 }
@@ -2951,11 +2942,12 @@ html[data-theme='light'] .ff-bottle__ink { stroke: #b08a52; }
   50% { transform: translateY(-9px) rotate(-2deg); }
 }
 
-/* 岸边的小船：轻轻起伏，作为「捞一瓶」的第二个入口 */
+/* 岸边的小船：轻轻起伏，作为「捞一瓶」的第二个入口。
+   海面铺满之后它不再贴大底，而是漂在 dock 上方的水面上 */
 .ff-sea__boat {
   position: absolute;
   right: 9%;
-  bottom: 16px;
+  bottom: 19%;
   z-index: 3;
   display: flex;
   flex-direction: column;
@@ -2996,6 +2988,65 @@ html[data-theme='light'] .ff-sea__boat-btn {
   html[data-theme='light'] .ff-sea__boat-btn:hover {
     background: #fff;
     border-color: rgba(36, 110, 96, 0.44);
+  }
+}
+
+/* 压在浪上的底部操作条：越往下越沉一点，11px 的说明字才有立足点 */
+.ff-sea__dock {
+  position: relative;
+  padding-top: 30px;
+  color: var(--mist-2);
+  background: linear-gradient(
+    180deg,
+    rgba(4, 12, 11, 0) 0%,
+    rgba(4, 12, 11, 0.34) 46%,
+    rgba(4, 12, 11, 0.62) 100%
+  );
+}
+html[data-theme='light'] .ff-sea__dock {
+  color: #4c6355;
+  background: linear-gradient(
+    180deg,
+    rgba(244, 250, 246, 0) 0%,
+    rgba(240, 247, 242, 0.6) 46%,
+    rgba(238, 246, 240, 0.9) 100%
+  );
+}
+
+/* 水上两枚玻璃入口：别用白卡片，白底贴在浪上会把整片海打断 */
+.ff-sea__entry {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 22, 20, 0.5);
+  color: var(--mist);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background-color 160ms var(--ff-ease-out), border-color 160ms var(--ff-ease-out),
+    transform 160ms var(--ff-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ff-sea__entry:hover {
+    border-color: rgba(242, 193, 78, 0.38);
+    background: rgba(12, 32, 28, 0.68);
+  }
+}
+.ff-sea__entry:active { transform: scale(0.99); }
+html[data-theme='light'] .ff-sea__entry {
+  border-color: rgba(24, 43, 33, 0.12);
+  background: rgba(255, 255, 255, 0.82);
+  color: #2f4a3c;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-theme='light'] .ff-sea__entry:hover {
+    border-color: rgba(47, 111, 102, 0.34);
+    background: #fff;
   }
 }
 
