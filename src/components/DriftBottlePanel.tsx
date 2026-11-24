@@ -325,7 +325,7 @@ export default function DriftBottlePanel({
     <PanelHallHeader
       icon={Waves}
       tone="sky"
-      title="短句漂流瓶"
+      title="漂流瓶"
       subtitle="写一句话丢进海里，等一个陌生人捞起"
       actions={
         data?.guest
@@ -458,42 +458,6 @@ export default function DriftBottlePanel({
                 <span>{remainingThrows > 0 ? `今天还能投 ${remainingThrows} 瓶` : '今天投完了，明天再来'}</span>
                 <span className="opacity-50">·</span>
                 <span>{remainingFishes > 0 ? `还能捞 ${remainingFishes} 个` : '今天捞够了'}</span>
-              </div>
-
-              {/* 海边的两个抽屉：图标入口之外再给一条可点的文字，找得到人才会用 */}
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotice(null);
-                    setSheet('mine');
-                  }}
-                  className="ff-sea__entry"
-                >
-                  <Send className="h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
-                  <span className="truncate">我丢的瓶子</span>
-                  <span className="ml-auto flex-shrink-0 opacity-70">
-                    {data?.unseenReplies ? (
-                      <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] text-white">
-                        {data.unseenReplies > 99 ? '99+' : data.unseenReplies}
-                      </span>
-                    ) : (
-                      data?.mine?.length ?? 0
-                    )}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNotice(null);
-                    setSheet('fished');
-                  }}
-                  className="ff-sea__entry"
-                >
-                  <Fish className="h-3.5 w-3.5 flex-shrink-0 text-teal-500" />
-                  <span className="truncate">我捞过的</span>
-                  <span className="ml-auto flex-shrink-0 opacity-70">{data?.fished?.length ?? 0}</span>
-                </button>
               </div>
             </div>
           </div>
@@ -753,7 +717,7 @@ export default function DriftBottlePanel({
   return (
     <>
       <Modal
-        title="短句漂流瓶"
+        title="漂流瓶"
         subtitle="写一句话丢进海里，等一个陌生人捞起来"
         size="lg"
         icon={<Waves className="w-[18px] h-[18px]" strokeWidth={1.7} />}

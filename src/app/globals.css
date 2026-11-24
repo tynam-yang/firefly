@@ -3013,43 +3013,6 @@ html[data-theme='light'] .ff-sea__dock {
   );
 }
 
-/* 水上两枚玻璃入口：别用白卡片，白底贴在浪上会把整片海打断 */
-.ff-sea__entry {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.625rem 0.75rem;
-  border-radius: 0.75rem;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 22, 20, 0.5);
-  color: var(--mist);
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: left;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background-color 160ms var(--ff-ease-out), border-color 160ms var(--ff-ease-out),
-    transform 160ms var(--ff-ease-out);
-}
-@media (hover: hover) and (pointer: fine) {
-  .ff-sea__entry:hover {
-    border-color: rgba(242, 193, 78, 0.38);
-    background: rgba(12, 32, 28, 0.68);
-  }
-}
-.ff-sea__entry:active { transform: scale(0.99); }
-html[data-theme='light'] .ff-sea__entry {
-  border-color: rgba(24, 43, 33, 0.12);
-  background: rgba(255, 255, 255, 0.82);
-  color: #2f4a3c;
-}
-@media (hover: hover) and (pointer: fine) {
-  html[data-theme='light'] .ff-sea__entry:hover {
-    border-color: rgba(47, 111, 102, 0.34);
-    background: #fff;
-  }
-}
-
 /* ——— 自定义下拉（相亲表单）——— */
 .ff-select {
   position: relative;
