@@ -405,7 +405,7 @@ export default function WishWallPanel({
     <PanelHallHeader
       icon={HeartHandshake}
       tone="amber"
-      title="许愿墙"
+      title="许愿墙（测试版）"
       subtitle="匿名留一句小愿望，路过的人愿意就搭把手"
       actions={
         data?.guest
@@ -868,7 +868,7 @@ export default function WishWallPanel({
   return (
     <>
       <Modal
-        title="许愿墙"
+        title="许愿墙（测试版）"
         subtitle="匿名留一句小愿望，路过的人愿意就搭把手"
         size="lg"
         icon={<HeartHandshake className="w-[18px] h-[18px]" strokeWidth={1.7} />}
