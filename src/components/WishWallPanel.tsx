@@ -405,7 +405,7 @@ export default function WishWallPanel({
     <PanelHallHeader
       icon={HeartHandshake}
       tone="amber"
-      title="许愿墙（测试版）"
+      title="许愿墙"
       subtitle="匿名留一句小愿望，路过的人愿意就搭把手"
       actions={
         data?.guest
@@ -457,7 +457,7 @@ export default function WishWallPanel({
         // 宽屏排两列：愿望大多只有一两行，一列铺到底会把右半边全空着
         <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-2">
           {wall.map((w) => (
-            <div key={w.id} className="rounded-2xl border border-gray-100 bg-white p-3">
+            <div key={w.id} className="rounded-2xl border border-gray-100 bg-white p-3 transition duration-150 hover:border-amber-300/70 active:scale-[0.995] motion-reduce:active:scale-100">
             <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
               <span
                 className={`rounded-full px-2 py-0.5 ${
@@ -591,7 +591,9 @@ export default function WishWallPanel({
         <p
           role="status"
           className={`rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
-            notice.bad ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+            notice.bad
+              ? 'bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/25'
+              : 'bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25'
           }`}
         >
           {notice.text}
@@ -866,7 +868,7 @@ export default function WishWallPanel({
   return (
     <>
       <Modal
-        title="许愿墙（测试版）"
+        title="许愿墙"
         subtitle="匿名留一句小愿望，路过的人愿意就搭把手"
         size="lg"
         icon={<HeartHandshake className="w-[18px] h-[18px]" strokeWidth={1.7} />}

@@ -987,14 +987,14 @@ function BottleThreadDialog({
               thread.messages.map((m) => (
                 <div key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
                   <div
-                    className={`max-w-[80%] rounded-2xl px-3 py-2 ${
+                    className={`msg-bubble max-w-[80%] rounded-2xl px-3 py-2 ${
                       m.mine
-                        ? 'bg-[#2f2a24] text-[#f5efe6]'
-                        : 'border border-gray-100 bg-gray-100 text-mist'
+                        ? 'bg-firefly text-gray-900 rounded-br-sm'
+                        : 'border border-gray-100 bg-gray-100 text-mist rounded-bl-sm'
                     }`}
                   >
                     <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">{m.content}</p>
-                    <p className={`mt-1 text-[10px] ${m.mine ? 'text-white/50' : 'text-ash'}`}>
+                    <p className={`mt-1 text-[10px] ${m.mine ? 'text-gray-700/60' : 'text-ash'}`}>
                       {timeAgo(m.createdAt)}
                     </p>
                   </div>

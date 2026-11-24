@@ -679,7 +679,7 @@ export default function DatingPanel({
     <PanelHallHeader
       icon={Heart}
       tone="rose"
-      title="相亲区（测试版）"
+      title="相亲区"
       subtitle="认识新朋友，联系方式需本人同意才可见"
       actions={[
         {
@@ -722,7 +722,9 @@ export default function DatingPanel({
         <p
           role="status"
           className={`mb-3 rounded-lg px-3 py-2 text-[12px] leading-relaxed ${
-            notice.bad ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
+            notice.bad
+              ? 'bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/25'
+              : 'bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25'
           }`}
         >
           {notice.text}
@@ -749,7 +751,7 @@ export default function DatingPanel({
                   key={p.id}
                   type="button"
                   onClick={() => openDetail(p.id)}
-                  className="flex w-full gap-3 rounded-2xl border border-gray-100 bg-white p-3 text-left transition duration-150 hover:border-rose-200 active:scale-[0.995] motion-reduce:active:scale-100"
+                  className="flex w-full gap-3 rounded-2xl border border-gray-100 bg-white p-3 text-left transition duration-150 hover:border-rose-300/70 active:scale-[0.995] motion-reduce:active:scale-100"
                 >
                 {/* 有照片就用第一张，没有就用名字首字兜底，避免左半边空一块 */}
                 <span className="ff-dating-avatar flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl text-[15px] font-semibold">
