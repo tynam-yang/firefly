@@ -480,6 +480,28 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// 裸站名 / 明显的色情引流词：没有点号时聊天里不算链接，
+// 但漂流瓶、许愿墙这类公开展示的场景不该出现。命中只拒绝、不封号，
+// 避免「随口提到」被误判成引流。
+const BARE_SENSITIVE_WORDS = [
+  'pornhub',
+  'xvideos',
+  'xnxx',
+  '91porn',
+  '草榴',
+  '色情',
+  '约炮',
+  '裸聊',
+  '福利姬',
+  '外围女',
+  '楼凤',
+];
+
+export function checkBareSensitive(input: string): boolean {
+  const lowered = input.toLowerCase();
+  return BARE_SENSITIVE_WORDS.some((word) => lowered.includes(word));
+}
+
 // 某些词后面接特定字时属于正常表达，不做屏蔽（如「你妈妈」不是脏话）
 const SAFE_NEXT_CHARS: Record<string, string[]> = {
   你妈: ['妈'],

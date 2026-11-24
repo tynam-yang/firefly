@@ -28,12 +28,18 @@ const NIGHT_LINES = [
   '世界很大，先去看看晚饭。',
 ];
 
-/** 按本地日期轮换当日文案 */
+/**
+ * 按本地日期轮换当日文案。
+ * 用「距 1970-01-01 的天数」直接取模，而不是把日期字符串哈希后再取模：
+ * 哈希取模偶尔会让相邻两天撞到同一句（实测就有），直接数天数能保证
+ * 每天必定换一句，走完 24 句再从头开始。
+ */
 export function getDailyLine(now = new Date()): string {
-  const key = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
-  let hash = 0;
-  for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) % 100_000;
-  return NIGHT_LINES[hash % NIGHT_LINES.length];
+  const days = Math.floor(
+    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86_400_000,
+  );
+  const index = ((days % NIGHT_LINES.length) + NIGHT_LINES.length) % NIGHT_LINES.length;
+  return NIGHT_LINES[index];
 }
 
 /** 卡片右上角的日期：11月23日 · 周一 */

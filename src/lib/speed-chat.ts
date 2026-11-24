@@ -67,34 +67,8 @@ export function anonymizePrivateMessage<T>(m: T, meId: number): T {
 }
 
 // 当天的起点（本地时区）
-export function todayStart() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-// 当天登录过的注册用户（排除自己、游客、机器人、封禁与注销账号、拉黑关系）
-export async function todayActiveCandidates(excludeUserId: number) {
-  const logs = await prisma.loginLog.findMany({
-    where: {
-      createdAt: { gte: todayStart() },
-      success: true,
-      user: {
-        isGuest: false,
-        isBot: false,
-        banned: false,
-        deletedAt: null,
-        id: { not: excludeUserId },
-        // 拉黑关系双向排除：不能匹配到拉黑我的人，也不能匹配到我拉黑的人
-        blocksSent: { none: { blockedId: excludeUserId } },
-        blocksReceived: { none: { blockerId: excludeUserId } },
-      },
-    },
-    select: { userId: true },
-    distinct: ['userId'],
-  });
-  return logs.map((l) => l.userId).filter((id) => id !== excludeUserId);
-}
+// 匹配池与「今天算不算活跃」的判定统一收在 lib/active-users.ts，
+// 这里不再按登录日志取人：长期不重新登录的用户同样应该被匹配到。
 
 // 当天仍然有效的匿名速聊会话
 export async function todaySpeedChats(userId: number) {

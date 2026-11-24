@@ -33,14 +33,29 @@ import {
   Bot,
   X,
   Sparkles,
+  Waves,
+  HeartHandshake,
+  Heart,
+  Settings2,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
-import NightCard from '@/components/NightCard';
+import Modal from '@/components/Modal';
+import NightScreen from '@/components/NightScreen';
+import DriftBottlePanel from '@/components/DriftBottlePanel';
+import WishWallPanel from '@/components/WishWallPanel';
+import DatingPanel from '@/components/DatingPanel';
+import SettingsPanel from '@/components/SettingsPanel';
 import ThemeToggle from '@/components/ThemeToggle';
 import GlobalTooltip from '@/components/GlobalTooltip';
 import type { MessageWithSender } from './types';
 import { getTitle } from '@/lib/title-ladder';
 import { formatNextLamp, getNightDateLabel } from '@/lib/night-card';
+import {
+  DEFAULT_UI_PREFS,
+  parseUiPrefs,
+  type UiPrefKey,
+  type UiPrefs,
+} from '@/lib/ui-prefs';
 
 type ConversationItem = {
   id: string;
@@ -114,6 +129,8 @@ type CurrentUser = {
   phone?: string;
   realName?: string;
   gender?: string;
+  // 界面偏好原始 JSON（parseUiPrefs 解析），游客为空
+  uiPrefs?: string;
 };
 
 // WebSocket 下发的事件与发送回执
@@ -277,19 +294,21 @@ function renderMentionContent(text: string, mine: boolean): React.ReactNode[] {
     }
     const url = match[1];
     const external = /^https?:\/\//.test(url);
+    // 站内注册链接不直接暴露地址，显示成引导文案，点击后正常跳转
+    const isRegisterLink = !external && url.startsWith('/register');
     nodes.push(
       <a
         key={`l${match.index}`}
         href={url}
-        className={linkClass}
+        className={`${linkClass} font-medium`}
         onClick={(e) => {
           e.stopPropagation();
           // 点机器人给的升级链接：记一次注册入口点击
-          if (!external && url.startsWith('/register')) trackClient('gate_register', 'bot');
+          if (isRegisterLink) trackClient('gate_register', 'bot');
         }}
         {...(external ? { target: '_blank', rel: 'noopener noreferrer nofollow' } : {})}
       >
-        {url}
+        {isRegisterLink ? '点击此处一键注册' : url}
       </a>,
     );
     last = match.index + url.length;
@@ -547,6 +566,15 @@ export default function ChatPage() {
   const [showGuestSpeedHint, setShowGuestSpeedHint] = useState(false);
   // 当日参与速聊的人数；null 表示还在读取
   const [speedParticipants, setSpeedParticipants] = useState<number | null>(null);
+  // 漂流瓶：面板开关 + 别人回信但我还没读的瓶数（入口在会话列表下方）
+  const [showDrift, setShowDrift] = useState(false);
+  const [driftUnseen, setDriftUnseen] = useState(0);
+  // 许愿墙：面板开关 + 我的愿望收到但还没看的回应数
+  const [showWish, setShowWish] = useState(false);
+  const [wishUnseen, setWishUnseen] = useState(0);
+  // 相亲区：面板开关 + 待处理的申请数
+  const [showDating, setShowDating] = useState(false);
+  const [datingUnseen, setDatingUnseen] = useState(0);
   // 黑名单管理弹窗
   const [showBlacklistModal, setShowBlacklistModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -563,6 +591,10 @@ export default function ChatPage() {
   const [feedbackModal, setFeedbackModal] = useState<null | 'feedback' | 'report'>(null);
   // 头像旁设置菜单（编辑资料 / 更换头像 / 问题反馈 / 举报）
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  // 设置弹窗：随机密聊 / 漂流瓶 / 许愿墙三个入口开关
+  const [showSettings, setShowSettings] = useState(false);
+  // 入口开关偏好：默认全开，登录后从 /api/auth/me 的 uiPrefs 读回
+  const [prefs, setPrefs] = useState<UiPrefs>(DEFAULT_UI_PREFS);
   // hover 头像时展开设置菜单（桌面）；点击用于触屏 / 无 hover 场景，二者共用一个菜单
   const [settingsHover, setSettingsHover] = useState(false);
   // 通用确认弹窗（封禁、结束速聊等操作），替代浏览器原生 confirm
@@ -799,6 +831,8 @@ export default function ChatPage() {
       if (userRes.ok) {
         const u = await userRes.json();
         setUser(u);
+        // 入口开关偏好跟账号走；游客恒为默认（全开）
+        setPrefs(parseUiPrefs(u.uiPrefs));
         // 活跃口径：每打开一次聊天页记一次（服务端按人/天去重）
         trackClient('visit');
       }
@@ -1758,6 +1792,92 @@ export default function ChatPage() {
       .catch(() => setSpeedParticipants(0));
   }
 
+  // 漂流瓶：别人回信后在会话列表的入口上亮个红点。瓶子是异步的，不必实时推送，
+  // 打开页面、关闭面板时各刷一次就够。
+  function refreshDriftBadge() {
+    if (!user || user.isGuest || disabled) return;
+    fetch('/api/drift', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const n = Number(data?.unseenReplies);
+        setDriftUnseen(Number.isFinite(n) ? n : 0);
+      })
+      .catch(() => {});
+  }
+
+  useEffect(() => {
+    // 入口被收起来就不必再拉角标，省一次请求
+    if (prefs.drift) refreshDriftBadge();
+    if (prefs.wish) refreshWishBadge();
+    if (prefs.dating) refreshDatingBadge();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, disabled, prefs.drift, prefs.wish, prefs.dating]);
+
+  // 许愿墙：我的愿望收到新回应后，在入口上亮个角标。同样不必实时推送，
+  // 打开页面、关闭面板时各刷一次就够。
+  function refreshWishBadge() {
+    if (!user || user.isGuest || disabled) return;
+    fetch('/api/wish', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const n = Number(data?.unseenReplies);
+        setWishUnseen(Number.isFinite(n) ? n : 0);
+      })
+      .catch(() => {});
+  }
+
+  // 相亲区：有人申请查看联系方式 / 在线聊天时，入口亮角标
+  function refreshDatingBadge() {
+    if (!user || user.isGuest || disabled) return;
+    fetch('/api/dating/my', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const n = Number(data?.pendingCount);
+        setDatingUnseen(Number.isFinite(n) ? n : 0);
+      })
+      .catch(() => {});
+  }
+
+  // 打开功能面板时，桌面端保留左侧会话列表（面板就在右侧展示）；
+  // 移动端侧栏是整屏抽屉，不收起来就看不到面板，所以只在窄屏收起。
+  function closeDrawerOnMobile() {
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches) {
+      setSidebarOpen(false);
+    }
+  }
+
+  // 保存单个入口开关：先乐观更新，失败再回滚 —— 开关按下去要立刻有反应
+  async function updatePref(key: UiPrefKey, value: boolean): Promise<boolean> {
+    const prev = prefs;
+    setPrefs({ ...prefs, [key]: value });
+    // 关掉的入口如果正开着，顺手收起，避免入口没了面板还留在屏幕上
+    if (!value) {
+      if (key === 'drift') setShowDrift(false);
+      if (key === 'wish') setShowWish(false);
+      if (key === 'dating') setShowDating(false);
+    }
+
+    try {
+      const res = await fetch('/api/auth/prefs', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPrefs(prev);
+        showNotice(data.error ?? '设置没保存成功，请稍后再试', 'error');
+        return false;
+      }
+      if (data.prefs) setPrefs(data.prefs);
+      return true;
+    } catch {
+      setPrefs(prev);
+      showNotice('网络不太顺，设置没保存成功', 'error');
+      return false;
+    }
+  }
+
   // 随机匿名速聊：从当天登录过的注册用户中匹配一位，匹配不到由机器人兜底
   async function startSpeedChat() {
     if (matching || disabled || !user || user.isGuest) return;
@@ -1804,6 +1924,10 @@ export default function ChatPage() {
 
   // 点击会话：未加入的公开群先自动加入
   async function openConversation(c: ConversationItem) {
+    // 漂流瓶 / 许愿墙 / 相亲区占用整个右侧区域，切换会话时先退出这些面板
+    setShowDrift(false);
+    setShowWish(false);
+    setShowDating(false);
     if (c.type === 'group' && c.joined === false) {
       if (joiningRef.current.has(c.id)) return;
       joiningRef.current.add(c.id);
@@ -1991,28 +2115,14 @@ export default function ChatPage() {
 
   return (
     <div className="night-ui night-shell h-dvh flex relative">
-      {/* 下班禁用遮罩：一张可截图分享的归林卡片 */}
+      {/* 下班禁用遮罩：一屏夜林 + 一张可截图分享的归林卡片 */}
       {disabled && (
-        <div className="absolute inset-0 z-50 disabled-overlay overflow-y-auto text-mist">
-          <div className="flex min-h-full flex-col items-center justify-center px-4 py-8">
-            {nightCard ? (
-              <NightCard
-                people={nightCard.people}
-                messages={nightCard.messages}
-                line={nightCard.line}
-                dateLabel={nightCard.dateLabel}
-                nextLabel={formatNextLamp(nextChangeAt, workStart.replace(/^0/, ''))}
-              />
-            ) : (
-              <div className="aspect-[3/4] w-[min(78vw,340px)] animate-pulse rounded-[26px] bg-white/[0.06] ring-1 ring-white/10 sm:w-[360px]" />
-            )}
-
-            <div className="mt-5 text-center text-[11px] leading-relaxed text-ash">
-              工具仅限上班时间（{workStart}-{workEnd}）可用<br />
-              现在是下班时间，请好好陪陪家人~
-            </div>
-          </div>
-        </div>
+        <NightScreen
+          card={nightCard}
+          nextLabel={formatNextLamp(nextChangeAt, workStart.replace(/^0/, ''))}
+          workStart={workStart}
+          workEnd={workEnd}
+        />
       )}
 
       {/* 侧边栏 */}
@@ -2025,9 +2135,17 @@ export default function ChatPage() {
       )}
 
       <aside
-        style={{ '--sw': `${sidebarWidth}px` } as React.CSSProperties}
+        style={
+          {
+            '--sw': `${sidebarWidth}px`,
+            // 收起时用内联宽度：工具类在模板字符串里有可能没被 Tailwind 扫到；
+            // max-width 没有过渡，能立刻把抽屉收干净，不会卡在中途挡住大厅
+            width: sidebarOpen ? undefined : 0,
+            maxWidth: sidebarOpen ? undefined : 0,
+          } as React.CSSProperties
+        }
         className={`${
-          sidebarOpen ? 'w-full md:w-[var(--sw)]' : 'w-0'
+          sidebarOpen ? 'w-full md:w-[var(--sw)]' : 'w-[0px]'
         } fixed md:relative inset-y-0 left-0 z-30 md:z-auto ${
           resizing ? '' : 'transition-[width] duration-300 ease-out'
         } bg-white border-r border-gray-100 flex flex-col overflow-hidden flex-shrink-0`}
@@ -2118,6 +2236,17 @@ export default function ChatPage() {
                       <KeyRound className="w-3.5 h-3.5" />
                       修改密码
                     </a>
+                    <button
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setSettingsHover(false);
+                        setShowSettings(true);
+                      }}
+                      className="ff-menu__item"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      设置
+                    </button>
                     <div className="ff-menu__sep" />
                     <button
                       onClick={() => {
@@ -2343,11 +2472,140 @@ export default function ChatPage() {
           ))}
         </div>
 
+        {/* 漂流瓶 / 许愿墙 / 相亲区入口：常驻在会话列表下方，像几条「特殊会话」。
+            不排进会话列表、不跟着列表滚动，位置稳定才不会被消息顶走。
+            被用户在「设置」里关掉时整块收起，全部关掉就不占位置。 */}
+        {(prefs.drift || prefs.wish || prefs.dating) && (
+          <div className="mt-1 space-y-1.5 border-t border-gray-100 px-3 pb-2 pt-2.5">
+            {prefs.drift && (
+              <button
+                type="button"
+                onClick={() => {
+                  // 再次点击同一入口则收起，否则切到该面板
+                  if (showDrift) {
+                    setShowDrift(false);
+                  } else {
+                    setShowDrift(true);
+                    setShowWish(false);
+                    setShowDating(false);
+                    closeDrawerOnMobile();
+                  }
+                  refreshDriftBadge();
+                }}
+                aria-haspopup="dialog"
+                data-active={showDrift}
+                className="ff-side-entry ff-side-entry--sky flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+              >
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-cyan-600 text-white">
+                  <Waves className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">漂流瓶</span>
+                    {driftUnseen > 0 && (
+                      <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-medium text-white">
+                        {driftUnseen > 99 ? '99+' : driftUnseen}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {user.isGuest && (
+                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                    需注册
+                  </span>
+                )}
+              </button>
+            )}
+
+            {prefs.wish && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (showWish) {
+                    setShowWish(false);
+                  } else {
+                    setShowWish(true);
+                    setShowDrift(false);
+                    setShowDating(false);
+                    closeDrawerOnMobile();
+                  }
+                  refreshWishBadge();
+                }}
+                aria-haspopup="dialog"
+                data-active={showWish}
+                className="ff-side-entry ff-side-entry--amber flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+              >
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 text-white">
+                  <HeartHandshake className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">许愿墙</span>
+                    {wishUnseen > 0 && (
+                      <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-medium text-white">
+                        {wishUnseen > 99 ? '99+' : wishUnseen}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {user.isGuest && (
+                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                    需注册
+                  </span>
+                )}
+              </button>
+            )}
+
+            {prefs.dating && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (showDating) {
+                    setShowDating(false);
+                  } else {
+                    setShowDating(true);
+                    setShowDrift(false);
+                    setShowWish(false);
+                    closeDrawerOnMobile();
+                  }
+                  refreshDatingBadge();
+                }}
+                aria-haspopup="dialog"
+                data-active={showDating}
+                className="ff-side-entry ff-side-entry--rose flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left"
+              >
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-rose-400 to-pink-500 text-white">
+                  <Heart className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium">相亲区</span>
+                    {datingUnseen > 0 && (
+                      <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-medium text-white">
+                        {datingUnseen > 99 ? '99+' : datingUnseen}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {user.isGuest && (
+                  <span className="flex-shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">
+                    需注册
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* 底部工具按钮：仅图标，hover 显示文字提示 */}
         {/* 悬浮提示统一走 GlobalTooltip（data-tip 挂在容器上）：
             容器而非按钮承载提示，按钮 disabled 时也能正常出现；disabled 按钮
             设为 pointer-events-none，避免吞掉指针事件导致提示不触发。 */}
-        <div className="border-t border-gray-100 p-3 grid grid-cols-4 gap-1.5">
+        <div
+          className={`border-t border-gray-100 p-3 grid ${
+            prefs.speedChat ? 'grid-cols-4' : 'grid-cols-3'
+          } gap-1.5`}
+        >
           <div
             className="relative"
             data-tip={user.isGuest ? '登录后才可使用' : '新建群'}
@@ -2385,27 +2643,29 @@ export default function ChatPage() {
               <span className="md:hidden">私聊</span>
             </button>
           </div>
-          <div
-            className="relative"
-            data-tip={user.isGuest ? '注册后即可匹配' : '随机匿名速聊'}
-          >
-            <button
-              onClick={() => (user.isGuest ? openGuestSpeedHint() : startSpeedChat())}
-              className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
-                user.isGuest
-                  ? 'text-gray-400 hover:bg-gray-100'
-                  : 'text-violet-600 hover:bg-gray-100'
-              } disabled:opacity-50 disabled:pointer-events-none`}
-              disabled={disabled || matching}
+          {prefs.speedChat && (
+            <div
+              className="relative"
+              data-tip={user.isGuest ? '注册后即可匹配' : '随机匿名速聊'}
             >
-              {matching ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Sparkles className="w-4 h-4" />
-              )}
-              <span className="md:hidden">{matching ? '匹配中' : '速聊'}</span>
-            </button>
-          </div>
+              <button
+                onClick={() => (user.isGuest ? openGuestSpeedHint() : startSpeedChat())}
+                className={`w-full h-9 flex items-center justify-center gap-1.5 rounded-xl transition text-xs font-medium ${
+                  user.isGuest
+                    ? 'text-gray-400 hover:bg-gray-100'
+                    : 'text-violet-600 hover:bg-gray-100'
+                } disabled:opacity-50 disabled:pointer-events-none`}
+                disabled={disabled || matching}
+              >
+                {matching ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                <span className="md:hidden">{matching ? '匹配中' : '速聊'}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 右侧拖拽调整宽度：hover / 拖拽时显示 1px 边界线，中间实、两端淡出 */}
@@ -2456,6 +2716,36 @@ export default function ChatPage() {
 
       {/* 主聊天区 */}
       <main className="flex-1 flex flex-col min-w-0">
+        {/* 漂流瓶 / 许愿墙：占用整个右侧对话区域（非弹窗） */}
+        {showDrift && (
+          <DriftBottlePanel
+            variant="inline"
+            onClose={() => {
+              setShowDrift(false);
+              refreshDriftBadge();
+            }}
+            onUnseenChange={setDriftUnseen}
+          />
+        )}
+        {showWish && (
+          <WishWallPanel
+            variant="inline"
+            onClose={() => {
+              setShowWish(false);
+              refreshWishBadge();
+            }}
+            onUnseenChange={setWishUnseen}
+          />
+        )}
+        {showDating && (
+          <DatingPanel
+            variant="inline"
+            onPendingChange={setDatingUnseen}
+          />
+        )}
+
+        {!showDrift && !showWish && !showDating && (
+        <>
         {/* 顶部 */}
         <header className="h-14 md:h-16 bg-white border-b border-gray-100 px-3 md:px-6 flex items-center justify-between gap-2 flex-shrink-0">
           <div className="flex items-center gap-2 md:gap-3 min-w-0 flex-1">
@@ -3115,6 +3405,8 @@ export default function ChatPage() {
             </div>
           </div>
         </div>
+        </>
+        )}
       </main>
 
       {/* 新建群聊弹窗 */}
@@ -3199,15 +3491,24 @@ export default function ChatPage() {
           <p className="text-sm leading-relaxed text-mist">
             注册即可随机匹配一位同事，
             {speedParticipants === null
-              ? '正在统计今天参与的人数…'
+              ? '正在看看今天有多少同事来过…'
               : speedParticipants > 0
-                ? `今天已有 ${speedParticipants} 人参与。`
-                : '今天还没有人开始，来做第一个吧。'}
+                ? `今天已有 ${speedParticipants} 位同事来过。`
+                : '今天还没人来过，来做第一个吧。'}
           </p>
           <p className="mt-2 text-xs leading-relaxed text-ash">
-            游客不能参与匹配。注册会沿用现在的身份，历史消息和群都不会丢。
+            游客不能参与匹配。注册时可以勾选保留现在的身份，勾选后历史消息和群都不会丢。
           </p>
         </Modal>
+      )}
+
+      {/* 设置：入口开关（随机密聊 / 漂流瓶 / 许愿墙） */}
+      {showSettings && (
+        <SettingsPanel
+          prefs={prefs}
+          onToggle={updatePref}
+          onClose={() => setShowSettings(false)}
+        />
       )}
 
       {/* 编辑个人资料弹窗 */}
@@ -4499,71 +4800,6 @@ function FeedbackModal({
         )}
       </div>
     </Modal>
-  );
-}
-
-function Modal({
-  title,
-  subtitle,
-  icon,
-  size = 'md',
-  footer,
-  children,
-  onClose,
-}: {
-  title: string;
-  subtitle?: string;
-  icon?: React.ReactNode;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'auto';
-  // 底部操作条：固定在弹窗底部、不随内容滚动；不传则不渲染
-  footer?: React.ReactNode;
-  children: React.ReactNode;
-  onClose: () => void;
-}) {
-  // 记录按下时是否落在遮罩上：移动端键盘收起会引起布局位移，
-  // 避免点弹窗内部（如“我的记录”）时 click 落到遮罩上误关弹窗
-  const backdropDown = useRef(false);
-
-  return (
-    <div
-      className="ff-backdrop modal-backdrop-in"
-      onMouseDown={(e) => {
-        backdropDown.current = e.target === e.currentTarget;
-      }}
-      onTouchStart={(e) => {
-        backdropDown.current = e.target === e.currentTarget;
-      }}
-      onClick={(e) => {
-        if (backdropDown.current && e.target === e.currentTarget) onClose();
-        backdropDown.current = false;
-      }}
-    >
-      <div
-        className="ff-dialog modal-card-in"
-        data-size={size}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="ff-dialog__head">
-          <span className="ff-dialog__mark">
-            {icon ?? <Sparkles className="w-[18px] h-[18px]" strokeWidth={1.7} />}
-          </span>
-          <div className="ff-dialog__titles">
-            <h3 className="ff-dialog__title">{title}</h3>
-            {subtitle && <p className="ff-dialog__sub">{subtitle}</p>}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="ff-dialog__close"
-          >
-            <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
-          </button>
-        </div>
-        <div className="ff-dialog__body">{children}</div>
-        {footer && <div className="ff-dialog__foot">{footer}</div>}
-      </div>
-    </div>
   );
 }
 

@@ -64,7 +64,9 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
 
   const quoteRows = splitQuote(line);
   const numberText = String(people);
-  const quoteBarHeight = 38 * (quoteRows.length - 1) + 32;
+  // 行高比字号多留 12px，行距拉开后小字才不会挤在一起
+  const QUOTE_LINE = 40;
+  const quoteBarHeight = QUOTE_LINE * (quoteRows.length - 1) + 36;
 
   function showTip(text: string) {
     setTip(text);
@@ -121,7 +123,7 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
   }
 
   return (
-    <div className="w-[min(78vw,340px)] sm:w-[360px]">
+    <div className="w-[min(88vw,342px)] sm:w-[392px] lg:w-[min(460px,56vh)]">
       <div className="ff-night-card relative overflow-hidden rounded-[26px] ring-1 ring-white/12 shadow-[0_28px_70px_-36px_rgba(0,0,0,0.9)]">
         <svg
           ref={svgRef}
@@ -162,14 +164,14 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
             x="74"
             y="59"
             fontFamily={SANS}
-            fontSize="12"
-            letterSpacing="3.5"
+            fontSize="13.5"
+            letterSpacing="3"
             fill="#CBD8CE"
-            opacity="0.55"
+            opacity="0.68"
           >
             FIREFLY
           </text>
-          <text x="550" y="59" textAnchor="end" fontFamily={SANS} fontSize="12" fill={MUTED}>
+          <text x="550" y="59" textAnchor="end" fontFamily={SANS} fontSize="15" fill={MUTED}>
             {dateLabel}
           </text>
           <line x1="50" y1="90" x2="550" y2="90" stroke={TEXT} strokeOpacity="0.08" />
@@ -179,21 +181,21 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
             x="50"
             y="146"
             fontFamily={SANS}
-            fontSize="12"
-            letterSpacing="4"
+            fontSize="16"
+            letterSpacing="3"
             fill={ACCENT}
-            opacity="0.85"
+            opacity="0.92"
           >
             今日提灯
           </text>
           <text x="50" y="268" fontFamily={SERIF} fontSize="108" fill={ACCENT}>
             {numberText}
             {/* 单位跟随数字实际宽度，避免三位数时出现过大的空隙 */}
-            <tspan fontFamily={SANS} fontSize="20" fill={TEXT} fillOpacity="0.55" dx="8" dy="-6">
+            <tspan fontFamily={SANS} fontSize="23" fill={TEXT} fillOpacity="0.62" dx="9" dy="-6">
               人
             </tspan>
           </text>
-          <text x="50" y="304" fontFamily={SANS} fontSize="13" fill={MUTED}>
+          <text x="50" y="306" fontFamily={SANS} fontSize="16.5" fill={MUTED}>
             {people === 0
               ? '今天林子里很安静，明天再来点亮。'
               : messages > 0
@@ -207,10 +209,10 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
             x="50"
             y="376"
             fontFamily={SANS}
-            fontSize="12"
-            letterSpacing="4"
+            fontSize="16"
+            letterSpacing="3"
             fill={MUTED}
-            opacity="0.8"
+            opacity="0.92"
           >
             今日热梗
           </text>
@@ -227,9 +229,9 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
             <text
               key={i}
               x="70"
-              y={426 + i * 38}
+              y={428 + i * QUOTE_LINE}
               fontFamily={SERIF}
-              fontSize="26"
+              fontSize="28"
               fill={TEXT}
             >
               {row}
@@ -245,23 +247,23 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
 
           {/* 底部 */}
           <line x1="50" y1="612" x2="550" y2="612" stroke={TEXT} strokeOpacity="0.07" />
-          <text x="50" y="672" fontFamily={SERIF} fontSize="30" fill={ACCENT}>
+          <text x="50" y="672" fontFamily={SERIF} fontSize="33" fill={ACCENT}>
             {nextLabel}
           </text>
-          <text x="50" y="702" fontFamily={SANS} fontSize="12.5" fill={MUTED}>
+          <text x="50" y="704" fontFamily={SANS} fontSize="15.5" fill={MUTED}>
             下班之后，各自归林
           </text>
 
           <line x1="50" y1="736" x2="550" y2="736" stroke={TEXT} strokeOpacity="0.07" />
           <text
             x="300"
-            y="766"
+            y="767"
             textAnchor="middle"
             fontFamily={SANS}
-            fontSize="10.5"
-            letterSpacing="3"
+            fontSize="15"
+            letterSpacing="2.2"
             fill={TEXT}
-            opacity="0.3"
+            opacity="0.55"
           >
             萤火虫 · 限时提灯
           </text>
@@ -296,7 +298,7 @@ export default function NightCard({ people, messages, line, dateLabel, nextLabel
 
       <p
         aria-live="polite"
-        className="mt-2.5 h-4 text-center text-[11px] leading-4 text-ash"
+        className="ff-night-card__tip mt-2.5 h-5 text-center text-xs leading-5 text-ash"
       >
         {tip}
       </p>

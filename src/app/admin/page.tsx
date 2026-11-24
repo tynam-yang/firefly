@@ -20,6 +20,7 @@ import {
   History,
   LifeBuoy,
   Flag,
+  Waves,
   Megaphone,
   Plus,
   Pencil,
@@ -44,8 +45,17 @@ import {
   Activity,
   TrendingUp,
   AlertTriangle,
+  HeartHandshake,
+  Heart,
+  ScrollText,
+  RotateCcw,
+  Eye,
+  PencilLine,
+  ExternalLink,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
+import { renderMarkdown } from '@/lib/markdown';
+import { AGREEMENT_META } from '@/lib/agreement-meta';
 import { validatePassword } from '@/lib/validate';
 import ThemeToggle from '@/components/ThemeToggle';
 
@@ -300,6 +310,138 @@ type ConvAlert = {
   createdAt: string;
 };
 
+type DriftItem = {
+  id: string;
+  content: string;
+  status: 'pool' | 'fished' | 'removed';
+  riskLevel: string;
+  createdAt: string;
+  expiresAt: string;
+  fishedAt: string | null;
+  repliedAt: string | null;
+  reply: string | null;
+  reportCount: number;
+  hiddenAt: string | null;
+  removedAt: string | null;
+  removedReason: string | null;
+  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
+  reports: { reporterId: number; reason: string; createdAt: string }[];
+};
+
+type DriftStats = {
+  pool: number;
+  todayThrows: number;
+  todayFishes: number;
+  todayReplies: number;
+  pending: number;
+  removed: number;
+  total: number;
+};
+
+type WishItem = {
+  id: string;
+  content: string;
+  category: string;
+  status: 'open' | 'done' | 'removed';
+  riskLevel: string;
+  createdAt: string;
+  expiresAt: string;
+  doneAt: string | null;
+  replyCount: number;
+  reportCount: number;
+  hiddenAt: string | null;
+  removedAt: string | null;
+  removedReason: string | null;
+  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
+  reports: { reporterId: number; reason: string; createdAt: string }[];
+  replies: { content: string; createdAt: string }[];
+};
+
+const WISH_CAT_LABEL: Record<string, string> = {
+  song: '求首歌',
+  cheer: '求鼓励',
+  advice: '求建议',
+  other: '随便聊聊',
+};
+
+type WishStats = {
+  wall: number;
+  todayWishes: number;
+  todayHelps: number;
+  pending: number;
+  done: number;
+  removed: number;
+  total: number;
+};
+
+type DatingItem = {
+  id: string;
+  name: string;
+  gender: string;
+  birthMonth: string | null;
+  age: number | null;
+  hometown: string | null;
+  residence: string | null;
+  education: string | null;
+  height: number | null;
+  weight: number | null;
+  occupation: string | null;
+  maritalStatus: string | null;
+  intro: string;
+  criteria: string | null;
+  contactVisibility: string;
+  hasContact?: boolean;
+  photoList: string[];
+  status: 'open' | 'removed';
+  createdAt: string;
+  reportCount: number;
+  hiddenAt: string | null;
+  removedAt: string | null;
+  removedReason: string | null;
+  approvedContacts: number;
+  reportTotal: number;
+  commentTotal: number;
+  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
+  reports: { reporterId: number; reason: string; createdAt: string }[];
+  comments: { authorId: number; content: string; createdAt: string }[];
+};
+
+type DatingStats = {
+  open: number;
+  todayCreated: number;
+  pending: number;
+  removed: number;
+  comments: number;
+  contactRequests: number;
+  total: number;
+};
+
+const DATING_GENDER_LABEL: Record<string, string> = {
+  male: '男',
+  female: '女',
+  unknown: '保密',
+};
+
+type AgreementVersionRow = {
+  version: number;
+  title: string;
+  content: string;
+  note: string | null;
+  createdAt: string;
+  accepted: number;
+};
+
+type AgreementDoc = {
+  kind: 'privacy' | 'terms';
+  title: string;
+  version: number;
+  updatedAt: string;
+  content: string;
+  accepted: number;
+  totalAccepted: number;
+  history: AgreementVersionRow[];
+};
+
 type AdminConversation = {
   id: string;
   name: string | null;
@@ -384,7 +526,7 @@ const BOT_FEATURES: {
   {
     key: 'games',
     label: '成语接龙 / 脑筋急转弯 / 笑话',
-    desc: '群内接龙与猜谜游戏，说「停止」可结束接龙',
+    desc: '群内接龙与猜谜游戏，3 分钟无人接自动结束，说「停止」可提前结束',
     icon: Gamepad2,
   },
   {
@@ -484,15 +626,67 @@ export default function AdminPage() {
 
   const [ready, setReady] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [tab, setTab] = useState<'users' | 'analytics' | 'messages' | 'feedback' | 'words' | 'bot'>(
-    'users',
-  );
+  const [tab, setTab] = useState<
+    | 'users'
+    | 'analytics'
+    | 'messages'
+    | 'feedback'
+    | 'words'
+    | 'drift'
+    | 'wish'
+    | 'dating'
+    | 'agreement'
+    | 'bot'
+  >('users');
 
   // 运营看板：事件聚合 + 留存，按天数切换
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [analyticsDays, setAnalyticsDays] = useState(14);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+
+  // 漂流瓶监管：列表 + 统计，默认只看待处理
+  const [drift, setDrift] = useState<{ stats: DriftStats; items: DriftItem[]; page: number } | null>(
+    null,
+  );
+  const [driftStatus, setDriftStatus] = useState<'all' | 'pool' | 'fished' | 'removed'>('all');
+  const [driftPending, setDriftPending] = useState(false);
+  const [driftQ, setDriftQ] = useState('');
+  const [driftPage, setDriftPage] = useState(1);
+  const [loadingDrift, setLoadingDrift] = useState(false);
+
+  // 许愿墙监管：与漂流瓶同一套交互
+  const [wish, setWish] = useState<{ stats: WishStats; items: WishItem[]; page: number } | null>(
+    null,
+  );
+  const [wishStatus, setWishStatus] = useState<'all' | 'open' | 'done' | 'removed'>('all');
+  const [wishPending, setWishPending] = useState(false);
+  const [wishQ, setWishQ] = useState('');
+  const [wishPage, setWishPage] = useState(1);
+  const [loadingWish, setLoadingWish] = useState(false);
+
+  // 相亲区监管：与上面两个同一套交互，多一列「已同意的联系方式申请」
+  const [dating, setDating] = useState<{
+    stats: DatingStats;
+    items: DatingItem[];
+    page: number;
+  } | null>(null);
+  const [datingStatus, setDatingStatus] = useState<'all' | 'open' | 'removed'>('all');
+  const [datingPending, setDatingPending] = useState(false);
+  const [datingQ, setDatingQ] = useState('');
+  const [datingPage, setDatingPage] = useState(1);
+  const [loadingDating, setLoadingDating] = useState(false);
+
+  // 协议管理：两份协议各自版本化，保存即追加新版本
+  const [agreements, setAgreements] = useState<AgreementDoc[] | null>(null);
+  const [agreementKind, setAgreementKind] = useState<'privacy' | 'terms'>('privacy');
+  const [agreementDraft, setAgreementDraft] = useState('');
+  const [agreementNote, setAgreementNote] = useState('');
+  const [agreementMode, setAgreementMode] = useState<'edit' | 'preview'>('edit');
+  const [viewVersion, setViewVersion] = useState<number | null>(null);
+  const [restoreConfirm, setRestoreConfirm] = useState<number | null>(null);
+  const [loadingAgreement, setLoadingAgreement] = useState(false);
+  const [savingAgreement, setSavingAgreement] = useState(false);
 
   const [userQ, setUserQ] = useState('');
   const [userType, setUserType] = useState<'all' | 'guest' | 'registered'>('all');
@@ -884,12 +1078,114 @@ export default function AdminPage() {
     }
   }
 
-  function switchTab(next: 'users' | 'analytics' | 'messages' | 'feedback' | 'words' | 'bot') {
+  // 当前选中的协议与正在查看的历史版本（派生值，避免在 JSX 里写临时变量）
+  const currentAgreementDoc = agreements?.find((d) => d.kind === agreementKind) ?? null;
+  const viewedAgreement =
+    viewVersion !== null
+      ? (currentAgreementDoc?.history.find((h) => h.version === viewVersion) ?? null)
+      : null;
+
+  async function loadAgreements(selectKind?: 'privacy' | 'terms') {
+    setLoadingAgreement(true);
+    const res = await fetch('/api/admin/agreements');
+    if (handleUnauthorized(res)) {
+      setLoadingAgreement(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingAgreement(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载协议失败');
+      return;
+    }
+    const list = (data.agreements ?? []) as AgreementDoc[];
+    setAgreements(list);
+    const doc = list.find((d) => d.kind === (selectKind ?? agreementKind)) ?? list[0];
+    if (doc) {
+      setAgreementKind(doc.kind);
+      setAgreementDraft(doc.content);
+      setAgreementMode('edit');
+      setViewVersion(null);
+      setRestoreConfirm(null);
+    }
+  }
+
+  function selectAgreement(kind: 'privacy' | 'terms') {
+    const doc = agreements?.find((d) => d.kind === kind);
+    setAgreementKind(kind);
+    setAgreementDraft(doc?.content ?? '');
+    setAgreementNote('');
+    setAgreementMode('edit');
+    setViewVersion(null);
+    setRestoreConfirm(null);
+  }
+
+  async function saveAgreement() {
+    if (savingAgreement) return;
+    if (agreementDraft.trim().length < 50) {
+      flash('error', '正文太短了，至少 50 个字');
+      return;
+    }
+    setSavingAgreement(true);
+    try {
+      const res = await fetch(`/api/admin/agreements/${agreementKind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: agreementDraft, note: agreementNote }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (handleUnauthorized(res)) return;
+      if (!res.ok) {
+        flash('error', data.error ?? '保存失败');
+        return;
+      }
+      flash('success', `已发布 v${data.version}，新注册的用户会记录这个版本`);
+      setAgreementNote('');
+      await loadAgreements();
+    } finally {
+      setSavingAgreement(false);
+    }
+  }
+
+  async function restoreAgreement(version: number) {
+    const res = await fetch(`/api/admin/agreements/${agreementKind}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restoreVersion: version }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      flash('error', data.error ?? '恢复失败');
+      return;
+    }
+    flash('success', `已把 v${version} 的内容发布为 v${data.version}`);
+    setRestoreConfirm(null);
+    await loadAgreements();
+  }
+
+  function switchTab(
+    next:
+      | 'users'
+      | 'analytics'
+      | 'messages'
+      | 'feedback'
+      | 'words'
+      | 'drift'
+      | 'wish'
+      | 'dating'
+      | 'agreement'
+      | 'bot',
+  ) {
     setTab(next);
     if (next === 'users') loadUsers(userPage, userQ);
     else if (next === 'analytics') loadAnalytics(analyticsDays);
     else if (next === 'feedback') loadFeedback(fbPage, fbStatus);
     else if (next === 'words') loadBlockedWords();
+    else if (next === 'drift') loadDrift(1);
+    else if (next === 'wish') loadWish(1);
+    else if (next === 'dating') loadDating(1);
+    else if (next === 'agreement') loadAgreements();
     else if (next === 'bot') loadBot();
     else {
       loadConversations(convPage, msgQ);
@@ -912,6 +1208,197 @@ export default function AdminPage() {
       return;
     }
     setAnalytics(data as AdminAnalytics);
+  }
+
+  // 漂流瓶：默认按「举报数」排序，待处理的排在最前面
+  async function loadDrift(
+    page = driftPage,
+    status = driftStatus,
+    pendingOnly = driftPending,
+    q = driftQ,
+  ) {
+    setLoadingDrift(true);
+    const params = new URLSearchParams({
+      status,
+      page: String(page),
+      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(q ? { q } : {}),
+    });
+    const res = await fetch(`/api/admin/drift?${params.toString()}`);
+    if (handleUnauthorized(res)) {
+      setLoadingDrift(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingDrift(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载漂流瓶失败');
+      return;
+    }
+    setDrift({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
+    setDriftPage(page);
+    setDriftStatus(status);
+    setDriftPending(pendingOnly);
+    setDriftQ(q);
+  }
+
+  async function driftAction(id: string, action: 'remove' | 'restore') {
+    const res = await fetch('/api/admin/drift', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action }),
+    });
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash('error', data.error ?? '操作失败');
+      return;
+    }
+    flash('success', action === 'remove' ? '已下架，作者与回信记录保留' : '已恢复');
+    await loadDrift(driftPage);
+  }
+
+  async function driftBanAuthor(authorId: number, name: string) {
+    const res = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: authorId, banned: true }),
+    });
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '封禁失败');
+      return;
+    }
+    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
+    await Promise.all([loadDrift(driftPage), loadStats()]);
+  }
+
+
+  async function loadWish(
+    page = wishPage,
+    status = wishStatus,
+    pendingOnly = wishPending,
+    q = wishQ,
+  ) {
+    setLoadingWish(true);
+    const params = new URLSearchParams({
+      status,
+      page: String(page),
+      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(q ? { q } : {}),
+    });
+    const res = await fetch(`/api/admin/wish?${params.toString()}`);
+    if (handleUnauthorized(res)) {
+      setLoadingWish(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingWish(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载许愿墙失败');
+      return;
+    }
+    setWish({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
+    setWishPage(page);
+    setWishStatus(status);
+    setWishPending(pendingOnly);
+    setWishQ(q);
+  }
+
+  async function wishAction(id: string, action: 'remove' | 'restore') {
+    const res = await fetch('/api/admin/wish', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action }),
+    });
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash('error', data.error ?? '操作失败');
+      return;
+    }
+    flash('success', action === 'remove' ? '已下架，作者与回应记录保留' : '已恢复');
+    await loadWish(wishPage);
+  }
+
+  async function wishBanAuthor(authorId: number, name: string) {
+    const res = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: authorId, banned: true }),
+    });
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '封禁失败');
+      return;
+    }
+    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
+    await Promise.all([loadWish(wishPage), loadStats()]);
+  }
+
+  async function loadDating(
+    page = datingPage,
+    status = datingStatus,
+    pendingOnly = datingPending,
+    q = datingQ,
+  ) {
+    setLoadingDating(true);
+    const params = new URLSearchParams({
+      status,
+      page: String(page),
+      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(q ? { q } : {}),
+    });
+    const res = await fetch(`/api/admin/dating?${params.toString()}`);
+    if (handleUnauthorized(res)) {
+      setLoadingDating(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingDating(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载相亲区失败');
+      return;
+    }
+    setDating({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
+    setDatingPage(page);
+    setDatingStatus(status);
+    setDatingPending(pendingOnly);
+    setDatingQ(q);
+  }
+
+  async function datingAction(id: string, action: 'remove' | 'restore') {
+    const res = await fetch('/api/admin/dating', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action }),
+    });
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash('error', data.error ?? '操作失败');
+      return;
+    }
+    flash('success', action === 'remove' ? '已下架，资料与举报记录都保留' : '已恢复展示');
+    await loadDating(datingPage);
+  }
+
+  async function datingBanAuthor(authorId: number, name: string) {
+    const res = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: authorId, banned: true }),
+    });
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '封禁失败');
+      return;
+    }
+    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
+    await Promise.all([loadDating(datingPage), loadStats()]);
   }
 
   async function loadBot() {
@@ -1312,6 +1799,65 @@ export default function AdminPage() {
                 {fbPending}
               </span>
             )}
+          </button>
+          <button
+            onClick={() => switchTab('drift')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'drift'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Waves className="w-4 h-4" />
+            漂流瓶
+            {drift && drift.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {drift.stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('wish')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'wish'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <HeartHandshake className="w-4 h-4" />
+            许愿墙
+            {wish && wish.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {wish.stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('dating')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'dating'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Heart className="w-4 h-4" />
+            相亲区
+            {dating && dating.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {dating.stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('agreement')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'agreement'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <ScrollText className="w-4 h-4" />
+            协议
           </button>
           <button
             onClick={() => switchTab('words')}
@@ -2606,7 +3152,941 @@ export default function AdminPage() {
             )}
           </div>
         )}
+        {/* 漂流瓶监管 */}
+        {tab === 'drift' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Waves className="w-4 h-4 text-sky-500" />
+                  <h3 className="font-bold text-gray-900">漂流瓶监管</h3>
+                  <span className="text-[11px] text-gray-400">
+                    内容与处置全部留痕，下架不删记录
+                  </span>
+                </div>
+                <button
+                  onClick={() => loadDrift(driftPage)}
+                  disabled={loadingDrift}
+                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  {loadingDrift ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-5 gap-2">
+                {[
+                  ['池中漂着', drift?.stats.pool ?? 0, 'text-sky-600'],
+                  ['今日投放', drift?.stats.todayThrows ?? 0, 'text-amber-600'],
+                  ['今日捞取', drift?.stats.todayFishes ?? 0, 'text-emerald-600'],
+                  ['今日回信', drift?.stats.todayReplies ?? 0, 'text-violet-600'],
+                  ['待处理', drift?.stats.pending ?? 0, 'text-rose-600'],
+                ].map(([label, value, tone]) => (
+                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
+                    <div className="text-[11px] text-gray-500">{label}</div>
+                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['pool', '漂着'],
+                    ['fished', '已捞'],
+                    ['removed', '已下架'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadDrift(1, value, driftPending, driftQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      driftStatus === value
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => loadDrift(1, driftStatus, !driftPending, driftQ)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                  driftPending
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
+                }`}
+              >
+                只看待处理
+              </button>
+              <div className="ml-auto flex items-center gap-2">
+                <input
+                  value={driftQ}
+                  onChange={(e) => setDriftQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadDrift(1, driftStatus, driftPending, driftQ);
+                  }}
+                  placeholder="搜索内容"
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-40 focus:outline-none focus:border-amber-300"
+                />
+                <button
+                  onClick={() => loadDrift(1, driftStatus, driftPending, driftQ)}
+                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                >
+                  搜索
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
+              {loadingDrift && !drift ? (
+                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
+              ) : !drift?.items.length ? (
+                <div className="p-8 text-center text-sm text-gray-400">
+                  {driftPending ? '没有待处理的瓶子' : '没有符合条件的瓶子'}
+                </div>
+              ) : (
+                drift.items.map((item) => (
+                  <div key={item.id} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-gray-900 break-words whitespace-pre-wrap">
+                          {item.content}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                          <span>
+                            作者：{item.author?.name ?? '已注销'}
+                            {item.author ? `（#${item.author.id}）` : ''}
+                            {item.author?.banned && (
+                              <span className="ml-1 text-rose-600">已封禁</span>
+                            )}
+                          </span>
+                          <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
+                          <span
+                            className={
+                              item.removedAt
+                                ? 'text-gray-500'
+                                : item.hiddenAt
+                                  ? 'text-rose-600'
+                                  : item.status === 'pool'
+                                    ? 'text-sky-600'
+                                    : 'text-emerald-600'
+                            }
+                          >
+                            {item.removedAt
+                              ? `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`
+                              : item.hiddenAt
+                                ? '举报过多已隐藏'
+                                : item.status === 'pool'
+                                  ? '池中'
+                                  : item.repliedAt
+                                    ? '已被捞并回信'
+                                    : '已被捞，未回信'}
+                          </span>
+                          {item.reportCount > 0 && (
+                            <span className="text-rose-600">举报 {item.reportCount}</span>
+                          )}
+                        </div>
+                        {item.reply && (
+                          <div className="mt-2 border-l-2 border-amber-300 pl-2 text-[12px] text-gray-600">
+                            回信：{item.reply}
+                          </div>
+                        )}
+                        {item.reports.length > 0 && (
+                          <div className="mt-1 text-[11px] text-rose-500">
+                            举报理由：{item.reports.map((r) => r.reason).join('、')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.removedAt ? (
+                          <button
+                            onClick={() => driftAction(item.id, 'restore')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                          >
+                            恢复
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => driftAction(item.id, 'remove')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
+                          >
+                            下架
+                          </button>
+                        )}
+                        {item.author && !item.author.banned && (
+                          <button
+                            onClick={() => driftBanAuthor(item.author!.id, item.author!.name)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                          >
+                            封禁作者
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {drift && drift.stats.total > 20 && (
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span>
+                  共 {drift.stats.total} 条 · 第 {drift.page} 页
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => loadDrift(Math.max(1, driftPage - 1))}
+                    disabled={driftPage <= 1 || loadingDrift}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    onClick={() => loadDrift(driftPage + 1)}
+                    disabled={driftPage * 20 >= drift.stats.total || loadingDrift}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 许愿墙监管 */}
+        {tab === 'wish' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <HeartHandshake className="w-4 h-4 text-amber-500" />
+                  <h3 className="font-bold text-gray-900">许愿墙监管</h3>
+                  <span className="text-[11px] text-gray-400">
+                    匿名但留痕，下架不删记录
+                  </span>
+                </div>
+                <button
+                  onClick={() => loadWish(wishPage)}
+                  disabled={loadingWish}
+                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  {loadingWish ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+                {[
+                  ['墙上挂着', wish?.stats.wall ?? 0, 'text-amber-600'],
+                  ['今日许愿', wish?.stats.todayWishes ?? 0, 'text-sky-600'],
+                  ['今日回应', wish?.stats.todayHelps ?? 0, 'text-emerald-600'],
+                  ['已实现', wish?.stats.done ?? 0, 'text-violet-600'],
+                  ['待处理', wish?.stats.pending ?? 0, 'text-rose-600'],
+                  ['已下架', wish?.stats.removed ?? 0, 'text-gray-500'],
+                ].map(([label, value, tone]) => (
+                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
+                    <div className="text-[11px] text-gray-500">{label}</div>
+                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['open', '挂着'],
+                    ['done', '已实现'],
+                    ['removed', '已下架'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadWish(1, value, wishPending, wishQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      wishStatus === value
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => loadWish(1, wishStatus, !wishPending, wishQ)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                  wishPending
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
+                }`}
+              >
+                只看待处理
+              </button>
+              <div className="ml-auto flex items-center gap-2">
+                <input
+                  value={wishQ}
+                  onChange={(e) => setWishQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadWish(1, wishStatus, wishPending, wishQ);
+                  }}
+                  placeholder="搜索内容"
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-40 focus:outline-none focus:border-amber-300"
+                />
+                <button
+                  onClick={() => loadWish(1, wishStatus, wishPending, wishQ)}
+                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                >
+                  搜索
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
+              {loadingWish && !wish ? (
+                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
+              ) : !wish?.items.length ? (
+                <div className="p-8 text-center text-sm text-gray-400">
+                  {wishPending ? '没有待处理的愿望' : '没有符合条件的愿望'}
+                </div>
+              ) : (
+                wish.items.map((item) => (
+                  <div key={item.id} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm text-gray-900 break-words whitespace-pre-wrap">
+                          {item.content}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                          <span className="text-amber-600">
+                            {WISH_CAT_LABEL[item.category] ?? '随便聊聊'}
+                          </span>
+                          <span>
+                            作者：{item.author?.name ?? '已注销'}
+                            {item.author ? `（#${item.author.id}）` : ''}
+                            {item.author?.banned && (
+                              <span className="ml-1 text-rose-600">已封禁</span>
+                            )}
+                          </span>
+                          <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
+                          <span
+                            className={
+                              item.removedAt
+                                ? 'text-gray-500'
+                                : item.hiddenAt
+                                  ? 'text-rose-600'
+                                  : item.status === 'done'
+                                    ? 'text-violet-600'
+                                    : 'text-amber-600'
+                            }
+                          >
+                            {item.removedAt
+                              ? `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`
+                              : item.hiddenAt
+                                ? '举报过多已隐藏'
+                                : item.status === 'done'
+                                  ? '已实现'
+                                  : '挂在墙上'}
+                          </span>
+                          <span>{item.replyCount} 条回应</span>
+                          {item.reportCount > 0 && (
+                            <span className="text-rose-600">举报 {item.reportCount}</span>
+                          )}
+                        </div>
+                        {item.replies.length > 0 && (
+                          <div className="mt-2 space-y-1 border-l-2 border-amber-300 pl-2 text-[12px] text-gray-600">
+                            {item.replies.map((r, i) => (
+                              <div key={i} className="break-words">
+                                回应：{r.content}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {item.reports.length > 0 && (
+                          <div className="mt-1 text-[11px] text-rose-500">
+                            举报理由：{item.reports.map((r) => r.reason).join('、')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.removedAt ? (
+                          <button
+                            onClick={() => wishAction(item.id, 'restore')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                          >
+                            恢复
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => wishAction(item.id, 'remove')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
+                          >
+                            下架
+                          </button>
+                        )}
+                        {item.author && !item.author.banned && (
+                          <button
+                            onClick={() => wishBanAuthor(item.author!.id, item.author!.name)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                          >
+                            封禁作者
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {wish && wish.stats.total > 20 && (
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span>
+                  共 {wish.stats.total} 条 · 第 {wish.page} 页
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => loadWish(Math.max(1, wishPage - 1))}
+                    disabled={wishPage <= 1 || loadingWish}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    onClick={() => loadWish(wishPage + 1)}
+                    disabled={wishPage * 20 >= wish.stats.total || loadingWish}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'dating' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Heart className="w-4 h-4 text-rose-500" />
+                  <h3 className="font-bold text-gray-900">相亲区监管</h3>
+                  <span className="text-[11px] text-gray-400">
+                    联系方式默认打码，下架不删记录
+                  </span>
+                </div>
+                <button
+                  onClick={() => loadDating(datingPage)}
+                  disabled={loadingDating}
+                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  {loadingDating ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+                {[
+                  ['展示中', dating?.stats.open ?? 0, 'text-rose-600'],
+                  ['今日发布', dating?.stats.todayCreated ?? 0, 'text-sky-600'],
+                  ['留言总数', dating?.stats.comments ?? 0, 'text-emerald-600'],
+                  ['联系方式申请', dating?.stats.contactRequests ?? 0, 'text-violet-600'],
+                  ['待处理', dating?.stats.pending ?? 0, 'text-rose-600'],
+                  ['已下架', dating?.stats.removed ?? 0, 'text-gray-500'],
+                ].map(([label, value, tone]) => (
+                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
+                    <div className="text-[11px] text-gray-500">{label}</div>
+                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['all', '全部'],
+                    ['open', '展示中'],
+                    ['removed', '已下架'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadDating(1, value, datingPending, datingQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      datingStatus === value
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => loadDating(1, datingStatus, !datingPending, datingQ)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                  datingPending
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
+                }`}
+              >
+                只看待处理
+              </button>
+              <div className="ml-auto flex items-center gap-2">
+                <input
+                  value={datingQ}
+                  onChange={(e) => setDatingQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadDating(1, datingStatus, datingPending, datingQ);
+                  }}
+                  placeholder="搜索昵称或简介"
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-44 focus:outline-none focus:border-amber-300"
+                />
+                <button
+                  onClick={() => loadDating(1, datingStatus, datingPending, datingQ)}
+                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                >
+                  搜索
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
+              {loadingDating && !dating ? (
+                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
+              ) : !dating?.items.length ? (
+                <div className="p-8 text-center text-sm text-gray-400">
+                  {datingPending ? '没有待处理的资料' : '没有符合条件的资料'}
+                </div>
+              ) : (
+                dating.items.map((item) => (
+                  <div key={item.id} className="p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-semibold text-gray-900">{item.name}</span>
+                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
+                            {DATING_GENDER_LABEL[item.gender] ?? '保密'}
+                            {item.age ? ` · ${item.age}岁` : ''}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-gray-500">
+                          {[
+                            item.birthMonth?.replace('-', '.'),
+                            item.hometown,
+                            item.residence,
+                            item.education,
+                            item.height ? `${item.height}cm` : '',
+                            item.weight ? `${item.weight}kg` : '',
+                            item.occupation,
+                            item.maritalStatus,
+                            `联系方式：${
+                              item.contactVisibility === 'public'
+                                ? '公开'
+                                : item.contactVisibility === 'request'
+                                  ? '申请可见'
+                                  : '保密'
+                            }`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        <p className="mt-1.5 text-sm text-gray-900 break-words whitespace-pre-wrap">
+                          {item.intro}
+                        </p>
+                        {item.criteria && (
+                          <p className="mt-1 text-[12px] text-gray-600 break-words whitespace-pre-wrap">
+                            择偶标准：{item.criteria}
+                          </p>
+                        )}
+                        {item.photoList.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {item.photoList.map((ph) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                key={ph}
+                                src={ph}
+                                alt=""
+                                className="h-14 w-14 rounded-lg object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                          <span>
+                            作者：{item.author?.name ?? '已注销'}
+                            {item.author ? `（#${item.author.id}）` : ''}
+                            {item.author?.banned && (
+                              <span className="ml-1 text-rose-600">已封禁</span>
+                            )}
+                          </span>
+                          <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
+                          <span
+                            className={
+                              item.removedAt
+                                ? 'text-gray-500'
+                                : item.hiddenAt
+                                  ? 'text-rose-600'
+                                  : 'text-rose-500'
+                            }
+                          >
+                            {item.removedAt
+                              ? `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`
+                              : item.hiddenAt
+                                ? '举报过多已隐藏'
+                                : '展示中'}
+                          </span>
+                          <span>{item.commentTotal} 条留言</span>
+                          <span>同意联系方式 {item.approvedContacts}</span>
+                          {item.reportCount > 0 && (
+                            <span className="text-rose-600">举报 {item.reportCount}</span>
+                          )}
+                        </div>
+                        {item.comments.length > 0 && (
+                          <div className="mt-2 space-y-1 border-l-2 border-rose-300 pl-2 text-[12px] text-gray-600">
+                            {item.comments.map((c, i) => (
+                              <div key={i} className="break-words">
+                                留言：{c.content}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {item.reports.length > 0 && (
+                          <div className="mt-1 text-[11px] text-rose-500">
+                            举报理由：{item.reports.map((r) => r.reason).join('、')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {item.removedAt ? (
+                          <button
+                            onClick={() => datingAction(item.id, 'restore')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                          >
+                            恢复
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => datingAction(item.id, 'remove')}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
+                          >
+                            下架
+                          </button>
+                        )}
+                        {item.author && !item.author.banned && (
+                          <button
+                            onClick={() => datingBanAuthor(item.author!.id, item.author!.name)}
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                          >
+                            封禁作者
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {dating && dating.stats.total > 20 && (
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span>
+                  共 {dating.stats.total} 条 · 第 {dating.page} 页
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => loadDating(Math.max(1, datingPage - 1))}
+                    disabled={datingPage <= 1 || loadingDating}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    onClick={() => loadDating(datingPage + 1)}
+                    disabled={datingPage * 20 >= dating.stats.total || loadingDating}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 机器人设置 */}
+        {tab === 'agreement' && (
+          <div className="space-y-4">
+            {/* 两份协议总览：点卡片切换编辑对象 */}
+            <div className="grid gap-3 md:grid-cols-2">
+              {(['privacy', 'terms'] as const).map((kind) => {
+                const doc = agreements?.find((d) => d.kind === kind);
+                const active = agreementKind === kind;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => selectAgreement(kind)}
+                    className={`rounded-2xl border p-4 text-left transition ${
+                      active
+                        ? 'border-amber-400 bg-gray-50 shadow-sm ring-1 ring-amber-200'
+                        : 'border-gray-200 bg-white hover:border-amber-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <ScrollText
+                        className={`w-4 h-4 ${active ? 'text-amber-600' : 'text-gray-400'}`}
+                      />
+                      <span className="font-semibold text-gray-900">
+                        {AGREEMENT_META[kind].short}
+                      </span>
+                      <span className="ml-auto rounded-full bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">
+                        v{doc?.version ?? 1}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[11.5px] leading-relaxed text-gray-500">
+                      {AGREEMENT_META[kind].tagline}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400">
+                      <span>更新于 {doc ? formatTime(doc.updatedAt) : '—'}</span>
+                      <span>当前版本 {doc?.accepted ?? 0} 人同意</span>
+                      <span>{doc ? `${doc.content.length} 字` : ''}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 编辑器 */}
+            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <PencilLine className="w-4 h-4 text-amber-500" />
+                  <h3 className="font-bold text-gray-900">
+                    编辑{AGREEMENT_META[agreementKind].short}
+                  </h3>
+                  <span className="text-[11px] text-gray-400">
+                    保存后生成 v{(currentAgreementDoc?.version ?? 0) + 1}，旧版本原样保留
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={AGREEMENT_META[agreementKind].path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-gray-500 transition hover:bg-gray-100"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    前台查看
+                  </a>
+                  <div className="flex items-center gap-1 rounded-lg bg-gray-100 p-0.5">
+                    {(
+                      [
+                        ['edit', '编辑'],
+                        ['preview', '预览'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          setAgreementMode(mode);
+                          if (mode === 'edit') setViewVersion(null);
+                        }}
+                        className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium transition ${
+                          agreementMode === mode && viewVersion === null
+                            ? 'bg-white text-gray-900 shadow-sm'
+                            : 'text-gray-500 hover:text-gray-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {viewedAgreement && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-[11.5px] text-amber-800">
+                  <Eye className="w-3.5 h-3.5" />
+                  正在查看 v{viewedAgreement.version}（只读）
+                  <button
+                    type="button"
+                    onClick={() => setViewVersion(null)}
+                    className="ml-auto rounded-lg px-2 py-1 text-[11px] text-amber-800 transition hover:bg-amber-100"
+                  >
+                    返回编辑
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => restoreAgreement(viewedAgreement.version)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-medium text-indigo-950 transition hover:bg-amber-300"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    恢复为新版本
+                  </button>
+                </div>
+              )}
+
+              <div className="p-4">
+                {viewedAgreement ? (
+                  <div
+                    className="agreement-prose max-h-[560px] overflow-y-auto rounded-xl border border-gray-200 bg-gray-50/70 px-5 py-4 text-left"
+                    dangerouslySetInnerHTML={{ __html: renderMarkdown(viewedAgreement.content) }}
+                  />
+                ) : agreementMode === 'preview' ? (
+                  <div
+                    className="agreement-prose max-h-[560px] overflow-y-auto rounded-xl border border-gray-200 bg-gray-50/70 px-5 py-4 text-left"
+                    dangerouslySetInnerHTML={{ __html: renderMarkdown(agreementDraft) }}
+                  />
+                ) : (
+                  <textarea
+                    value={agreementDraft}
+                    onChange={(e) => setAgreementDraft(e.target.value)}
+                    spellCheck={false}
+                    aria-label={`${AGREEMENT_META[agreementKind].short}正文`}
+                    className="h-[520px] w-full resize-y rounded-xl border border-gray-200 bg-white px-4 py-3 font-mono text-[12.5px] leading-relaxed text-gray-800 outline-none transition placeholder:text-gray-300 focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+                    placeholder="在这里写协议正文，支持 Markdown 语法"
+                  />
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <input
+                    value={agreementNote}
+                    onChange={(e) => setAgreementNote(e.target.value)}
+                    maxLength={120}
+                    placeholder="这次改了什么？（选填，会记进版本历史）"
+                    className="min-w-0 flex-1 rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-700 outline-none transition placeholder:text-gray-300 focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+                  />
+                  <span className="text-[11px] tabular-nums text-gray-400">
+                    {agreementDraft.length} 字
+                  </span>
+                  <button
+                    type="button"
+                    onClick={saveAgreement}
+                    disabled={savingAgreement || loadingAgreement}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-sm font-medium text-indigo-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {savingAgreement ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Check className="h-4 w-4" />
+                    )}
+                    {savingAgreement ? '保存中…' : '保存并发布'}
+                  </button>
+                </div>
+
+                <p className="mt-2.5 text-[11px] leading-relaxed text-gray-400">
+                  支持 Markdown：<code>##</code> 章节（会进目录）、<code>###</code> 小节、
+                  <code>- </code>要点、<code>**加粗**</code>、<code>&gt; </code>导读卡片。
+                  段落之间空一行即可，阅读页会自动排版。
+                </p>
+              </div>
+            </div>
+
+            {/* 版本历史 */}
+            <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+              <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-3">
+                <History className="w-4 h-4 text-amber-500" />
+                <h3 className="font-bold text-gray-900">版本历史</h3>
+                <span className="text-[11px] text-gray-400">
+                  共 {currentAgreementDoc?.history.length ?? 0} 个版本，每次保存都会留下记录
+                </span>
+                <button
+                  type="button"
+                  onClick={() => loadAgreements()}
+                  disabled={loadingAgreement}
+                  className="ml-auto rounded-lg px-3 py-1.5 text-xs text-gray-500 transition hover:bg-gray-100 disabled:opacity-50"
+                >
+                  {loadingAgreement ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+
+              {!agreements && loadingAgreement && (
+                <div className="px-4 py-8 text-center text-xs text-gray-400">加载中…</div>
+              )}
+
+              <div className="divide-y divide-gray-100">
+                {(currentAgreementDoc?.history ?? []).map((h) => (
+                  <div key={h.version} className="flex flex-wrap items-center gap-2 px-4 py-3">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                        h.version === currentAgreementDoc?.version
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-gray-100 text-gray-600'
+                      }`}
+                    >
+                      v{h.version}
+                    </span>
+                    <span className="min-w-0 text-xs text-gray-700">
+                      {h.note || '未填写说明'}
+                    </span>
+                    <span className="text-[11px] text-gray-400">{formatTime(h.createdAt)}</span>
+                    <span className="text-[11px] text-gray-400">{h.accepted} 人同意</span>
+                    {h.version === currentAgreementDoc?.version && (
+                      <span className="text-[10px] text-emerald-600">当前生效</span>
+                    )}
+
+                    <div className="ml-auto flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setViewVersion(h.version);
+                          setRestoreConfirm(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-gray-500 transition hover:bg-gray-100"
+                      >
+                        <Eye className="w-3 h-3" />
+                        查看
+                      </button>
+                      {restoreConfirm === h.version ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => restoreAgreement(h.version)}
+                            className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-medium text-indigo-950 transition hover:bg-amber-300"
+                          >
+                            确认恢复
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRestoreConfirm(null)}
+                            className="rounded-lg px-2 py-1 text-[11px] text-gray-400 transition hover:bg-gray-100"
+                          >
+                            取消
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRestoreConfirm(h.version)}
+                          disabled={h.version === currentAgreementDoc?.version}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-gray-500 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          恢复
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {currentAgreementDoc && currentAgreementDoc.history.length === 0 && (
+                <div className="px-4 py-8 text-center text-xs text-gray-400">还没有版本记录</div>
+              )}
+            </div>
+          </div>
+        )}
+
         {tab === 'bot' && (
           <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
             <div className="flex items-center gap-3 p-4 border-b border-gray-100">

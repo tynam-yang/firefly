@@ -15,7 +15,19 @@ export type AnalyticsEventName =
   | 'register_view' // 游客打开注册页
   | 'gate_speedchat' // 游客点速聊被注册墙拦住
   | 'gate_register' // 游客点击注册入口
-  | 'register_complete'; // 注册 / 升级成功
+  | 'register_complete' // 注册 / 升级成功
+  | 'bottle_throw' // 漂流瓶：投放
+  | 'bottle_fish' // 漂流瓶：捞取
+  | 'bottle_reply' // 漂流瓶：回信
+  | 'bottle_report' // 漂流瓶：举报
+  | 'wish_post' // 许愿墙：许愿
+  | 'wish_reply' // 许愿墙：回应
+  | 'wish_done' // 许愿墙：作者收下愿望
+  | 'wish_report' // 许愿墙：举报
+  | 'dating_create' // 相亲区：发布资料
+  | 'dating_remove' // 相亲区：下架资料
+  | 'dating_comment' // 相亲区：留言
+  | 'dating_report'; // 相亲区：举报
 
 // 每人每天只记一次的事件：用于「人数」口径，避免刷新与连发消息放大
 const DAILY_UNIQUE = new Set<AnalyticsEventName>([

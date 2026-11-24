@@ -53,6 +53,12 @@ next-env.d.ts
 # local sqlite database
 prisma/*.db
 prisma/*.db-journal
+# 本地数据库备份（改动数据前手动留的档，不进仓库）
+prisma/*.db.bak*
 
 # 后台服务 PID 文件
 .server.pid
+
+# 本地工具与 Agent 工作目录
+.trae/
+.workbuddy/

@@ -10,33 +10,20 @@ import {
   destroySpeedChat,
   speedChatDisplayName,
   speedChatExpiry,
-  todayActiveCandidates,
   todaySpeedChats,
-  todayStart,
 } from '@/lib/speed-chat';
+import { countActiveRegisteredToday, todayActiveRegisteredIds } from '@/lib/active-users';
 import { hasBlockBetween } from '@/lib/blocks';
 import { NextResponse } from 'next/server';
 
-// 当日参与过匿名速聊的人数（去重、排除机器人），用于游客引导卡片
+// 今天活跃的注册用户数（去重，不含游客与机器人），用于游客引导卡片
 export async function GET() {
-  const today = todayStart();
-  const rows = await prisma.conversation.findMany({
-    where: { anonymous: true, createdAt: { gte: today } },
-    select: {
-      members: { select: { userId: true, user: { select: { isBot: true } } } },
-    },
-  });
-
-  const ids = new Set<number>();
-  for (const conv of rows) {
-    for (const m of conv.members) {
-      if (!m.user.isBot) ids.add(m.userId);
-    }
-  }
-  return NextResponse.json({ participants: ids.size });
+  const participants = await countActiveRegisteredToday();
+  return NextResponse.json({ participants });
 }
 
-// 随机匿名速聊：注册用户从当日登录过的注册用户中随机匹配一位
+// 随机匿名速聊：注册用户从当天活跃的注册用户中随机匹配一位
+// 活跃口径见 lib/active-users.ts（打开过聊天页 / 登录过 / 今天发过消息）
 // 匹配不到时由萤火虫小助手兜底陪聊
 export async function POST() {
   const user = await getCurrentUser();
@@ -74,7 +61,7 @@ export async function POST() {
     }
   }
 
-  const candidates = await todayActiveCandidates(user.id);
+  const candidates = await todayActiveRegisteredIds({ excludeUserId: user.id });
 
   // 没有可匹配的用户：用机器人兜底陪聊
   if (candidates.length === 0) {
