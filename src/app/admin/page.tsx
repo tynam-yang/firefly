@@ -377,6 +377,7 @@ type WishStats = {
 type DatingItem = {
   id: string;
   name: string;
+  avatarUrl: string | null;
   gender: string;
   birthMonth: string | null;
   age: number | null;
@@ -420,6 +421,52 @@ const DATING_GENDER_LABEL: Record<string, string> = {
   male: '男',
   female: '女',
   unknown: '保密',
+};
+
+type ReportTarget = {
+  kind: 'drift' | 'wish' | 'dating';
+  id: string;
+  title: string | null;
+  text: string;
+  extra: string | null;
+  status: string;
+  createdAt: string;
+  hiddenAt: string | null;
+  removedAt: string | null;
+  removedReason: string | null;
+  reportCount: number;
+  pendingCount: number;
+  handledCount: number;
+  latestAt: string;
+  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
+  reports: {
+    id: string;
+    reason: string;
+    status: string;
+    createdAt: string;
+    handledAt: string | null;
+    reporter: { id: number; name: string; isGuest: boolean; banned: boolean } | null;
+  }[];
+};
+
+type ReportStats = { pending: number; drift: number; wish: number; dating: number };
+
+const REPORT_KIND_LABEL: Record<ReportTarget['kind'], string> = {
+  drift: '漂流瓶',
+  wish: '许愿墙',
+  dating: '相亲区',
+};
+
+const REPORT_KIND_TONE: Record<ReportTarget['kind'], string> = {
+  drift: 'bg-sky-50 text-sky-600',
+  wish: 'bg-amber-50 text-amber-700',
+  dating: 'bg-rose-50 text-rose-600',
+};
+
+const REPORT_STATUS_LABEL: Record<string, string> = {
+  pending: '待处理',
+  removed: '已下架内容',
+  dismissed: '已忽略',
 };
 
 type AgreementVersionRow = {
@@ -635,6 +682,7 @@ export default function AdminPage() {
     | 'drift'
     | 'wish'
     | 'dating'
+    | 'reports'
     | 'agreement'
     | 'bot'
   >('users');
@@ -676,6 +724,21 @@ export default function AdminPage() {
   const [datingQ, setDatingQ] = useState('');
   const [datingPage, setDatingPage] = useState(1);
   const [loadingDating, setLoadingDating] = useState(false);
+
+  // 内容举报处理台：三处举报汇总，可按来源与处理状态筛选
+  const [reports, setReports] = useState<{
+    stats: ReportStats;
+    items: ReportTarget[];
+    total: number;
+    page: number;
+  } | null>(null);
+  const [reportKind, setReportKind] = useState<'all' | 'drift' | 'wish' | 'dating'>('all');
+  const [reportStatus, setReportStatus] = useState<'pending' | 'removed' | 'dismissed' | 'all'>(
+    'pending',
+  );
+  const [reportQ, setReportQ] = useState('');
+  const [reportPage, setReportPage] = useState(1);
+  const [loadingReports, setLoadingReports] = useState(false);
 
   // 协议管理：两份协议各自版本化，保存即追加新版本
   const [agreements, setAgreements] = useState<AgreementDoc[] | null>(null);
@@ -879,6 +942,8 @@ export default function AdminPage() {
       loadStats();
       loadUsers(1, '');
       loadAlerts();
+      // 举报角标要在标签栏上直接可见，进后台就把待处理数拉一次
+      loadReports(1, 'all', 'pending', '');
     })();
     return () => {
       active = false;
@@ -1174,6 +1239,7 @@ export default function AdminPage() {
       | 'drift'
       | 'wish'
       | 'dating'
+      | 'reports'
       | 'agreement'
       | 'bot',
   ) {
@@ -1185,6 +1251,7 @@ export default function AdminPage() {
     else if (next === 'drift') loadDrift(1);
     else if (next === 'wish') loadWish(1);
     else if (next === 'dating') loadDating(1);
+    else if (next === 'reports') loadReports(1);
     else if (next === 'agreement') loadAgreements();
     else if (next === 'bot') loadBot();
     else {
@@ -1399,6 +1466,88 @@ export default function AdminPage() {
     }
     flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
     await Promise.all([loadDating(datingPage), loadStats()]);
+  }
+
+  async function loadReports(
+    page = reportPage,
+    kind = reportKind,
+    status = reportStatus,
+    q = reportQ,
+  ) {
+    setLoadingReports(true);
+    const params = new URLSearchParams({
+      type: kind,
+      status,
+      page: String(page),
+      ...(q ? { q } : {}),
+    });
+    const res = await fetch(`/api/admin/reports?${params.toString()}`);
+    if (handleUnauthorized(res)) {
+      setLoadingReports(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setLoadingReports(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '加载举报失败');
+      return;
+    }
+    setReports({ stats: data.stats, items: data.items ?? [], total: data.total ?? 0, page: data.page ?? page });
+    setReportPage(page);
+    setReportKind(kind);
+    setReportStatus(status);
+    setReportQ(q);
+  }
+
+  // 举报处置：remove 下架并结案 / dismiss 忽略并恢复展示 / restore 恢复展示
+  async function reportAction(
+    item: ReportTarget,
+    action: 'remove' | 'dismiss' | 'restore',
+  ) {
+    const label = REPORT_KIND_LABEL[item.kind];
+    const hints: Record<typeof action, string> = {
+      remove: `确定下架这条${label}内容？该内容 ${item.pendingCount} 条待处理举报会一并结案。`,
+      dismiss: `确定忽略这些举报？内容会恢复展示，举报记录保留为「已忽略」。`,
+      restore: `确定恢复展示这条${label}内容？`,
+    };
+    if (!window.confirm(hints[action])) return;
+
+    const res = await fetch('/api/admin/reports', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: item.kind, id: item.id, action }),
+    });
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      flash('error', data.error ?? '操作失败');
+      return;
+    }
+    flash(
+      'success',
+      action === 'remove'
+        ? '已下架，举报已结案，原始记录保留'
+        : action === 'dismiss'
+          ? '已忽略举报，内容恢复展示'
+          : '已恢复展示',
+    );
+    await loadReports(reportPage);
+  }
+
+  async function reportBanAuthor(authorId: number, name: string) {
+    const res = await fetch('/api/admin/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: authorId, banned: true }),
+    });
+    if (handleUnauthorized(res)) return;
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '封禁失败');
+      return;
+    }
+    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
+    await Promise.all([loadReports(reportPage), loadStats()]);
   }
 
   async function loadBot() {
@@ -1797,6 +1946,22 @@ export default function AdminPage() {
             {fbPending > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold">
                 {fbPending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('reports')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'reports'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Flag className="w-4 h-4" />
+            举报处理
+            {reports && reports.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {reports.stats.pending}
               </span>
             )}
           </button>
@@ -3152,6 +3317,321 @@ export default function AdminPage() {
             )}
           </div>
         )}
+        {/* 举报处理：漂流瓶 / 许愿墙 / 相亲区三处举报汇总 */}
+        {tab === 'reports' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Flag className="w-4 h-4 text-rose-500" />
+                  <h3 className="font-bold text-gray-900">举报处理</h3>
+                  <span className="text-[11px] text-gray-400">
+                    下架即结案，忽略则恢复展示，处理记录永久保留
+                  </span>
+                </div>
+                <button
+                  onClick={() => loadReports(reportPage)}
+                  disabled={loadingReports}
+                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                >
+                  {loadingReports ? '刷新中…' : '刷新'}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2">
+                {[
+                  ['待处理举报', reports?.stats.pending ?? 0, 'text-rose-600'],
+                  ['漂流瓶', reports?.stats.drift ?? 0, 'text-sky-600'],
+                  ['许愿墙', reports?.stats.wish ?? 0, 'text-amber-600'],
+                  ['相亲区', reports?.stats.dating ?? 0, 'text-rose-500'],
+                ].map(([label, value, tone]) => (
+                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
+                    <div className="text-[11px] text-gray-500">{label}</div>
+                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['all', '全部来源', reports?.stats.pending ?? 0],
+                    ['drift', '漂流瓶', reports?.stats.drift ?? 0],
+                    ['wish', '许愿墙', reports?.stats.wish ?? 0],
+                    ['dating', '相亲区', reports?.stats.dating ?? 0],
+                  ] as const
+                ).map(([value, label, count]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadReports(1, value, reportStatus, reportQ)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      reportKind === value
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    {label}
+                    {count > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 text-[10px] ${
+                          reportKind === value
+                            ? 'bg-indigo-950/10 text-indigo-950'
+                            : 'bg-rose-50 text-rose-600'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              <span className="mx-1 h-4 w-px bg-gray-200" />
+
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['pending', '待处理'],
+                    ['removed', '已下架'],
+                    ['dismissed', '已忽略'],
+                    ['all', '全部'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadReports(1, reportKind, value, reportQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      reportStatus === value
+                        ? 'bg-gray-900 text-white'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="ml-auto flex items-center gap-2">
+                <input
+                  value={reportQ}
+                  onChange={(e) => setReportQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') loadReports(1, reportKind, reportStatus, reportQ);
+                  }}
+                  placeholder="搜索内容或昵称"
+                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-44 focus:outline-none focus:border-amber-300"
+                />
+                <button
+                  onClick={() => loadReports(1, reportKind, reportStatus, reportQ)}
+                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                >
+                  搜索
+                </button>
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
+              {loadingReports && !reports ? (
+                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
+              ) : !reports?.items.length ? (
+                <div className="p-8 text-center text-sm text-gray-400">
+                  {reportStatus === 'pending' ? '没有待处理的举报' : '没有符合条件的举报'}
+                </div>
+              ) : (
+                reports.items.map((item) => {
+                  const contentState = item.removedAt
+                    ? {
+                        label: `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`,
+                        tone: 'text-gray-500',
+                      }
+                    : item.hiddenAt
+                      ? { label: '举报过多已隐藏', tone: 'text-rose-600' }
+                      : item.kind === 'drift'
+                        ? {
+                            label:
+                              item.status === 'pool'
+                                ? '池中'
+                                : item.status === 'fished'
+                                  ? '已被捞走'
+                                  : '展示中',
+                            tone: 'text-sky-600',
+                          }
+                        : item.kind === 'wish'
+                          ? {
+                              label: item.status === 'done' ? '已实现' : '挂在墙上',
+                              tone: 'text-amber-700',
+                            }
+                          : { label: '展示中', tone: 'text-rose-500' };
+
+                  return (
+                    <div key={`${item.kind}-${item.id}`} className="p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                                REPORT_KIND_TONE[item.kind]
+                              }`}
+                            >
+                              <Flag className="w-3 h-3" />
+                              {REPORT_KIND_LABEL[item.kind]}
+                            </span>
+                            {item.title && (
+                              <span className="text-sm font-semibold text-gray-900">
+                                {item.title}
+                              </span>
+                            )}
+                            {item.pendingCount > 0 && (
+                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
+                                待处理 {item.pendingCount}
+                              </span>
+                            )}
+                            {item.handledCount > 0 && (
+                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-600">
+                                已处理 {item.handledCount}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="mt-2 text-sm text-gray-900 break-words whitespace-pre-wrap">
+                            {item.text}
+                          </p>
+                          {item.extra && (
+                            <p className="mt-1 text-[11px] text-gray-500">{item.extra}</p>
+                          )}
+
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
+                            <span>
+                              作者：{item.author?.name ?? '已注销'}
+                              {item.author ? `（#${item.author.id}）` : ''}
+                              {item.author?.banned && (
+                                <span className="ml-1 text-rose-600">已封禁</span>
+                              )}
+                            </span>
+                            <span>{formatTime(item.createdAt)}</span>
+                            <span className={contentState.tone}>{contentState.label}</span>
+                            <span className="text-rose-600">
+                              累计举报 {item.reportCount}
+                            </span>
+                          </div>
+
+                          <div className="mt-2 space-y-1.5 rounded-xl bg-gray-50 px-3 py-2">
+                            {item.reports.map((r) => (
+                              <div
+                                key={r.id}
+                                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]"
+                              >
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-medium ${
+                                    r.status === 'pending'
+                                      ? 'bg-amber-50 text-amber-700'
+                                      : r.status === 'removed'
+                                        ? 'bg-rose-50 text-rose-600'
+                                        : 'bg-gray-200 text-gray-500'
+                                  }`}
+                                >
+                                  {REPORT_STATUS_LABEL[r.status] ?? r.status}
+                                </span>
+                                <span className="text-gray-700 break-words">
+                                  {r.reason}
+                                </span>
+                                <span className="text-gray-400">
+                                  {r.reporter?.name ?? '已注销'}
+                                  {r.reporter?.isGuest ? ' · 游客' : ''} ·{' '}
+                                  {formatTime(r.createdAt)}
+                                </span>
+                                {r.handledAt && (
+                                  <span className="text-gray-400">
+                                    · 处理于 {formatTime(r.handledAt)}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            {item.pendingCount > 0 && (
+                              <>
+                                {!item.removedAt && (
+                                  <button
+                                    onClick={() => reportAction(item, 'remove')}
+                                    className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
+                                  >
+                                    下架内容
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => reportAction(item, 'dismiss')}
+                                  className="px-2.5 py-1.5 rounded-lg text-xs border border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50 transition"
+                                >
+                                  忽略举报（不处理）
+                                </button>
+                              </>
+                            )}
+                            {item.removedAt && (
+                              <button
+                                onClick={() => reportAction(item, 'restore')}
+                                className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                              >
+                                恢复展示
+                              </button>
+                            )}
+                            {item.author && !item.author.banned && (
+                              <button
+                                onClick={() =>
+                                  reportBanAuthor(item.author!.id, item.author!.name)
+                                }
+                                className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
+                              >
+                                封禁作者
+                              </button>
+                            )}
+                            <span className="ml-auto text-[11px] text-gray-400">
+                              最近举报 {formatTime(item.latestAt)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {reports && reports.total > 0 && (
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <span>
+                  共 {reports.total} 条内容 · 第 {reports.page} /{' '}
+                  {Math.max(1, Math.ceil(reports.total / PAGE_SIZE))} 页
+                </span>
+                <div className="flex items-center gap-2">
+                  <PageJump
+                    totalPages={Math.max(1, Math.ceil(reports.total / PAGE_SIZE))}
+                    onJump={(p) => loadReports(p, reportKind, reportStatus, reportQ)}
+                  />
+                  <button
+                    onClick={() => loadReports(reports.page - 1)}
+                    disabled={reports.page <= 1 || loadingReports}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    onClick={() => loadReports(reports.page + 1)}
+                    disabled={
+                      reports.page * PAGE_SIZE >= reports.total || loadingReports
+                    }
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {/* 漂流瓶监管 */}
         {tab === 'drift' && (
           <div className="space-y-4">
@@ -3672,6 +4152,19 @@ export default function AdminPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
+                          {/* 头像缩略图：审核时先看人像，老资料回落到第一张照片 */}
+                          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-100 text-[12px] font-semibold text-gray-400">
+                            {item.avatarUrl || item.photoList[0] ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={item.avatarUrl || item.photoList[0]}
+                                alt=""
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              (item.name || '?').slice(0, 1)
+                            )}
+                          </span>
                           <span className="text-sm font-semibold text-gray-900">{item.name}</span>
                           <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
                             {DATING_GENDER_LABEL[item.gender] ?? '保密'}

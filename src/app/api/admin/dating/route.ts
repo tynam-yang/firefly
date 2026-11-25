@@ -164,15 +164,23 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (action === 'remove') {
-    await prisma.datingProfile.update({
-      where: { id },
-      data: {
-        status: 'removed',
-        hiddenAt: null,
-        removedAt: new Date(),
-        removedReason: reason || '后台判定违规',
-      },
-    });
+    const now = new Date();
+    // 下架即结案：这份资料上还没处理的举报一并标记为「已下架内容」
+    await prisma.$transaction([
+      prisma.datingProfile.update({
+        where: { id },
+        data: {
+          status: 'removed',
+          hiddenAt: null,
+          removedAt: now,
+          removedReason: reason || '后台判定违规',
+        },
+      }),
+      prisma.datingReport.updateMany({
+        where: { profileId: id, status: 'pending' },
+        data: { status: 'removed', handledAt: now },
+      }),
+    ]);
     return NextResponse.json({ ok: true });
   }
 
@@ -184,6 +192,7 @@ export async function PATCH(req: NextRequest) {
       hiddenAt: null,
       removedAt: null,
       removedReason: null,
+      reportCount: 0,
     },
   });
   return NextResponse.json({ ok: true });

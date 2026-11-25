@@ -39,7 +39,7 @@ const ITEMS: {
   },
   {
     key: 'dating',
-    title: '相亲区',
+    title: '同频',
     desc: '贴一份交友资料，联系方式默认打码，你同意后才给到对方。',
     tone: 'from-rose-400 to-pink-500',
     icon: Heart,

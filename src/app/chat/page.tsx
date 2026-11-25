@@ -2577,7 +2577,7 @@ export default function ChatPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="ff-side-entry__title truncate text-sm">相亲区</span>
+                    <span className="ff-side-entry__title truncate text-sm">同频</span>
                     {datingUnseen > 0 && (
                       <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-medium text-white">
                         {datingUnseen > 99 ? '99+' : datingUnseen}

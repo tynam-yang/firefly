@@ -10,6 +10,7 @@ export default function Modal({
   subtitle,
   icon,
   size = 'md',
+  bare = false,
   footer,
   children,
   onClose,
@@ -17,7 +18,9 @@ export default function Modal({
   title: string;
   subtitle?: string;
   icon?: React.ReactNode;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'auto';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'auto';
+  // 沉浸式内容弹窗：不要标准标题栏，内容自己铺满整块（标题只留给读屏）
+  bare?: boolean;
   // 底部操作条：固定在弹窗底部、不随内容滚动；不传则不渲染
   footer?: React.ReactNode;
   children: React.ReactNode;
@@ -44,26 +47,44 @@ export default function Modal({
       <div
         className="ff-dialog modal-card-in"
         data-size={size}
+        data-bare={bare ? 'true' : undefined}
+        {...(bare ? { role: 'dialog', 'aria-label': title } : {})}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="ff-dialog__head">
-          <span className="ff-dialog__mark">
-            {icon ?? <Sparkles className="w-[18px] h-[18px]" strokeWidth={1.7} />}
-          </span>
-          <div className="ff-dialog__titles">
-            <h3 className="ff-dialog__title">{title}</h3>
-            {subtitle && <p className="ff-dialog__sub">{subtitle}</p>}
+        {!bare && (
+          <div className="ff-dialog__head">
+            <span className="ff-dialog__mark">
+              {icon ?? <Sparkles className="w-[18px] h-[18px]" strokeWidth={1.7} />}
+            </span>
+            <div className="ff-dialog__titles">
+              <h3 className="ff-dialog__title">{title}</h3>
+              {subtitle && <p className="ff-dialog__sub">{subtitle}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭"
+              className="ff-dialog__close"
+            >
+              <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="ff-dialog__close"
-          >
-            <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
-          </button>
+        )}
+        <div className="ff-dialog__body">
+          {/* 通栏弹窗没有标题栏，关闭按钮浮在内容右上角；放在滚动区里，
+              跟着封面一起滚走，不会在往下读的时候压在正文上 */}
+          {bare && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭"
+              className="ff-dialog__float-close"
+            >
+              <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
+            </button>
+          )}
+          {children}
         </div>
-        <div className="ff-dialog__body">{children}</div>
         {footer && <div className="ff-dialog__foot">{footer}</div>}
       </div>
     </div>
