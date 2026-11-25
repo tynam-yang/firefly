@@ -186,6 +186,7 @@ export async function POST(
           senderName: user.name,
           content: text.slice(0, 500),
           severity: 'extreme',
+          imageUrl: image,
         },
       })
       .catch(() => {});
@@ -215,6 +216,7 @@ export async function POST(
           senderName: user.name,
           content: text,
           severity: 'political',
+          imageUrl: image,
         },
       })
       .catch(() => {});
@@ -442,6 +444,8 @@ export async function POST(
           senderName: user.name,
           content: finalContent,
           severity: moderated.severity ?? 'normal',
+          // 文字违规常伴着一张图，把图一并留给后台，判断时不用只靠想象
+          imageUrl: image,
         },
       })
       .catch(() => {});

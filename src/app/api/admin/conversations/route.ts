@@ -62,6 +62,7 @@ export async function GET(req: NextRequest) {
       content: true,
       severity: true,
       senderName: true,
+      imageUrl: true,
       createdAt: true,
     },
   });
