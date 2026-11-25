@@ -39,6 +39,12 @@ async function handler(
     return new NextResponse('Not Found', { status: 404 });
   }
 
+  // 被自动拦截的图片是违规证据，只允许后台复核查看（/api/admin/blocked-image），
+  // 公开静态通道一律当作不存在，避免违规图借可猜的 URL 外泄。
+  if (name.startsWith('blocked/')) {
+    return new NextResponse('Not Found', { status: 404 });
+  }
+
   const data = (await readFrom(UPLOAD_DIR, name)) ?? (await readFrom(LEGACY_DIR, name));
   if (!data) {
     return new NextResponse('Not Found', { status: 404 });
