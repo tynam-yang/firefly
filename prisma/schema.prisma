@@ -172,14 +172,18 @@ model DriftBottleMessage {
 
 // 漂流瓶举报：同一人对同一瓶只能举报一次，去重靠唯一索引
 model DriftBottleReport {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   bottleId   String
   reporterId Int
   reason     String
-  createdAt  DateTime @default(now())
+  // 后台处理结果：pending 待处理 / removed 已下架内容 / dismissed 已忽略（判定不违规）
+  status     String    @default("pending")
+  handledAt  DateTime?
+  createdAt  DateTime  @default(now())
 
   @@unique([bottleId, reporterId])
   @@index([bottleId])
+  @@index([status])
   @@index([createdAt])
 }
 
@@ -225,14 +229,18 @@ model WishReply {
 
 // 许愿墙举报：同一人对同一个愿望只能举报一次
 model WishReport {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   wishId     String
   reporterId Int
   reason     String
-  createdAt  DateTime @default(now())
+  // 后台处理结果：pending 待处理 / removed 已下架内容 / dismissed 已忽略（判定不违规）
+  status     String    @default("pending")
+  handledAt  DateTime?
+  createdAt  DateTime  @default(now())
 
   @@unique([wishId, reporterId])
   @@index([wishId])
+  @@index([status])
   @@index([createdAt])
 }
 
@@ -470,6 +478,7 @@ model DatingProfile {
   id            String   @id @default(cuid())
   authorId      Int
   name          String // 昵称（必填）
+  avatarUrl     String? // 头像（必填，大厅与详情页展示）
   gender        String   @default("unknown") // male / female
   birthMonth    String? // 出生年月，存 YYYY-MM，展示成 1981.3
   hometown      String? // 籍贯（必填）
@@ -497,6 +506,9 @@ model DatingProfile {
   removedById   Int? // 后台下架操作人
   removedAt     DateTime?
   removedReason String?
+  // 作者上次打开「收到的申请」的时间：比它新的申请才算未读，用于入口角标。
+  // 打开列表即算看过，数字清零，但申请本身仍待处理。
+  requestsSeenAt DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -549,14 +561,18 @@ model DatingChatRequest {
 
 // 相亲区举报：同一人对同一资料只能举报一次
 model DatingReport {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   profileId  String
   reporterId Int
   reason     String
-  createdAt  DateTime @default(now())
+  // 后台处理结果：pending 待处理 / removed 已下架内容 / dismissed 已忽略（判定不违规）
+  status     String    @default("pending")
+  handledAt  DateTime?
+  createdAt  DateTime  @default(now())
 
   @@unique([profileId, reporterId])
   @@index([profileId])
+  @@index([status])
   @@index([createdAt])
 }
 

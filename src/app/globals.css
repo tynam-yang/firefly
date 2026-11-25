@@ -2158,6 +2158,35 @@ html[data-theme='light'] .ff-backdrop {
 .ff-dialog[data-size='sm'] { max-width: 400px; height: min(440px, calc(100dvh - 32px)); }
 .ff-dialog[data-size='md'] { max-width: 440px; height: min(560px, calc(100dvh - 32px)); }
 .ff-dialog[data-size='lg'] { max-width: 480px; height: min(640px, calc(100dvh - 32px)); }
+/* xl 给「看一个人」这类内容型弹窗：比表单宽一档，配大字号才不显得挤 */
+.ff-dialog[data-size='xl'] { max-width: 560px; height: min(760px, calc(100dvh - 40px)); }
+/* 2xl：通栏详情页，宽到能排双栏 */
+.ff-dialog[data-size='2xl'] { max-width: 760px; height: min(880px, calc(100dvh - 48px)); }
+/* bare：不要标题栏，内容（封面/大图）从弹窗边缘开始铺 */
+.ff-dialog[data-bare='true'] { border-radius: 24px; }
+.ff-dialog[data-bare='true'] .ff-dialog__body { position: relative; padding: 0; }
+.ff-dialog__float-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(10, 12, 11, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+.ff-dialog__float-close:hover {
+  background: rgba(10, 12, 11, 0.62);
+  transform: scale(1.04);
+}
 
 .ff-dialog__head {
   display: flex;
@@ -2524,6 +2553,894 @@ html[data-theme='light'] .ff-dating-avatar {
   background: linear-gradient(150deg, #ffe4e6, #fce7f3);
 }
 
+/* ——— 「同频」大厅：夜色里的窗灯，卡片像浮在空气里 ———
+   背景挂在面板根节点上（不随内容滚动），负 z-index + isolation
+   让它落在内容之下、根背景之上，顶栏的白底不受影响。 */
+.ff-meet {
+  --meet-name: #f5eef2;
+  --meet-meta: rgba(245, 238, 242, 0.6);
+  --meet-intro: rgba(245, 238, 242, 0.78);
+  --meet-card: rgba(38, 31, 43, 0.62);
+  --meet-card-hover: rgba(50, 41, 56, 0.78);
+  --meet-line: rgba(255, 255, 255, 0.08);
+  --meet-line-hover: rgba(244, 166, 180, 0.42);
+  --meet-chip: rgba(255, 255, 255, 0.07);
+  --meet-chip-ink: rgba(245, 238, 242, 0.7);
+  --meet-shadow: 0 18px 40px -26px rgba(0, 0, 0, 0.9);
+  --meet-shadow-lg: 0 26px 54px -30px rgba(0, 0, 0, 0.95);
+  --meet-ridge-far: rgba(10, 8, 16, 0.5);
+  --meet-ridge-near: rgba(5, 4, 10, 0.78);
+  position: relative;
+  isolation: isolate;
+}
+.ff-meet::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(78% 52% at 16% -8%, rgba(244, 166, 180, 0.17), rgba(244, 166, 180, 0) 62%),
+    radial-gradient(66% 48% at 88% 2%, rgba(139, 158, 255, 0.13), rgba(139, 158, 255, 0) 64%),
+    radial-gradient(120% 80% at 50% 108%, rgba(255, 206, 148, 0.07), rgba(255, 206, 148, 0) 62%),
+    linear-gradient(180deg, #191423 0%, #14111c 46%, #0f0d15 100%);
+}
+/* 远处的窗灯：两套错位的小光点，越往下越淡 */
+.ff-meet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgba(255, 232, 195, 0.55) 0 1px, rgba(255, 232, 195, 0) 1.8px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.3) 0 1px, rgba(255, 255, 255, 0) 1.8px);
+  background-size: 148px 126px, 226px 194px;
+  background-position: 0 0, 72px 58px;
+  opacity: 0.62;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95), rgba(0, 0, 0, 0.2) 62%, transparent);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95), rgba(0, 0, 0, 0.2) 62%, transparent);
+}
+html[data-theme='light'] .ff-meet {
+  --meet-name: #2f252b;
+  --meet-meta: #8a7c84;
+  --meet-intro: #5f535a;
+  --meet-card: rgba(255, 255, 255, 0.9);
+  --meet-card-hover: #ffffff;
+  --meet-line: rgba(120, 86, 100, 0.12);
+  --meet-line-hover: rgba(225, 29, 72, 0.34);
+  --meet-chip: rgba(120, 86, 100, 0.08);
+  --meet-chip-ink: #7b6b73;
+  --meet-shadow: 0 16px 34px -26px rgba(120, 86, 100, 0.7);
+  --meet-shadow-lg: 0 24px 46px -28px rgba(120, 86, 100, 0.62);
+  --meet-ridge-far: rgba(214, 186, 198, 0.26);
+  --meet-ridge-near: rgba(196, 164, 180, 0.34);
+}
+html[data-theme='light'] .ff-meet::before {
+  background:
+    radial-gradient(78% 52% at 16% -8%, rgba(255, 214, 221, 0.55), rgba(255, 214, 221, 0) 62%),
+    radial-gradient(66% 48% at 88% 2%, rgba(214, 219, 255, 0.5), rgba(214, 219, 255, 0) 64%),
+    radial-gradient(120% 80% at 50% 108%, rgba(255, 236, 200, 0.45), rgba(255, 236, 200, 0) 62%),
+    linear-gradient(180deg, #fdf6f7 0%, #faf3f2 48%, #f4ecec 100%);
+}
+html[data-theme='light'] .ff-meet::after {
+  background-image:
+    radial-gradient(circle, rgba(214, 160, 172, 0.5) 0 1px, rgba(214, 160, 172, 0) 1.8px),
+    radial-gradient(circle, rgba(180, 168, 210, 0.4) 0 1px, rgba(180, 168, 210, 0) 1.8px);
+  opacity: 0.35;
+}
+
+/* 背景层：两团缓慢呼吸的光 + 远处林线剪影。
+   光只做位移与缩放，代价很低；开了「减少动态效果」就定住不动。 */
+.ff-meet__sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ff-meet__glow {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(64px);
+  will-change: transform;
+  animation: ff-meet-drift 30s ease-in-out infinite alternate;
+}
+.ff-meet__glow--a {
+  top: -150px;
+  left: -90px;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle, rgba(244, 166, 180, 0.5), rgba(244, 166, 180, 0) 70%);
+  opacity: 0.42;
+}
+.ff-meet__glow--b {
+  top: -120px;
+  right: -100px;
+  width: 350px;
+  height: 350px;
+  background: radial-gradient(circle, rgba(139, 158, 255, 0.44), rgba(139, 158, 255, 0) 70%);
+  opacity: 0.4;
+  animation-delay: -13s;
+}
+@keyframes ff-meet-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(28px, 20px, 0) scale(1.14);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ff-meet__glow {
+    animation: none !important;
+  }
+}
+.ff-meet__ridge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: block;
+  width: 100%;
+  height: 148px;
+}
+.ff-meet__ridge path:nth-child(1) {
+  fill: var(--meet-ridge-far);
+}
+.ff-meet__ridge path:nth-child(2) {
+  fill: var(--meet-ridge-near);
+}
+html[data-theme='light'] .ff-meet__glow--a {
+  background: radial-gradient(circle, rgba(255, 193, 207, 0.7), rgba(255, 193, 207, 0) 70%);
+  opacity: 0.62;
+}
+html[data-theme='light'] .ff-meet__glow--b {
+  background: radial-gradient(circle, rgba(198, 206, 255, 0.66), rgba(198, 206, 255, 0) 70%);
+  opacity: 0.58;
+}
+
+/* 大厅小标题：一道竖光 + 极小的 TONIGHT，压住整页的气口 */
+.ff-meet-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 4px 4px;
+}
+.ff-meet-head__bar {
+  flex: 0 0 auto;
+  width: 2px;
+  height: 12px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #f4a6b4, rgba(244, 166, 180, 0.08));
+}
+.ff-meet-head__eyebrow {
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.26em;
+  color: rgba(244, 166, 180, 0.8);
+}
+html[data-theme='light'] .ff-meet-head__bar {
+  background: linear-gradient(180deg, #e11d48, rgba(225, 29, 72, 0.1));
+}
+html[data-theme='light'] .ff-meet-head__eyebrow {
+  color: #be123c;
+}
+
+/* ——— 相亲区详情弹窗 ———
+   不套表单壳：通栏封面压住上半屏，头像压在封面下沿，名字给到 2rem；
+   宽屏正文分左右两栏（硬指标 / 大段文字），读起来像一份人物小传。 */
+.ff-profile {
+  display: block;
+}
+
+/* 封面：模糊人像 + 玫金渐变，底部渐隐进面板色，和正文不留接缝 */
+.ff-profile-cover {
+  position: relative;
+  height: 172px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 165% at 16% -10%, rgba(244, 166, 180, 0.92), transparent 58%),
+    radial-gradient(85% 130% at 100% 0%, rgba(242, 193, 78, 0.34), transparent 60%),
+    linear-gradient(140deg, #46232f, #7c4356 54%, #c18b97);
+}
+/* 一层高光 + 一圈压暗：纯渐变会显得很平，加这点层次才像印刷品 */
+.ff-profile-cover::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(58% 105% at 78% 6%, rgba(255, 255, 255, 0.2), transparent 62%),
+    radial-gradient(95% 95% at 50% 0%, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.24) 100%);
+}
+.ff-profile-cover__photo {
+  position: absolute;
+  inset: -14%;
+  background-position: center;
+  background-size: cover;
+  filter: blur(24px) saturate(1.15);
+  opacity: 0.46;
+  transform: scale(1.06);
+}
+.ff-profile-cover__label {
+  position: absolute;
+  top: 21px;
+  left: 26px;
+  z-index: 1;
+  font-size: 0.64rem;
+  line-height: 1;
+  letter-spacing: 0.3em;
+  color: rgba(255, 255, 255, 0.84);
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.35);
+}
+.ff-profile-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 10, 9, 0) 44%,
+    rgba(8, 10, 9, 0.16) 70%,
+    var(--panel) 97%
+  );
+}
+html[data-theme='light'] .ff-profile-cover::after {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.02) 44%,
+    rgba(255, 255, 255, 0.22) 70%,
+    var(--panel) 97%
+  );
+}
+
+.ff-profile-body {
+  padding: 0 34px 34px;
+}
+
+/* 抬头：头像半压在封面上，名字和一行关键信息跟在右侧 */
+.ff-profile-id {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  margin-top: -46px;
+}
+.ff-profile-id__avatar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 38px;
+  color: #fff;
+  background: linear-gradient(150deg, #f4a6b4, #cf7589);
+  box-shadow:
+    0 0 0 5px var(--panel),
+    0 0 0 6px rgba(244, 166, 180, 0.34),
+    0 24px 44px -28px rgba(0, 0, 0, 0.9);
+}
+.ff-profile-id__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ff-profile-id__text {
+  flex: 1;
+  min-width: 0;
+  /* 名字从封面下沿开始，不压到彩色渐变上，深浅两套主题都读得清 */
+  padding-top: 56px;
+}
+.ff-profile-id__name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.12;
+  color: var(--mist);
+}
+.ff-profile-id__line {
+  margin: 9px 0 0;
+  font-size: 0.9rem;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  color: var(--mist-2);
+}
+.ff-profile-id__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+}
+.ff-profile-id__chips span {
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--mist-2);
+}
+html[data-theme='light'] .ff-profile-id__chips span {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(0, 0, 0, 0.07);
+}
+.ff-profile-id__chips .ff-profile-id__time {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ash);
+}
+
+/* 双栏：硬指标在左，自述与择偶在右；窄屏自动落成一栏。
+   两栏之间用一条竖细线隔开，像杂志内页的分栏，短文案也不会显得空。 */
+.ff-profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+  gap: 0;
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--hair);
+}
+.ff-profile-grid > .ff-profile-col:first-child {
+  padding-right: 34px;
+}
+.ff-profile-grid > .ff-profile-col + .ff-profile-col {
+  padding-left: 34px;
+  border-left: 1px solid var(--hair);
+}
+
+/* 举报放在弹窗最末：一条极细的分隔，文字低对比，不抢正文 */
+.ff-profile-report {
+  margin-top: 22px;
+  padding: 16px 0 2px;
+  border-top: 1px solid var(--hair);
+  text-align: center;
+}
+.ff-profile-report__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 2px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--ash);
+  opacity: 0.7;
+  transition: opacity 160ms ease, color 160ms ease;
+}
+.ff-profile-report__btn:hover,
+.ff-profile-report__btn:focus-visible {
+  opacity: 1;
+  color: var(--danger);
+}
+.ff-profile-report__note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--ash);
+  opacity: 0.7;
+}
+
+/* 分段：一条细线代替卡片边框，段与段之间留够呼吸 */
+.ff-profile-sec {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hair);
+}
+/* 栏内第一段：上方已经有整条分隔线，别再叠一条 */
+.ff-profile-sec--first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+.ff-profile-sec__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  color: var(--ash);
+}
+.ff-profile-sec__title::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 14px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.62;
+}
+.ff-profile-sec__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  font-size: 0.66rem;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--mist-2);
+}
+.ff-profile-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 22px;
+  margin: 0;
+}
+.ff-profile-facts__item {
+  min-width: 0;
+}
+.ff-profile-facts__item dt {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  color: var(--ash);
+}
+.ff-profile-facts__item dd {
+  margin: 5px 0 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--mist);
+  word-break: break-word;
+}
+.ff-profile-facts__item dd[data-empty='true'] {
+  color: var(--ash);
+}
+/* 生活照：竖构图，两列排，和左栏资料表同宽 */
+.ff-profile-shots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ff-profile-shots img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+}
+.ff-profile-text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.9;
+  color: var(--mist-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ff-profile-text[data-empty='true'] {
+  color: var(--ash);
+}
+.ff-profile-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.75;
+  color: var(--ash);
+}
+.ff-profile-hint--row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ff-profile-contact {
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px solid rgba(244, 166, 180, 0.22);
+  background: rgba(244, 166, 180, 0.1);
+  font-size: 0.88rem;
+  line-height: 2;
+  color: var(--mist-2);
+}
+html[data-theme='light'] .ff-profile-contact {
+  border-color: rgba(225, 29, 72, 0.14);
+  background: rgba(225, 29, 72, 0.05);
+}
+.ff-profile-contact__hint {
+  margin-top: 6px;
+  font-size: 0.7rem;
+  color: var(--ash);
+}
+
+/* 主操作铺满整行：详情里最该点的就是「申请」 */
+.ff-profile-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  margin-top: 12px;
+  border-radius: 13px;
+  font-size: 0.88rem;
+  letter-spacing: 0.01em;
+  transition: filter 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+.ff-profile-btn--primary {
+  color: #fff;
+  background: linear-gradient(135deg, #f2688a, #e2536f);
+  box-shadow: 0 12px 26px -18px rgba(226, 83, 111, 0.95);
+}
+.ff-profile-btn--primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.ff-profile-btn--ghost {
+  color: var(--mist-2);
+  border: 1px solid var(--hair-strong);
+  background: transparent;
+}
+.ff-profile-btn--ghost:hover:not(:disabled) {
+  border-color: rgba(127, 227, 161, 0.4);
+  color: var(--mist);
+}
+.ff-profile-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ff-profile-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ff-profile-comment {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hair);
+  background: var(--panel-2);
+}
+.ff-profile-comment p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.65;
+  color: var(--mist-2);
+  word-break: break-word;
+}
+.ff-profile-comment span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.66rem;
+  color: var(--ash);
+}
+.ff-profile-compose {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ff-profile-compose input {
+  flex: 1;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--hair-strong);
+  background: var(--panel-2);
+  font-size: 0.84rem;
+  color: var(--mist);
+  outline: none;
+  transition: border-color 160ms ease;
+}
+.ff-profile-compose input::placeholder {
+  color: var(--ash);
+}
+.ff-profile-compose input:focus {
+  border-color: rgba(244, 166, 180, 0.55);
+}
+.ff-profile-compose button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #f2688a, #e2536f);
+}
+.ff-profile-compose button:disabled {
+  opacity: 0.35;
+}
+@media (max-width: 719px) {
+  /* 窄屏落成一栏：封面收矮，头像缩小，名字和副信息仍要一眼看清 */
+  .ff-profile-cover {
+    height: 132px;
+  }
+  .ff-profile-cover__label {
+    top: 17px;
+    left: 20px;
+    font-size: 0.6rem;
+    letter-spacing: 0.26em;
+  }
+  .ff-profile-body {
+    padding: 0 20px 24px;
+  }
+  .ff-profile-id {
+    gap: 15px;
+    margin-top: -38px;
+  }
+  .ff-profile-id__text {
+    padding-top: 46px;
+  }
+  .ff-profile-id__avatar {
+    width: 84px;
+    height: 84px;
+    font-size: 30px;
+    box-shadow:
+      0 0 0 4px var(--panel),
+      0 0 0 5px rgba(244, 166, 180, 0.34),
+      0 18px 34px -24px rgba(0, 0, 0, 0.9);
+  }
+  .ff-profile-id__name {
+    font-size: 1.6rem;
+  }
+  .ff-profile-id__line {
+    margin-top: 7px;
+    font-size: 0.84rem;
+  }
+  .ff-profile-id__chips {
+    margin-top: 10px;
+    gap: 6px;
+  }
+  .ff-profile-id__chips span {
+    padding: 2px 9px;
+    font-size: 0.68rem;
+  }
+  .ff-profile-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+    margin-top: 20px;
+    padding-top: 18px;
+  }
+  .ff-profile-grid > .ff-profile-col:first-child {
+    padding-right: 0;
+  }
+  .ff-profile-grid > .ff-profile-col + .ff-profile-col {
+    padding-left: 0;
+    border-left: none;
+  }
+  /* 单栏时右栏第一段也要一条分隔线，否则两段会粘在一起 */
+  .ff-profile-grid > .ff-profile-col + .ff-profile-col > .ff-profile-sec--first {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid var(--hair);
+  }
+  .ff-profile-facts {
+    gap: 16px 16px;
+  }
+  .ff-profile-shots {
+    gap: 8px;
+  }
+}
+@media (max-width: 400px) {
+  .ff-profile-facts {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 12px;
+  }
+  .ff-profile-facts__item dd {
+    font-size: 0.88rem;
+  }
+}
+
+/* 卡片：半透明玻璃 + 一道极细的描边，hover 才亮起来 */
+.ff-meet-card {
+  position: relative;
+  display: flex;
+  width: 100%;
+  gap: 14px;
+  padding: 16px 18px 15px 20px;
+  overflow: hidden;
+  text-align: left;
+  border-radius: 18px;
+  border: 1px solid var(--meet-line);
+  background: var(--meet-card);
+  box-shadow:
+    var(--meet-shadow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition:
+    background 180ms var(--ff-ease-out),
+    border-color 180ms var(--ff-ease-out),
+    transform 180ms var(--ff-ease-out),
+    box-shadow 180ms var(--ff-ease-out);
+}
+/* 左侧那道竖光：颜色按卡片轮转，是这批卡片唯一的彩色线索 */
+.ff-meet-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 20px;
+  bottom: 20px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--card-accent), 0) 0%,
+    rgba(var(--card-accent), 0.95) 22%,
+    rgba(var(--card-accent), 0.95) 78%,
+    rgba(var(--card-accent), 0) 100%
+  );
+  opacity: 0.75;
+  box-shadow: 0 0 12px rgba(var(--card-accent), 0.35);
+  transition:
+    opacity 200ms var(--ff-ease-out),
+    top 200ms var(--ff-ease-out),
+    bottom 200ms var(--ff-ease-out);
+}
+/* 右上角随 hover 亮起的一团柔光，方向与竖光同色 */
+.ff-meet-card::after {
+  content: '';
+  position: absolute;
+  top: -70px;
+  right: -50px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--card-accent), 0.16), transparent 68%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms var(--ff-ease-out);
+}
+.ff-meet-card:hover {
+  background: var(--meet-card-hover);
+  border-color: var(--meet-line-hover);
+  transform: translateY(-2px);
+  box-shadow:
+    var(--meet-shadow-lg),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.ff-meet-card:hover::before {
+  top: 12px;
+  bottom: 12px;
+  opacity: 1;
+}
+.ff-meet-card:hover::after {
+  opacity: 1;
+}
+.ff-meet-card:active {
+  transform: scale(0.995);
+}
+.ff-meet-card:focus-visible {
+  outline: none;
+  border-color: var(--meet-line-hover);
+  box-shadow: 0 0 0 2px rgba(var(--card-accent), 0.45);
+}
+
+/* 卡片编号：像档案卡上的流水号，只做质感，不抢信息 */
+.ff-meet-card__no {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  color: var(--meet-meta);
+  font-size: 9.5px;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.5;
+  pointer-events: none;
+}
+html[data-theme='light'] .ff-meet-card__no {
+  opacity: 0.62;
+}
+
+/* 头像加一圈同色渐变环，比裸圆形更像「被认真摆放」 */
+.ff-meet-card__avatar {
+  position: relative;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  padding: 2px;
+  border-radius: 999px;
+  background: linear-gradient(
+    150deg,
+    rgba(var(--card-accent), 0.9),
+    rgba(var(--card-accent), 0.1) 72%
+  );
+}
+.ff-meet-card__avatar::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.ff-meet-card__go {
+  color: var(--meet-meta);
+  opacity: 0.45;
+  transition:
+    transform 180ms var(--ff-ease-out),
+    opacity 180ms var(--ff-ease-out),
+    color 180ms var(--ff-ease-out);
+}
+.ff-meet-card:hover .ff-meet-card__go {
+  color: rgba(var(--card-accent), 1);
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+/* 四种语气：玫瑰 / 雾蓝 / 麦黄 / 薄绿，按顺序循环，同一屏不会连成一片同色 */
+.ff-meet-card[data-accent='0'] {
+  --card-accent: 244, 166, 180;
+}
+.ff-meet-card[data-accent='1'] {
+  --card-accent: 156, 178, 255;
+}
+.ff-meet-card[data-accent='2'] {
+  --card-accent: 246, 199, 128;
+}
+.ff-meet-card[data-accent='3'] {
+  --card-accent: 133, 214, 175;
+}
+html[data-theme='light'] .ff-meet-card[data-accent='0'] {
+  --card-accent: 214, 88, 120;
+}
+html[data-theme='light'] .ff-meet-card[data-accent='1'] {
+  --card-accent: 106, 124, 206;
+}
+html[data-theme='light'] .ff-meet-card[data-accent='2'] {
+  --card-accent: 194, 143, 54;
+}
+html[data-theme='light'] .ff-meet-card[data-accent='3'] {
+  --card-accent: 54, 152, 116;
+}
+
+/* 两列时右列整体下移一点，打破网格的死板；卡片少的时候也只是轻微错落 */
+.ff-meet-grid {
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .ff-meet-grid > *:nth-child(even) {
+    margin-top: 20px;
+  }
+}
+.ff-meet-card__name {
+  color: var(--meet-name);
+  font-weight: 600;
+}
+.ff-meet-card__meta {
+  color: var(--meet-meta);
+}
+.ff-meet-card__intro {
+  color: var(--meet-intro);
+}
+/* 小标签：性别年龄 / 城市 / 学历，统一成同一档的小胶囊 */
+.ff-meet-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--meet-chip);
+  color: var(--meet-chip-ink);
+  font-size: 10px;
+  line-height: 16px;
+}
+.ff-meet-chip--rose {
+  background: rgba(244, 166, 180, 0.16);
+  color: #f7a8b8;
+}
+.ff-meet-chip--mint {
+  background: rgba(127, 227, 161, 0.14);
+  color: #86d9a6;
+}
+html[data-theme='light'] .ff-meet-chip--rose {
+  background: rgba(244, 114, 182, 0.14);
+  color: #be123c;
+}
+html[data-theme='light'] .ff-meet-chip--mint {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+.ff-meet-empty {
+  color: var(--meet-meta);
+  font-size: 12.5px;
+}
+
+
 /* 开关：滑块统一用浅色（关=浅灰、开=暖白），轨道负责表达状态。
    不用深色滑块——浅色主题下会变成一颗纯黑圆点，压在琥珀轨道上很脏。 */
 .ff-switch {
@@ -2788,6 +3705,47 @@ html[data-theme='light'] .ff-side-entry--rose {
    有指针的设备上只在 hover / 键盘聚焦时从卡片底部中间浮出，
    底下压一层由下往上的暗角，保证浅色卡片上按钮也读得清；
    触屏没有 hover，按钮常驻在卡片下方（否则根本点不到）。 */
+
+/* 多版式轮播：四张卡都渲染在同一块 3:4 画布里，靠透明度交叉淡入，
+   这样切换时高度不变，下面的圆点与说明文字不会跟着跳。 */
+.ff-night-card__slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 700ms var(--ff-ease-out);
+}
+.ff-night-card__slide[data-active='true'] {
+  opacity: 1;
+}
+
+/* 版式切换点：当前这张拉长成小胶囊，其余是小圆点 */
+.ff-night-card__dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 0.8rem;
+  height: 10px;
+}
+.ff-night-card__dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border-radius: 999px;
+  background: rgba(232, 239, 232, 0.26);
+  transition:
+    width 220ms var(--ff-ease-out),
+    background-color 220ms var(--ff-ease-out);
+}
+.ff-night-card__dot:hover:not([data-active='true']) {
+  background: rgba(232, 239, 232, 0.48);
+}
+.ff-night-card__dot[data-active='true'] {
+  width: 18px;
+  background: #f2c14e;
+}
+
 .ff-night-card__hover {
   position: absolute;
   inset: 0;
@@ -2851,6 +3809,8 @@ html[data-theme='light'] .ff-side-entry--rose {
   .ff-menu__item, .ff-menu__item svg, .ff-dialog__close { transition: none; }
   .ff-tooltip { transition: none; }
   .ff-night-card__hover, .ff-night-card__hover .ff-btn { transition: none; transform: none; }
+  .ff-night-card__slide { transition: none; }
+  .ff-night-card__dot { transition: none; }
 }
 
 /* ============================================================
@@ -3359,12 +4319,18 @@ html[data-theme='light'] .ff-sea__dock {
     transform 160ms var(--ff-ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  .ff-select__trigger:hover { border-color: rgba(242, 193, 78, 0.42); }
+  .ff-select__trigger:not(:disabled):hover { border-color: rgba(242, 193, 78, 0.42); }
 }
 .ff-select__trigger:active { transform: scale(0.995); }
 .ff-select[data-open='true'] .ff-select__trigger {
   border-color: rgba(242, 193, 78, 0.66);
 }
+/* 省 / 市 / 区县联动：上一级没选时下一级只是占位，点不动 */
+.ff-select[data-disabled='true'] .ff-select__trigger {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ff-select[data-disabled='true'] .ff-select__caret { opacity: 0.6; }
 .ff-select__value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ff-select__value[data-empty='true'] { color: var(--ash); }
 .ff-select__caret { flex: 0 0 auto; color: var(--ash); transition: transform 160ms var(--ff-ease-out); }

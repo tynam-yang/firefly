@@ -212,10 +212,15 @@ export default function DriftBottlePanel({
     [],
   );
 
+  // 「我丢的」弹窗开着的时候，回信一律按已看处理：服务端已经记过账，
+  // 本地刷新数据时也把数字按 0 处理，否则偶尔重新拉一次列表数字又会跳回来。
+  const mineOpenRef = useRef(false);
+
   const applySummary = useCallback(
     (json: Summary) => {
-      setData(json);
-      onUnseenChange?.(json.unseenReplies ?? 0);
+      const next = mineOpenRef.current ? { ...json, unseenReplies: 0 } : json;
+      setData(next);
+      onUnseenChange?.(next.unseenReplies ?? 0);
     },
     [onUnseenChange],
   );
@@ -238,8 +243,7 @@ export default function DriftBottlePanel({
       .then((res) => res.json())
       .then((json: Summary) => {
         if (!alive) return;
-        setData(json);
-        onUnseenChange?.(json.unseenReplies ?? 0);
+        applySummary(json);
       })
       .catch(() => {})
       .finally(() => {
@@ -252,11 +256,14 @@ export default function DriftBottlePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 打开「我丢的」时清红点
+  // 打开「我丢的」时清红点：数字在点击那一刻已经本地归零，这里只负责让服务端记账，
+  // 否则下次刷新还会弹回来。「带 unread 直接打开」这条路径靠下面的派生值兜住。
   useEffect(() => {
-    if (sheet !== 'mine' || !data || data.guest) return;
-    void fetch('/api/drift/seen', { method: 'POST' }).catch(() => {});
+    mineOpenRef.current = sheet === 'mine';
+    if (sheet !== 'mine') return;
     onUnseenChange?.(0);
+    if (!data || data.guest || !data.unseenReplies) return;
+    void fetch('/api/drift/seen', { method: 'POST' }).catch(() => {});
   }, [sheet, data, onUnseenChange]);
 
   async function throwBottle() {
@@ -366,6 +373,8 @@ export default function DriftBottlePanel({
   const rules = data?.rules ?? { minLength: 1, maxLength: 200, dailyThrows: 5, dailyFishes: 5 };
   const remainingThrows = Math.max(0, rules.dailyThrows - (data?.today?.thrown ?? 0));
   const remainingFishes = Math.max(0, rules.dailyFishes - (data?.today?.fished ?? 0));
+  // 「我丢的」弹窗开着时入口按 0 显示：数据偶尔慢一步回来，不该让数字闪回来
+  const mineUnseen = sheet === 'mine' ? 0 : data?.unseenReplies ?? 0;
 
   const header = (
     <PanelHallHeader
@@ -392,11 +401,16 @@ export default function DriftBottlePanel({
               {
                 key: 'mine',
                 icon: Send,
-                tip: data?.unseenReplies ? `${data.unseenReplies} 封回信还没看` : '我丢出去的瓶子',
-                badge: data?.unseenReplies || 0,
+                tip: mineUnseen ? `${mineUnseen} 封回信还没看` : '我丢出去的瓶子',
+                badge: mineUnseen,
                 onClick: () => {
                   setNotice(null);
                   setSheet('mine');
+                  // 点开这一刻数字就该没了，不等后续刷新；同时让服务端记成已读
+                  if (data?.unseenReplies) {
+                    void fetch('/api/drift/seen', { method: 'POST' }).catch(() => {});
+                    setData((prev) => (prev ? { ...prev, unseenReplies: 0 } : prev));
+                  }
                 },
               },
               {
