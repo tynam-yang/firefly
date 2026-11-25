@@ -2249,10 +2249,14 @@ html[data-theme='light'] .ff-backdrop {
   min-height: 0;
   overflow-y: auto;
   padding: 18px 22px 22px;
+  /* 默认不露滚动条：轨道常驻避免内容宽度抖动，滑块透明等滚动时再上色 */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
 }
 .ff-dialog__body::-webkit-scrollbar { width: 6px; }
 .ff-dialog__body::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
-.ff-dialog__body:hover::-webkit-scrollbar-thumb { background: var(--hair-strong); }
+.ff-dialog__body.is-scrolling { scrollbar-color: var(--hair-strong) transparent; }
+.ff-dialog__body.is-scrolling::-webkit-scrollbar-thumb { background: var(--hair-strong); }
 
 /* 表单元素 */
 .ff-label {
