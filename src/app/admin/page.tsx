@@ -5660,7 +5660,7 @@ export default function AdminPage() {
                   </span>
                 </div>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  几个拟人账号在群里陪聊：没人说话时先开个话题，聊得热时偶尔插一句，匿名聊天也会用这些口吻兜底。
+                  几个拟人账号在群里陪聊：没人说话时先开个话题，其他人隔几秒跟着搭两句，聊得热时偶尔插一句，匿名聊天也会用这些口吻兜底。
                 </p>
               </div>
             </div>
@@ -5769,7 +5769,7 @@ export default function AdminPage() {
                 </div>
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-gray-400">
-                只在 7:00-23:00 之间活动；同一群 10 分钟内最多一句，每群每天最多 4-12 句，避免刷屏。
+                只在 7:00-23:00 之间活动；冷场开话题后会有 1-3 个人接着搭话，真人一插话就收住。同一群 10 分钟内最多开一次话题，每群每天 4-12 句，避免刷屏。
               </p>
             </div>
 

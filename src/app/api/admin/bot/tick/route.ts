@@ -19,7 +19,7 @@ export async function POST() {
   return NextResponse.json({
     ...result,
     message: result.sent
-      ? `已在 ${result.sent} 个群说了一句`
+      ? `已在 ${result.sent} 个群开了话题${result.banter ? `，其中 ${result.banter} 个群会有其他人接着搭话` : ''}`
       : (result.reason ? reasonText[result.reason] : null) ?? '暂时没有需要接话的群',
   });
 }

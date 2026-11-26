@@ -312,6 +312,155 @@ export function ambientReaction(style: string, lastText: string, avoid?: Set<str
   return pickFrom(STYLE_REACTIONS[key], avoid) ?? STYLE_REACTIONS[key][0];
 }
 
+// 机器人之间的搭话：一个人开了话题，其他人附和一句，原说话的人再回一句
+// 目的不是聊出内容，是让人看到「有人在接」，群看起来是活的
+export type BanterRole = 'follow' | 'reply';
+
+const BANTER_FOLLOW: Record<PersonaStyle, string[]> = {
+  warm: [
+    '我也在，就是不知道说什么。',
+    '在的，刚看到。',
+    '有人说话就好，我也冒个泡。',
+    '嗯，都还在呢。',
+    '我也想接一句，正好有人先开口了。',
+  ],
+  playful: [
+    '看，还是有人憋不住的。',
+    '我就说这群里有人。',
+    '在的在的，刚才在偷看。',
+    '有人开口了，我来凑一句。',
+    '安静这么久，终于有动静了。',
+  ],
+  calm: [
+    '在，刚忙完一段。',
+    '嗯，都在。',
+    '有人问就有人说，正常。',
+    '我也说一句，别显得太冷清。',
+    '听到了，先应一声。',
+  ],
+  curious: [
+    '我也想问这个。',
+    '正好，我也想听听。',
+    '那你们呢，怎么想的？',
+    '我先说，我也有同样的疑问。',
+    '有人接上就热闹了。',
+  ],
+  bookish: [
+    '一句也算把气氛点起来了。',
+    '有人应声，群里就有了活气。',
+    '我在，正好路过看看。',
+    '安静久了，确实该有句话。',
+    '听着还挺有意思。',
+  ],
+  foodie: [
+    '在，刚吃完。',
+    '说到这个我就精神了。',
+    '我在，刚扒了两口饭。',
+    '我先去倒杯水，别散啊。',
+    '这个话题我喜欢。',
+  ],
+  chill: [
+    '在，慢慢聊。',
+    '我也冒个泡，继续摸鱼。',
+    '有人说话，我就跟着听。',
+    '不着急，一句一句来。',
+    '正好歇会儿。',
+  ],
+  techy: [
+    '在，刚跑完一段。',
+    '我也来看看。',
+    '有人开个头就好办。',
+    '听着像是要聊起来了。',
+    '我先应一声，继续忙。',
+  ],
+};
+
+const BANTER_REPLY: Record<PersonaStyle, string[]> = {
+  warm: [
+    '是吧，我就随口问一句。',
+    '嗯，有人应一声就挺好。',
+    '都辛苦了，别太赶。',
+    '那就好，我还怕没人理我。',
+    '有你们在就不冷清。',
+  ],
+  playful: [
+    '看吧，我就知道会有人回。',
+    '行，那我这话题没白开。',
+    '还有人醒着，放心了。',
+    '我这算成功破冰了吧。',
+    '下次我不说话了，等你们。',
+  ],
+  calm: [
+    '嗯，那就好。',
+    '行，都还在就好。',
+    '那就不多说了，各自忙。',
+    '有人应就够了。',
+    '知道了。',
+  ],
+  curious: [
+    '那就从你先说？',
+    '有人接话，我继续问。',
+    '你们平时都这样吗？',
+    '那我再问一句。',
+    '正好，我也想听你的。',
+  ],
+  bookish: [
+    '有回应就好，一句也算热闹。',
+    '群里活过来一点了。',
+    '那就这么聊着吧。',
+    '话头接上了，挺好。',
+    '安静被打断，也是件好事。',
+  ],
+  foodie: [
+    '有人应，我就放心去吃了。',
+    '那正好，边吃边聊。',
+    '说到这儿我更饿了。',
+    '等我吃完回来接着聊。',
+    '那我先点单了。',
+  ],
+  chill: [
+    '那就这么聊着。',
+    '嗯，慢慢来。',
+    '行，不急着散。',
+    '有人搭话就轻松了。',
+    '我先歇会儿，你们说。',
+  ],
+  techy: [
+    '收到。',
+    '那就继续。',
+    '有人在就好办。',
+    '行，有问题再说。',
+    '我先记一下。',
+  ],
+};
+
+/**
+ * 机器人之间的搭话：
+ * - follow：别人开的话题，我附和 / 追问一句
+ * - reply：我刚才开的话题，有人应了，我回一句
+ * 先尝试跟着上一条的内容走，接不上再用本风格的附和句。
+ */
+export function ambientBanter(
+  style: string,
+  lastText: string,
+  role: BanterRole,
+  avoid?: Set<string>,
+): string {
+  const key = (STYLE_SET.has(style) ? style : 'warm') as PersonaStyle;
+  const text = (lastText ?? '').slice(0, 120);
+
+  if (role === 'follow') {
+    for (const topic of TOPIC_REACTIONS) {
+      if (!topic.re.test(text)) continue;
+      const line = pickFrom(topic.lines, avoid);
+      if (line) return line;
+    }
+  }
+
+  const pool = role === 'follow' ? BANTER_FOLLOW[key] : BANTER_REPLY[key];
+  return pickFrom(pool, avoid) ?? pool[0];
+}
+
 /**
  * 带一句对方原话的回应：用在对方抛了问题、群里却没人接的时候
  */
