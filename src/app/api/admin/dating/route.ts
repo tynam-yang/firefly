@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
   const status = searchParams.get('status') ?? 'all';
   const q = (searchParams.get('q') ?? '').trim();
   const onlyPending = searchParams.get('pending') === '1';
+  const onlyHandled = searchParams.get('handled') === '1';
   const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1);
   const pageSize = 20;
 
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest) {
   const where = {
     ...(status === 'open' || status === 'removed' ? { status } : {}),
     ...(onlyPending ? { removedAt: null } : {}),
+    ...(onlyHandled ? { removedAt: { not: null } } : {}),
     ...(conditions.length ? { AND: conditions } : {}),
   };
 

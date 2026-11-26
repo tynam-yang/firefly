@@ -107,7 +107,7 @@ const NAV_GROUPS: NavGroup[] = [
       { tab: 'reports', label: '举报处理', icon: Flag },
       { tab: 'drift', label: '漂流瓶', icon: Waves },
       { tab: 'wish', label: '许愿墙', icon: HeartHandshake },
-      { tab: 'dating', label: '相亲区', icon: Heart },
+      { tab: 'dating', label: '同频', icon: Heart },
     ],
   },
   {
@@ -135,10 +135,10 @@ const PAGE_META: Record<AdminTab, { title: string; subtitle: string }> = {
   users: { title: '用户管理', subtitle: '检索、封禁与登录记录' },
   messages: { title: '群消息', subtitle: '会话检索、风险预警与公告' },
   feedback: { title: '反馈建议', subtitle: '用户反馈的处理与回复' },
-  reports: { title: '举报处理', subtitle: '漂流瓶、许愿墙与相亲区的举报汇总' },
+  reports: { title: '举报处理', subtitle: '漂流瓶、许愿墙与同频的举报汇总' },
   drift: { title: '漂流瓶', subtitle: '投放与捞取记录，可下架或恢复' },
   wish: { title: '许愿墙', subtitle: '许愿内容与祝福记录' },
-  dating: { title: '相亲区', subtitle: '资料审核与联系方式申请' },
+  dating: { title: '同频', subtitle: '资料审核与联系方式申请' },
   words: { title: '屏蔽词', subtitle: '系统词库与自定义词' },
   analytics: { title: '运营看板', subtitle: '活跃、漏斗与留存' },
   bot: { title: '景天小助手', subtitle: '自动回复、群内提示与每日提醒' },
@@ -622,7 +622,7 @@ type ReportStats = { pending: number; drift: number; wish: number; dating: numbe
 const REPORT_KIND_LABEL: Record<ReportTarget['kind'], string> = {
   drift: '漂流瓶',
   wish: '许愿墙',
-  dating: '相亲区',
+  dating: '同频',
 };
 
 const REPORT_KIND_TONE: Record<ReportTarget['kind'], string> = {
@@ -903,12 +903,12 @@ export default function AdminPage() {
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
-  // 漂流瓶监管：列表 + 统计，默认只看待处理
+  // 漂流瓶监管：列表 + 统计，审核三态（待处理 / 已处理 / 全部）
   const [drift, setDrift] = useState<{ stats: DriftStats; items: DriftItem[]; page: number } | null>(
     null,
   );
   const [driftStatus, setDriftStatus] = useState<'all' | 'pool' | 'fished' | 'removed'>('all');
-  const [driftPending, setDriftPending] = useState(false);
+  const [driftReview, setDriftReview] = useState<'pending' | 'handled' | 'all'>('all');
   const [driftQ, setDriftQ] = useState('');
   const [driftPage, setDriftPage] = useState(1);
   const [loadingDrift, setLoadingDrift] = useState(false);
@@ -918,19 +918,19 @@ export default function AdminPage() {
     null,
   );
   const [wishStatus, setWishStatus] = useState<'all' | 'open' | 'done' | 'removed'>('all');
-  const [wishPending, setWishPending] = useState(false);
+  const [wishReview, setWishReview] = useState<'pending' | 'handled' | 'all'>('all');
   const [wishQ, setWishQ] = useState('');
   const [wishPage, setWishPage] = useState(1);
   const [loadingWish, setLoadingWish] = useState(false);
 
-  // 相亲区监管：与上面两个同一套交互，多一列「已同意的联系方式申请」
+  // 同频监管：与上面两个同一套交互，多一列「已同意的联系方式申请」
   const [dating, setDating] = useState<{
     stats: DatingStats;
     items: DatingItem[];
     page: number;
   } | null>(null);
   const [datingStatus, setDatingStatus] = useState<'all' | 'open' | 'removed'>('all');
-  const [datingPending, setDatingPending] = useState(false);
+  const [datingReview, setDatingReview] = useState<'pending' | 'handled' | 'all'>('all');
   const [datingQ, setDatingQ] = useState('');
   const [datingPage, setDatingPage] = useState(1);
   const [loadingDating, setLoadingDating] = useState(false);
@@ -1513,14 +1513,15 @@ export default function AdminPage() {
   async function loadDrift(
     page = driftPage,
     status = driftStatus,
-    pendingOnly = driftPending,
+    review = driftReview,
     q = driftQ,
   ) {
     setLoadingDrift(true);
     const params = new URLSearchParams({
       status,
       page: String(page),
-      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(review === 'pending' ? { pending: '1' } : {}),
+      ...(review === 'handled' ? { handled: '1' } : {}),
       ...(q ? { q } : {}),
     });
     const res = await fetch(`/api/admin/drift?${params.toString()}`);
@@ -1537,7 +1538,7 @@ export default function AdminPage() {
     setDrift({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
     setDriftPage(page);
     setDriftStatus(status);
-    setDriftPending(pendingOnly);
+    setDriftReview(review);
     setDriftQ(q);
   }
 
@@ -1577,14 +1578,15 @@ export default function AdminPage() {
   async function loadWish(
     page = wishPage,
     status = wishStatus,
-    pendingOnly = wishPending,
+    review = wishReview,
     q = wishQ,
   ) {
     setLoadingWish(true);
     const params = new URLSearchParams({
       status,
       page: String(page),
-      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(review === 'pending' ? { pending: '1' } : {}),
+      ...(review === 'handled' ? { handled: '1' } : {}),
       ...(q ? { q } : {}),
     });
     const res = await fetch(`/api/admin/wish?${params.toString()}`);
@@ -1601,7 +1603,7 @@ export default function AdminPage() {
     setWish({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
     setWishPage(page);
     setWishStatus(status);
-    setWishPending(pendingOnly);
+    setWishReview(review);
     setWishQ(q);
   }
 
@@ -1640,14 +1642,15 @@ export default function AdminPage() {
   async function loadDating(
     page = datingPage,
     status = datingStatus,
-    pendingOnly = datingPending,
+    review = datingReview,
     q = datingQ,
   ) {
     setLoadingDating(true);
     const params = new URLSearchParams({
       status,
       page: String(page),
-      ...(pendingOnly ? { pending: '1' } : {}),
+      ...(review === 'pending' ? { pending: '1' } : {}),
+      ...(review === 'handled' ? { handled: '1' } : {}),
       ...(q ? { q } : {}),
     });
     const res = await fetch(`/api/admin/dating?${params.toString()}`);
@@ -1658,13 +1661,13 @@ export default function AdminPage() {
     const data = await res.json().catch(() => ({}));
     setLoadingDating(false);
     if (!res.ok) {
-      flash('error', data.error ?? '加载相亲区失败');
+      flash('error', data.error ?? '加载同频资料失败');
       return;
     }
     setDating({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
     setDatingPage(page);
     setDatingStatus(status);
-    setDatingPending(pendingOnly);
+    setDatingReview(review);
     setDatingQ(q);
   }
 
@@ -2201,7 +2204,7 @@ export default function AdminPage() {
     { tab: 'feedback' as AdminTab, label: '未回反馈', hint: '用户留言与建议', icon: LifeBuoy },
     { tab: 'drift' as AdminTab, label: '待审漂流瓶', hint: '被举报的瓶子', icon: Waves },
     { tab: 'wish' as AdminTab, label: '待审许愿', hint: '被举报的愿望', icon: HeartHandshake },
-    { tab: 'dating' as AdminTab, label: '待审资料', hint: '被举报的相亲资料', icon: Heart },
+    { tab: 'dating' as AdminTab, label: '待审资料', hint: '被举报的同频资料', icon: Heart },
   ].filter((tile) => (navBadges[tile.tab] ?? 0) > 0);
 
   return (
@@ -2413,7 +2416,7 @@ export default function AdminPage() {
                 note: `回应 ${stats?.wish.todayReplies ?? 0}`,
               },
               {
-                label: '今日相亲发布',
+                label: '今日同频发布',
                 value: stats?.dating.todayCreated ?? 0,
                 note: `留言 ${stats?.dating.todayComments ?? 0}`,
               },
@@ -2483,7 +2486,7 @@ export default function AdminPage() {
                 ],
               },
               {
-                title: '相亲区',
+                title: '同频',
                 Icon: Heart,
                 tone: 'bg-rose-50 text-rose-600',
                 badge: 'text-rose-600',
@@ -4268,7 +4271,7 @@ export default function AdminPage() {
             )}
           </div>
         )}
-        {/* 举报处理：漂流瓶 / 许愿墙 / 相亲区三处举报汇总 */}
+        {/* 举报处理：漂流瓶 / 许愿墙 / 同频三处举报汇总 */}
         {tab === 'reports' && (
           <div className="space-y-4">
             <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
@@ -4294,7 +4297,7 @@ export default function AdminPage() {
                   ['待处理举报', reports?.stats.pending ?? 0, 'text-rose-600'],
                   ['漂流瓶', reports?.stats.drift ?? 0, 'text-sky-600'],
                   ['许愿墙', reports?.stats.wish ?? 0, 'text-amber-600'],
-                  ['相亲区', reports?.stats.dating ?? 0, 'text-rose-500'],
+                  ['同频', reports?.stats.dating ?? 0, 'text-rose-500'],
                 ].map(([label, value, tone]) => (
                   <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
                     <div className="text-[11px] text-gray-500">{label}</div>
@@ -4311,7 +4314,7 @@ export default function AdminPage() {
                     ['all', '全部来源', reports?.stats.pending ?? 0],
                     ['drift', '漂流瓶', reports?.stats.drift ?? 0],
                     ['wish', '许愿墙', reports?.stats.wish ?? 0],
-                    ['dating', '相亲区', reports?.stats.dating ?? 0],
+                    ['dating', '同频', reports?.stats.dating ?? 0],
                   ] as const
                 ).map(([value, label, count]) => (
                   <button
@@ -4632,7 +4635,7 @@ export default function AdminPage() {
                 ).map(([value, label]) => (
                   <button
                     key={value}
-                    onClick={() => loadDrift(1, value, driftPending, driftQ)}
+                    onClick={() => loadDrift(1, value, driftReview, driftQ)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                       driftStatus === value
                         ? 'bg-amber-400 text-indigo-950'
@@ -4643,28 +4646,42 @@ export default function AdminPage() {
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => loadDrift(1, driftStatus, !driftPending, driftQ)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  driftPending
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
-                }`}
-              >
-                只看待处理
-              </button>
+
+              <span className="mx-1 h-4 w-px bg-gray-200" />
+
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['pending', '待处理'],
+                    ['handled', '已处理'],
+                    ['all', '全部'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadDrift(1, driftStatus, value, driftQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      driftReview === value
+                        ? 'bg-gray-900 text-white'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="ml-auto flex items-center gap-2">
                 <input
                   value={driftQ}
                   onChange={(e) => setDriftQ(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') loadDrift(1, driftStatus, driftPending, driftQ);
+                    if (e.key === 'Enter') loadDrift(1, driftStatus, driftReview, driftQ);
                   }}
                   placeholder="搜索内容"
                   className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-40 focus:outline-none focus:border-amber-300"
                 />
                 <button
-                  onClick={() => loadDrift(1, driftStatus, driftPending, driftQ)}
+                  onClick={() => loadDrift(1, driftStatus, driftReview, driftQ)}
                   className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
                 >
                   搜索
@@ -4677,7 +4694,11 @@ export default function AdminPage() {
                 <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
               ) : !drift?.items.length ? (
                 <div className="p-8 text-center text-sm text-gray-400">
-                  {driftPending ? '没有待处理的瓶子' : '没有符合条件的瓶子'}
+                  {driftReview === 'pending'
+                    ? '没有待处理的瓶子'
+                    : driftReview === 'handled'
+                      ? '没有已处理的瓶子'
+                      : '没有符合条件的瓶子'}
                 </div>
               ) : (
                 drift.items.map((item) => (
@@ -4839,7 +4860,7 @@ export default function AdminPage() {
                 ).map(([value, label]) => (
                   <button
                     key={value}
-                    onClick={() => loadWish(1, value, wishPending, wishQ)}
+                    onClick={() => loadWish(1, value, wishReview, wishQ)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                       wishStatus === value
                         ? 'bg-amber-400 text-indigo-950'
@@ -4850,28 +4871,42 @@ export default function AdminPage() {
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => loadWish(1, wishStatus, !wishPending, wishQ)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  wishPending
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
-                }`}
-              >
-                只看待处理
-              </button>
+
+              <span className="mx-1 h-4 w-px bg-gray-200" />
+
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['pending', '待处理'],
+                    ['handled', '已处理'],
+                    ['all', '全部'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadWish(1, wishStatus, value, wishQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      wishReview === value
+                        ? 'bg-gray-900 text-white'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="ml-auto flex items-center gap-2">
                 <input
                   value={wishQ}
                   onChange={(e) => setWishQ(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') loadWish(1, wishStatus, wishPending, wishQ);
+                    if (e.key === 'Enter') loadWish(1, wishStatus, wishReview, wishQ);
                   }}
                   placeholder="搜索内容"
                   className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-40 focus:outline-none focus:border-amber-300"
                 />
                 <button
-                  onClick={() => loadWish(1, wishStatus, wishPending, wishQ)}
+                  onClick={() => loadWish(1, wishStatus, wishReview, wishQ)}
                   className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
                 >
                   搜索
@@ -4884,7 +4919,11 @@ export default function AdminPage() {
                 <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
               ) : !wish?.items.length ? (
                 <div className="p-8 text-center text-sm text-gray-400">
-                  {wishPending ? '没有待处理的愿望' : '没有符合条件的愿望'}
+                  {wishReview === 'pending'
+                    ? '没有待处理的愿望'
+                    : wishReview === 'handled'
+                      ? '没有已处理的愿望'
+                      : '没有符合条件的愿望'}
                 </div>
               ) : (
                 wish.items.map((item) => (
@@ -5008,7 +5047,7 @@ export default function AdminPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Heart className="w-4 h-4 text-rose-500" />
-                  <h3 className="font-bold text-gray-900">相亲区监管</h3>
+                  <h3 className="font-bold text-gray-900">同频监管</h3>
                   <span className="text-[11px] text-gray-400">
                     联系方式默认打码，下架不删记录
                   </span>
@@ -5050,7 +5089,7 @@ export default function AdminPage() {
                 ).map(([value, label]) => (
                   <button
                     key={value}
-                    onClick={() => loadDating(1, value, datingPending, datingQ)}
+                    onClick={() => loadDating(1, value, datingReview, datingQ)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
                       datingStatus === value
                         ? 'bg-amber-400 text-indigo-950'
@@ -5061,28 +5100,42 @@ export default function AdminPage() {
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => loadDating(1, datingStatus, !datingPending, datingQ)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  datingPending
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
-                }`}
-              >
-                只看待处理
-              </button>
+
+              <span className="mx-1 h-4 w-px bg-gray-200" />
+
+              <div className="flex items-center gap-1.5">
+                {(
+                  [
+                    ['pending', '待处理'],
+                    ['handled', '已处理'],
+                    ['all', '全部'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => loadDating(1, datingStatus, value, datingQ)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                      datingReview === value
+                        ? 'bg-gray-900 text-white'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="ml-auto flex items-center gap-2">
                 <input
                   value={datingQ}
                   onChange={(e) => setDatingQ(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') loadDating(1, datingStatus, datingPending, datingQ);
+                    if (e.key === 'Enter') loadDating(1, datingStatus, datingReview, datingQ);
                   }}
                   placeholder="搜索昵称或简介"
                   className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-44 focus:outline-none focus:border-amber-300"
                 />
                 <button
-                  onClick={() => loadDating(1, datingStatus, datingPending, datingQ)}
+                  onClick={() => loadDating(1, datingStatus, datingReview, datingQ)}
                   className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
                 >
                   搜索
@@ -5095,7 +5148,11 @@ export default function AdminPage() {
                 <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
               ) : !dating?.items.length ? (
                 <div className="p-8 text-center text-sm text-gray-400">
-                  {datingPending ? '没有待处理的资料' : '没有符合条件的资料'}
+                  {datingReview === 'pending'
+                    ? '没有待处理的资料'
+                    : datingReview === 'handled'
+                      ? '没有已处理的资料'
+                      : '没有符合条件的资料'}
                 </div>
               ) : (
                 dating.items.map((item) => (

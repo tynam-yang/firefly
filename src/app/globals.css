@@ -4688,11 +4688,16 @@ html[data-theme='light'] .ff-admin__top {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-/* 键盘焦点统一给一圈火色描边，鼠标点击不出现 */
+/* 键盘焦点统一给一圈暖色描边，鼠标点击不出现；
+   输入框/下拉/文本域本身已有边框与 focus:ring，再叠 outline 会在亮色下
+   现出一圈深色（--flame 亮色为深棕），看着像黑边框，这里一律不叠加。 */
 .ff-admin__content :focus-visible {
-  outline: 2px solid var(--flame);
+  outline: 2px solid rgba(242, 193, 78, 0.5);
   outline-offset: 2px;
   border-radius: 6px;
+}
+.ff-admin__content :focus-visible:where(input, select, textarea) {
+  outline: none;
 }
 .ff-admin__content table { border-collapse: collapse; }
 .ff-admin__content ::selection { background: rgba(242, 193, 78, 0.32); }
