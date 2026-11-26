@@ -313,11 +313,53 @@ function getRiddle(key: string) {
   return state;
 }
 
+// 答案判定：不要求逐字一致——意思对上、核心内容说出来就算对（如「榨汁」＝「榨成果汁」）
+// - 去掉语气词与套话（吧 / 呢 / 我觉得 / 答案是…），只看实际内容
+// - 单字答案（「水」「人」）仍要求完全一致，避免「水枪」被判成「水」
+// - 多字答案：一方包含另一方，或核心字互相覆盖，都算答对
+const ANSWER_NOISE = /[的了在把被就都也还又很太最吗呢吧啊呀哈嘛哦噢啦咯~～。，、！？!?,.\s"'“”‘’（）()【】\[\]…·]/g;
+const ANSWER_LEAD =
+  /^(答案|正确答案|我觉得|我认为|我猜|应该是|是不是|会不会|就是|肯定是|大概是|估计是|可能是|这是|那是|答案是|是)+/;
+
+/** 归一化一句答案：只去掉空白与标点，保留每个字（兜底用，避免单字答案被清空） */
+function lightAnswer(text: string) {
+  return (text ?? '').toLowerCase().replace(/@\S+/g, '').replace(/[\s。，、！？!?,."'“”‘’（）()【】\[\]…·~～]/g, '');
+}
+
+/** 归一化一句答案：去语气词、去「我觉得」这类前缀，便于按内容比对 */
+export function normalizeAnswer(text: string) {
+  return lightAnswer(text).replace(ANSWER_NOISE, '').replace(ANSWER_LEAD, '');
+}
+
+/** 标准答案与用户答案是否算同一条：包含关系 + 核心字覆盖 */
+function answerHit(keyword: string, guess: string) {
+  if (!keyword) return false;
+  if (keyword === guess) return true;
+  // 单字答案必须完全一致
+  if (keyword.length === 1) return false;
+  if (guess.length < 2) return false;
+  // 一方包含另一方：「榨成果汁」/「榨汁」、「祖孙三人」/「祖孙三人吃饭」
+  if (keyword.includes(guess) || guess.includes(keyword)) return true;
+  // 核心字覆盖：用户说的字全在标准答案里（榨汁 ⊂ 榨成果汁），或反之
+  if (Math.abs(keyword.length - guess.length) <= 6) {
+    const keyChars = new Set(keyword);
+    const guessChars = new Set(guess);
+    const guessCovered = [...guessChars].every((c) => keyChars.has(c));
+    const keyCovered = [...keyChars].every((c) => guessChars.has(c));
+    if (guessCovered || keyCovered) return true;
+  }
+  return false;
+}
+
 // 单字答案要求完全一致，避免「手机」误判成「手」
 function matchesRiddleGuess(riddle: Riddle, body: string) {
-  return riddle.keywords.some((k) =>
-    k.length > 1 ? body.includes(k) : body === k,
-  );
+  // 两种归一化都试：宽松版负责「意思对上」，轻量版兜住「的」「是」这类单字答案
+  const guesses = [normalizeAnswer(body), lightAnswer(body)].filter(Boolean);
+  if (!guesses.length) return false;
+  return riddle.keywords.some((k) => {
+    const keys = [normalizeAnswer(k), lightAnswer(k)].filter(Boolean);
+    return keys.some((key) => guesses.some((guess) => answerHit(key, guess)));
+  });
 }
 
 // 同一天同一会话只检查一次，避免轮询时反复查库
