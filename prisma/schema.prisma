@@ -21,6 +21,7 @@ model User {
   role             String    @default("employee") // employee, manager, client（伪装角色）
   isGuest          Boolean   @default(true)
   isBot            Boolean   @default(false) // 系统机器人（如景天小助手）
+  botKind          String? // assistant 小助手, ambient 陪聊机器人（前台按真人展示头像与昵称）
   isSuperAdmin     Boolean   @default(false) // 聊天页最高权限：可撤回任意消息、封禁用户
   banned           Boolean   @default(false)
   bannedUntil      DateTime? // 临时封禁到期时间；为空表示永久封禁或未封禁
@@ -423,7 +424,28 @@ model BotConfig {
   fortune      Boolean  @default(true) // 今日运势 / 抽签
   activity     Boolean  @default(true) // 群活跃度速览（今日发言人数 / 消息数 / 活跃榜）
   welcome      Boolean  @default(true) // 新成员入群自动欢迎
+  // —— 群聊陪聊机器人（拟人化，冷场时带话题、人多时偶尔接话）——
+  ambientEnabled     Boolean @default(false) // 陪聊机器人总开关
+  ambientCount       Int     @default(0) // 启动数量：0-10，0 表示一个都不启用
+  ambientIdleMinutes Int     @default(25) // 群里多久没有真人发言算「冷场」
+  ambientSeeded      Boolean @default(false) // 默认人设是否已写入（清空后不再自动补）
   updatedAt    DateTime @updatedAt
+}
+
+// 陪聊机器人人设：一个名字 = 一个拟人化账号，管理员在后台改名 / 增删（最多 10 个）
+model BotPersona {
+  id        String   @id @default(cuid())
+  name      String   @unique // 群内展示名
+  style     String   @default("warm") // 人设口吻：warm/playful/calm/curious/bookish/foodie/chill/techy
+  avatar    String? // 头像地址，留空则用名字首字生成
+  gender    String   @default("unknown")
+  enabled   Boolean  @default(true)
+  sort      Int      @default(0) // 启用数量按此顺序取前 N 个
+  userId    Int?     @unique // 关联的 User(isBot=true, botKind=ambient)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, sort])
 }
 
 // 问题反馈 / 举报：用户提交，后台回复

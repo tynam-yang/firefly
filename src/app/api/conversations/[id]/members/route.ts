@@ -40,7 +40,10 @@ export async function GET(
 
   const members = await prisma.groupMember.findMany({
     where: { conversationId: id },
-    include: { user: { select: { id: true, name: true, avatar: true, isBot: true } } },
+    // 带上 botKind：陪聊机器人（ambient）在前台按真人展示，不显示机器人徽标
+    include: {
+      user: { select: { id: true, name: true, avatar: true, isBot: true, botKind: true } },
+    },
     // 机器人排在最前，避免成员数超过 take 上限时被截断掉
     orderBy: [{ user: { isBot: 'desc' } }, { joinedAt: 'asc' }],
     take: 200,

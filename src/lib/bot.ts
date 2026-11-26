@@ -5,6 +5,7 @@
 import { prisma } from './prisma';
 import { getWorkSchedule, isWorkingHours, isWorkDay } from './work-hours';
 import { getBotSettings, type BotSettings } from './bot-settings';
+import { ambientEcho, ambientReaction, looksLikeQuestion } from './ambient-lines';
 import { IDIOM_POOL } from './idiom-data';
 import { JOKES } from './joke-data';
 import { RIDDLES, type Riddle } from './riddle-data';
@@ -329,14 +330,13 @@ let botPromise: Promise<{ id: number }> | null = null;
 export async function ensureBotUser() {
   if (!botPromise) {
     botPromise = (async () => {
-      // 兼容历史数据：按 isBot 标记查找，而不是依赖固定 ID
-      const existing = await prisma.user.findFirst({ where: { isBot: true } });
+      // 兼容历史数据：按 isBot 标记查找，而不是依赖固定 ID。
+      // 注意必须带上名字：群里还有一批「陪聊机器人」也是 isBot，
+      // 只按 isBot 取会拿到其中某个陪聊人设，小助手的身份就串了。
+      const existing = await prisma.user.findFirst({
+        where: { isBot: true, name: BOT_NAME },
+      });
       if (existing) {
-        if (existing.name !== BOT_NAME) {
-          await prisma.user
-            .update({ where: { id: existing.id }, data: { name: BOT_NAME } })
-            .catch(() => {});
-        }
         return existing;
       }
       return prisma.user.create({
@@ -345,6 +345,7 @@ export async function ensureBotUser() {
           role: 'employee',
           isGuest: false,
           isBot: true,
+          botKind: 'assistant',
         },
       });
     })().catch((err) => {
@@ -1205,9 +1206,38 @@ export async function maybeBotReply(opts: {
   return message;
 }
 
+// 匿名速聊里明显在「使唤机器人」的词：这类走规则，其余按闲聊处理
+const SPEED_CHAT_COMMAND_RE =
+  /(@\s*(景天小助手|小助手)|签到|积分|余额|排行|成语|谜语|笑话|天气|时间|日期|帮助|能做什么|规则|反馈|打劫|赠送|头衔|等级)/;
+
+/**
+ * 陪聊人设口吻的一句话：只在后台开启了陪聊机器人时生效。
+ * 匿名速聊里没有真人可匹配时，用它把话头接住，读起来像同事随口一说。
+ */async function personaLiteReply(settings: BotSettings, text: string) {
+  if (!settings.ambientEnabled || settings.ambientCount <= 0) return null;
+  const body = (text ?? '').trim();
+  // 「嗯」「哦」「😂」这种不接，避免变成抢话
+  if (body.length < 2) return null;
+
+  const rows = await prisma.botPersona.findMany({
+    where: { enabled: true },
+    orderBy: [{ sort: 'asc' }, { createdAt: 'asc' }],
+    take: Math.min(settings.ambientCount, 10),
+    select: { style: true },
+  });
+  if (!rows.length) return null;
+
+  const style = rows[Math.floor(Math.random() * rows.length)].style;
+  const line =
+    (looksLikeQuestion(body) ? ambientEcho(style, body) : null) ??
+    ambientReaction(style, body);
+  return line || null;
+}
+
 /**
  * 匿名速聊兜底：没有可匹配的伙伴时，机器人在匿名速聊私聊里陪用户聊天
  * 复用群聊机器人规则，回复写入 PrivateMessage 表
+ * 规则答不上来时，用陪聊人设的口吻接一句，避免像在跟客服对话框说话
  */
 export async function speedChatBotReply(opts: {
   conversationId: string;
@@ -1219,13 +1249,15 @@ export async function speedChatBotReply(opts: {
   const settings = await getBotSettings();
   if (!settings.enabled) return null;
 
-  const reply = await buildBotReply(
-    opts.text,
-    opts.senderName,
-    opts.conversationId,
-    opts.senderId,
-    opts.ip,
-  );
+  // 明确的指令照旧走规则（签到、成语、天气…）；闲聊优先用人设口吻，
+  // 规则答不上来再退回小助手的固定话术，避免匿名聊天像在跟客服对话框说话
+  const commandLike = SPEED_CHAT_COMMAND_RE.test(opts.text);
+  const askRules = () =>
+    buildBotReply(opts.text, opts.senderName, opts.conversationId, opts.senderId, opts.ip);
+
+  const reply = commandLike
+    ? await askRules()
+    : ((await personaLiteReply(settings, opts.text)) ?? (await askRules()));
   if (!reply) return null;
 
   // 私聊场景不需要「@昵称」前缀

@@ -723,6 +723,26 @@ type BotSettings = {
   welcome: boolean;
 };
 
+// 陪聊机器人的人设（一条 = 群里的一个「同事」，最多 10 个）
+type PersonaDraft = { id?: string; name: string; style: string; enabled: boolean };
+type PersonaStyleOption = { value: string; label: string; hint: string };
+
+// 陪聊相关字段来自 /api/admin/bot，和上面的景天小助手设置共用一份响应
+type AmbientPayload = {
+  ambientEnabled?: boolean;
+  ambientCount?: number;
+  ambientIdleMinutes?: number;
+  personas?: { id: string; name: string; style: string; enabled: boolean }[];
+  styles?: PersonaStyleOption[];
+  limits?: { maxCount: number; idleMin: number; idleMax: number; nameMax: number };
+};
+
+const AMBIENT_COUNT_MAX = 10;
+const AMBIENT_IDLE_MIN = 5;
+const AMBIENT_IDLE_MAX = 180;
+const PERSONA_NAME_MAX = 8;
+const IDLE_PRESETS = [10, 20, 30, 60];
+
 // 机器人各项能力：图标 + 名称 + 说明，与后端开关一一对应
 const BOT_FEATURES: {
   key: Exclude<keyof BotSettings, 'enabled'>;
@@ -1002,6 +1022,17 @@ export default function AdminPage() {
   const [bot, setBot] = useState<BotSettings | null>(null);
   const [loadingBot, setLoadingBot] = useState(false);
   const [savingBot, setSavingBot] = useState(false);
+
+  // 陪聊机器人（群冷场兜底）：开关 + 启动数量 + 人设名单
+  const [ambientEnabled, setAmbientEnabled] = useState(false);
+  const [ambientCount, setAmbientCount] = useState(0);
+  const [ambientIdle, setAmbientIdle] = useState(25);
+  const [personaDraft, setPersonaDraft] = useState<PersonaDraft[]>([]);
+  const [personaStyles, setPersonaStyles] = useState<PersonaStyleOption[]>([]);
+  const [ambientDirty, setAmbientDirty] = useState(false);
+  const [savingAmbient, setSavingAmbient] = useState(false);
+  const [testingAmbient, setTestingAmbient] = useState(false);
+  const [newPersonaName, setNewPersonaName] = useState('');
 
   function flash(type: ToastKind, text: string) {
     const id = ++toastSeq.current;
@@ -1767,7 +1798,112 @@ export default function AdminPage() {
       flash('error', data.error ?? '加载机器人设置失败');
       return;
     }
+    applyBotPayload(data as BotSettings & AmbientPayload);
+  }
+
+  // 把接口返回的陪聊配置灌进本地草稿（保存成功后也走这里）
+  function applyBotPayload(data: BotSettings & AmbientPayload) {
     setBot(data as BotSettings);
+    setAmbientEnabled(Boolean(data.ambientEnabled));
+    setAmbientCount(Number(data.ambientCount ?? 0));
+    setAmbientIdle(Number(data.ambientIdleMinutes ?? 25));
+    if (Array.isArray(data.styles)) setPersonaStyles(data.styles);
+    if (Array.isArray(data.personas)) {
+      setPersonaDraft(
+        data.personas.map((p) => ({
+          id: p.id,
+          name: p.name,
+          style: p.style,
+          enabled: p.enabled !== false,
+        })),
+      );
+    }
+    setAmbientDirty(false);
+  }
+
+  function touchPersona(index: number, patch: Partial<PersonaDraft>) {
+    setPersonaDraft((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+    setAmbientDirty(true);
+  }
+
+  function addPersona() {
+    const name = newPersonaName.trim();
+    if (!name) return;
+    if (personaDraft.length >= AMBIENT_COUNT_MAX) {
+      flash('error', `最多只能有 ${AMBIENT_COUNT_MAX} 个陪聊机器人`);
+      return;
+    }
+    if (personaDraft.some((p) => p.name.trim() === name)) {
+      flash('error', `名称重复：「${name}」`);
+      return;
+    }
+    if (name.length > PERSONA_NAME_MAX) {
+      flash('error', `名称最多 ${PERSONA_NAME_MAX} 个字`);
+      return;
+    }
+    setPersonaDraft((prev) => [...prev, { name, style: 'warm', enabled: true }]);
+    setNewPersonaName('');
+    setAmbientDirty(true);
+  }
+
+  function removePersona(index: number) {
+    setPersonaDraft((prev) => prev.filter((_, i) => i !== index));
+    setAmbientDirty(true);
+  }
+
+  // 保存陪聊配置：开关 / 数量 / 冷场阈值 / 人设名单一次性提交
+  async function saveAmbient() {
+    if (savingAmbient) return;
+    for (const p of personaDraft) {
+      const name = p.name.trim();
+      if (!name) {
+        flash('error', '机器人名称不能为空');
+        return;
+      }
+      if (name.length > PERSONA_NAME_MAX) {
+        flash('error', `名称最多 ${PERSONA_NAME_MAX} 个字：「${name}」`);
+        return;
+      }
+    }
+    const names = personaDraft.map((p) => p.name.trim());
+    if (new Set(names).size !== names.length) {
+      flash('error', '机器人名称不能重复');
+      return;
+    }
+
+    setSavingAmbient(true);
+    const res = await fetch('/api/admin/bot', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ambientEnabled,
+        ambientCount,
+        ambientIdleMinutes: ambientIdle,
+        personas: personaDraft.map((p) => ({
+          id: p.id,
+          name: p.name.trim(),
+          style: p.style,
+          enabled: p.enabled,
+        })),
+      }),
+    });
+    if (handleUnauthorized(res)) {
+      setSavingAmbient(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setSavingAmbient(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '保存陪聊设置失败');
+      return;
+    }
+    applyBotPayload(data as BotSettings & AmbientPayload);
+    flash(
+      'success',
+      ambientEnabled && ambientCount > 0
+        ? `已保存，${ambientCount} 个陪聊机器人已上岗`
+        : '已保存，陪聊机器人当前不发言',
+    );
   }
 
   async function toggleBot(key: keyof BotSettings) {
@@ -1796,6 +1932,24 @@ export default function AdminPage() {
       return;
     }
     setBot(data as BotSettings);
+  }
+
+  // 立即跑一轮扫描：不用等 60 秒定时器，保存后可当场验证效果
+  async function tryAmbientTick() {
+    if (testingAmbient) return;
+    setTestingAmbient(true);
+    const res = await fetch('/api/admin/bot/tick', { method: 'POST' });
+    if (handleUnauthorized(res)) {
+      setTestingAmbient(false);
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    setTestingAmbient(false);
+    if (!res.ok) {
+      flash('error', data.error ?? '试跑失败');
+      return;
+    }
+    flash('success', `已扫描 ${data.scanned ?? 0} 个群：${data.message ?? '完成'}`);
   }
 
   async function loadFeedback(page = fbPage, status: 'all' | 'pending' | 'replied' = fbStatus) {
@@ -5378,6 +5532,7 @@ export default function AdminPage() {
         )}
 
         {tab === 'bot' && (
+          <div className="space-y-4">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
             <div className="flex items-center gap-3 p-4 border-b border-gray-100">
               <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
@@ -5459,6 +5614,285 @@ export default function AdminPage() {
                 加载失败，请切换到其他标签页后重试
               </div>
             )}
+          </div>
+
+          {/* 群聊陪聊机器人：冷场时由几个「同事」把话接下去 */}
+          <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="flex items-center gap-3 p-4 border-b border-gray-100">
+              <div className="w-10 h-10 rounded-full bg-sky-50 flex items-center justify-center shrink-0">
+                <MessagesSquare className="w-5 h-5 text-sky-600" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-gray-900">群聊陪聊机器人</h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
+                      ambientEnabled && ambientCount > 0
+                        ? 'bg-emerald-50 text-emerald-600'
+                        : 'bg-gray-100 text-gray-500'
+                    }`}
+                  >
+                    {ambientEnabled && ambientCount > 0
+                      ? `${ambientCount} 个在聊`
+                      : ambientEnabled
+                        ? '已开启·未派人'
+                        : '已关闭'}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  几个拟人账号在群里陪聊：没人说话时先开个话题，聊得热时偶尔插一句，匿名聊天也会用这些口吻兜底。
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3 p-4 border-b border-gray-100 bg-sky-50/40">
+              <div className="w-9 h-9 rounded-lg bg-white border border-sky-200 flex items-center justify-center shrink-0">
+                <Power className="w-4 h-4 text-sky-600" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-gray-900">陪聊总开关</p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  关闭后群里不会再有陪聊发言，已有聊天记录保留
+                </p>
+              </div>
+              <Toggle
+                on={ambientEnabled}
+                disabled={savingAmbient}
+                label="陪聊总开关"
+                onToggle={() => {
+                  setAmbientEnabled((v) => !v);
+                  setAmbientDirty(true);
+                }}
+              />
+            </div>
+
+            {/* 启动数量 */}
+            <div className={`px-4 py-3.5 border-b border-gray-100 ${ambientEnabled ? '' : 'opacity-45'}`}>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium text-gray-800">启动数量</p>
+                <span className="text-[11px] text-gray-400">
+                  最多 {AMBIENT_COUNT_MAX} 个，设为 0 表示不派任何人
+                </span>
+                <span className="ml-auto text-sm font-semibold tabular-nums text-gray-900">
+                  {ambientCount}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {Array.from({ length: AMBIENT_COUNT_MAX + 1 }, (_, n) => n).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={!ambientEnabled || savingAmbient}
+                    onClick={() => {
+                      setAmbientCount(n);
+                      setAmbientDirty(true);
+                    }}
+                    className={`h-8 w-8 rounded-lg text-xs font-medium tabular-nums transition disabled:cursor-not-allowed ${
+                      ambientCount === n
+                        ? 'bg-sky-500 text-white shadow-sm'
+                        : 'border border-gray-200 text-gray-600 hover:border-sky-300 hover:text-sky-600'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-gray-400">
+                按下面名单的顺序取前 {ambientCount} 个启用中的人设上岗，人设不够时会少发，不会重复占位。
+              </p>
+            </div>
+
+            {/* 冷场阈值 */}
+            <div className={`px-4 py-3.5 border-b border-gray-100 ${ambientEnabled ? '' : 'opacity-45'}`}>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium text-gray-800">冷场判定</p>
+                <span className="text-[11px] text-gray-400">
+                  群里多久没有真人发言就算冷场（{AMBIENT_IDLE_MIN}-{AMBIENT_IDLE_MAX} 分钟）
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {IDLE_PRESETS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={!ambientEnabled || savingAmbient}
+                    onClick={() => {
+                      setAmbientIdle(m);
+                      setAmbientDirty(true);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition disabled:cursor-not-allowed ${
+                      ambientIdle === m
+                        ? 'bg-sky-500 text-white'
+                        : 'border border-gray-200 text-gray-600 hover:border-sky-300 hover:text-sky-600'
+                    }`}
+                  >
+                    {m} 分钟
+                  </button>
+                ))}
+                <div className="ml-1 flex items-center gap-1 rounded-lg border border-gray-200 px-2 py-1">
+                  <input
+                    type="number"
+                    min={AMBIENT_IDLE_MIN}
+                    max={AMBIENT_IDLE_MAX}
+                    step={5}
+                    value={ambientIdle}
+                    disabled={!ambientEnabled || savingAmbient}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      setAmbientIdle(Number.isFinite(n) ? n : AMBIENT_IDLE_MIN);
+                      setAmbientDirty(true);
+                    }}
+                    className="w-14 bg-transparent text-center text-xs tabular-nums text-gray-800 outline-none"
+                    aria-label="冷场分钟数"
+                  />
+                  <span className="text-[11px] text-gray-400">分钟</span>
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-gray-400">
+                只在 7:00-23:00 之间活动；同一群 10 分钟内最多一句，每群每天最多 4-12 句，避免刷屏。
+              </p>
+            </div>
+
+            {/* 人设名单 */}
+            <div className={`px-4 py-3.5 ${ambientEnabled ? '' : 'opacity-45'}`}>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium text-gray-800">机器人名单</p>
+                <span className="text-[11px] text-gray-400">
+                  共 {personaDraft.length} 个 · 名称 1-{PERSONA_NAME_MAX} 字，在群里就是一个普通成员
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void loadBot()}
+                  disabled={loadingBot}
+                  className="ml-auto text-[11px] text-gray-500 rounded-lg px-2 py-1 hover:bg-gray-100 disabled:opacity-50"
+                >
+                  {loadingBot ? '刷新中…' : '重新加载'}
+                </button>
+              </div>
+
+              <div className="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200">
+                {personaDraft.length === 0 && (
+                  <div className="px-3 py-6 text-center text-xs text-gray-400">
+                    还没有机器人，下面添加一个；也可以不添加，陪聊则不发言
+                  </div>
+                )}
+                {personaDraft.map((p, i) => (
+                  <div key={p.id ?? `new-${i}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                    <span className="w-5 text-[11px] tabular-nums text-gray-400">{i + 1}</span>
+                    <input
+                      value={p.name}
+                      maxLength={PERSONA_NAME_MAX}
+                      disabled={!ambientEnabled || savingAmbient}
+                      onChange={(e) => touchPersona(i, { name: e.target.value })}
+                      className="w-24 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-800 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                      aria-label={`机器人 ${i + 1} 名称`}
+                    />
+                    <select
+                      value={p.style}
+                      disabled={!ambientEnabled || savingAmbient}
+                      onChange={(e) => touchPersona(i, { style: e.target.value })}
+                      className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                      aria-label={`机器人 ${i + 1} 风格`}
+                    >
+                      {personaStyles.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="hidden min-w-0 flex-1 truncate text-[11px] text-gray-400 sm:block">
+                      {personaStyles.find((s) => s.value === p.style)?.hint ?? ''}
+                    </span>
+                    <label className="flex items-center gap-1.5 text-[11px] text-gray-500">
+                      <input
+                        type="checkbox"
+                        checked={p.enabled}
+                        disabled={!ambientEnabled || savingAmbient}
+                        onChange={(e) => touchPersona(i, { enabled: e.target.checked })}
+                        className="h-3.5 w-3.5 rounded border-gray-300 text-sky-600 focus:ring-sky-300"
+                      />
+                      启用
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => removePersona(i)}
+                      disabled={!ambientEnabled || savingAmbient}
+                      className="rounded-lg p-1.5 text-gray-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed"
+                      aria-label={`删除 ${p.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  value={newPersonaName}
+                  onChange={(e) => setNewPersonaName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addPersona();
+                    }
+                  }}
+                  maxLength={PERSONA_NAME_MAX}
+                  disabled={!ambientEnabled || savingAmbient || personaDraft.length >= AMBIENT_COUNT_MAX}
+                  placeholder="新机器人名字，如「小满」"
+                  className="w-40 rounded-xl border border-gray-200 px-3 py-1.5 text-xs text-gray-800 outline-none transition placeholder:text-gray-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={addPersona}
+                  disabled={
+                    !ambientEnabled ||
+                    savingAmbient ||
+                    !newPersonaName.trim() ||
+                    personaDraft.length >= AMBIENT_COUNT_MAX
+                  }
+                  className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:border-sky-300 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  添加
+                </button>
+                <span className="text-[11px] text-gray-400">
+                  改名字 / 换风格后点右侧保存，群里立刻生效
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-4 py-3">
+              <button
+                type="button"
+                onClick={saveAmbient}
+                disabled={savingAmbient || !ambientDirty}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {savingAmbient ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+                {savingAmbient ? '保存中…' : ambientDirty ? '保存陪聊设置' : '已是最新'}
+              </button>
+              <button
+                type="button"
+                onClick={tryAmbientTick}
+                disabled={testingAmbient || savingAmbient || !ambientEnabled}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3.5 py-2 text-sm font-medium text-gray-700 transition hover:border-sky-300 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {testingAmbient ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                {testingAmbient ? '试跑中…' : '立即试跑'}
+              </button>
+              <span className="text-[11px] text-gray-400">
+                保存后最多 15 秒生效；机器人只有在自己发言的群里才会成为该群成员。
+              </span>
+            </div>
+          </div>
           </div>
         )}
         {/* 群公告编辑弹窗：景天大群公告只能在此发布 */}

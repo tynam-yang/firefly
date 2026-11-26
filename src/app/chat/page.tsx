@@ -98,6 +98,25 @@ function isAnonymousPartner(conv: ConversationItem | null) {
   return !avatar || avatar.id === -1;
 }
 
+// 群聊陪聊机器人：按真人展示（自己的头像与昵称），不打机器人徽标
+function isAmbientSender(sender?: { isBot?: boolean; botKind?: string | null } | null) {
+  return !!sender?.isBot && sender.botKind === 'ambient';
+}
+
+// 陪聊机器人的头像底色：一人一色，看起来像不同的人
+const AMB_BOT_COLORS = [
+  '#E0A33C',
+  '#5B8FD6',
+  '#4FAF88',
+  '#D2769F',
+  '#7E6BD1',
+  '#C98A4B',
+  '#3FA9B0',
+  '#A46FC0',
+  '#CC6B6B',
+  '#5FA35F',
+];
+
 // 群公告是否有未读红点：公告发布时间晚于「我最后查看的时间」才算未读。
 // 已读时间取两处来源的最大值——服务端记录（跨设备 / 重启有效）+ 本地记录（老数据兜底）。
 function isAnnouncementUnread(conv: ConversationItem, localSeen?: string) {
@@ -178,7 +197,13 @@ function formatConvTime(iso: string | undefined | null): string {
   return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-type MentionMember = { id: number; name: string; avatar?: string | null; isBot?: boolean };
+type MentionMember = {
+  id: number;
+  name: string;
+  avatar?: string | null;
+  isBot?: boolean;
+  botKind?: string | null;
+};
 
 // 我的反馈 / 举报记录
 type FeedbackItem = {
@@ -3002,7 +3027,7 @@ export default function ChatPage() {
                         <span className="guest-badge">游</span>
                       )}
                     </div>
-                  ) : msg.sender.isBot ? (
+                  ) : msg.sender.isBot && !isAmbientSender(msg.sender) ? (
                     <button
                       onClick={(e) => handleAvatarClick(e, msg.sender)}
                       disabled={disabled}
@@ -3010,6 +3035,21 @@ export default function ChatPage() {
                       className="w-9 h-9 rounded-md overflow-hidden flex-shrink-0 hover:opacity-80 transition"
                     >
                       <BotAvatar size={36} />
+                    </button>
+                  ) : msg.sender.isBot ? (
+                    // 陪聊机器人：头像与昵称都按真人展示，只在后台可识别
+                    <button
+                      onClick={(e) => handleAvatarClick(e, msg.sender)}
+                      disabled={disabled}
+                      data-tip="单击 @ TA"
+                      className="w-9 h-9 rounded-md overflow-hidden flex-shrink-0 hover:opacity-80 transition"
+                    >
+                      <UserAvatar
+                        name={msg.sender.name}
+                        avatar={msg.sender.avatar}
+                        fallback={AMB_BOT_COLORS[msg.senderId % AMB_BOT_COLORS.length]}
+                        className="w-full h-full rounded-md text-xs font-bold"
+                      />
                     </button>
                   ) : isAnonymousPartner(activeConv) ? (
                     // 匿名速聊：对方消息不展示真实头像，也不可点击
@@ -3049,7 +3089,7 @@ export default function ChatPage() {
                           {msg.sender.name}
                         </span>
                         {titleExp !== null && <TitleBadge exp={titleExp} />}
-                        {msg.sender.isBot && (
+                        {msg.sender.isBot && !isAmbientSender(msg.sender) && (
                           <span className="inline-flex items-center gap-0.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-violet-700">
                             <Bot className="w-2.5 h-2.5" />
                             AI 机器人
@@ -3107,7 +3147,7 @@ export default function ChatPage() {
                           className={`msg-bubble transition min-w-0 ${
                             isMine
                               ? 'bg-firefly text-gray-900 rounded-br-sm cursor-pointer'
-                              : msg.sender.isBot
+                              : msg.sender.isBot && !isAmbientSender(msg.sender)
                                 ? 'bg-violet-50 text-gray-800 rounded-bl-sm border border-violet-100 cursor-pointer'
                                 : 'bg-white text-gray-800 rounded-bl-sm border border-gray-100 cursor-pointer'
                           }`}
@@ -3295,13 +3335,15 @@ export default function ChatPage() {
                           : 'text-gray-700 hover:bg-gray-50'
                       }`}
                     >
-                      {m.isBot ? (
+                      {m.isBot && !isAmbientSender(m) ? (
                         <BotAvatar size={24} />
                       ) : (
                         <UserAvatar
                           name={m.name}
                           avatar={m.avatar}
-                          fallback="#F8B500"
+                          fallback={
+                            m.isBot ? AMB_BOT_COLORS[m.id % AMB_BOT_COLORS.length] : '#F8B500'
+                          }
                           className="w-6 h-6 rounded-lg text-[10px] font-bold flex-shrink-0"
                         />
                       )}
