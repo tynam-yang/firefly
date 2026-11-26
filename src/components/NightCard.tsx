@@ -78,7 +78,7 @@ export default function NightCard({
     setSaving(true);
     try {
       const name = TEMPLATES[index].name;
-      await downloadNightCard(svg, `萤火虫-今日提灯-${name}.png`);
+      await downloadNightCard(svg, `景天-今日闲话-${name}.png`);
       showTip('已保存，去群里分享吧');
     } catch {
       showTip('保存失败，直接截图也可以');

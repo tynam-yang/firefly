@@ -92,10 +92,10 @@ export default function LoginPage() {
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-14 h-14 mb-4 firefly-glow rounded-2xl overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon.svg" alt="萤火虫" width={56} height={56} className="w-full h-full" />
+              <img src="/icon.svg" alt="景天" width={56} height={56} className="w-full h-full" />
             </div>
             <h1 className="text-2xl text-mist font-medium">欢迎回来</h1>
-            <p className="text-ash text-sm mt-2">登录你的萤火虫账号</p>
+            <p className="text-ash text-sm mt-2">登录你的景天账号</p>
             <div className="hairline w-16 mx-auto mt-5" />
           </div>
 

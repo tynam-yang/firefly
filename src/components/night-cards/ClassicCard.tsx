@@ -149,7 +149,7 @@ export default function ClassicCard({
         {nextLabel}
       </text>
       <text x="50" y="704" fontFamily={SANS} fontSize="15.5" fill={MUTED}>
-        下班之后，各自归林
+        下班之后，各自休息
       </text>
 
       <line x1="50" y1="736" x2="550" y2="736" stroke={TEXT} strokeOpacity="0.07" />
@@ -163,7 +163,7 @@ export default function ClassicCard({
         fill={TEXT}
         opacity="0.55"
       >
-        萤火虫 · 限时提灯
+        景天 · 偷一点空闲
       </text>
     </svg>
   );

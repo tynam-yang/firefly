@@ -3,7 +3,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
-// 萤火虫大群公告只能由后台发布
+// 景天大群公告只能由后台发布
 const PUBLIC_GROUP_ID = 'public-firefly';
 const ANNOUNCEMENT_MAX_LENGTH = 500;
 
@@ -25,7 +25,7 @@ export async function PATCH(
 
   if (id === PUBLIC_GROUP_ID) {
     return NextResponse.json(
-      { error: '萤火虫大群公告请由后台发布' },
+      { error: '景天大群公告请由后台发布' },
       { status: 403 },
     );
   }

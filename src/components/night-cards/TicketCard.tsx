@@ -77,7 +77,7 @@ export default function TicketCard({
         FIREFLY · NIGHT LINE
       </text>
       <text x="518" y="130" textAnchor="end" fontFamily={SERIF} fontSize="16" fill={INK_MUTED}>
-        归林号
+        打烊号
       </text>
       <line x1="82" y1="150" x2="518" y2="150" stroke="#C9B79A" strokeOpacity="0.7" />
 
@@ -131,7 +131,7 @@ export default function TicketCard({
         {nextLabel}
       </text>
       <text x="82" y="672" fontFamily={MONO} fontSize="11.5" fill={INK_MUTED}>
-        下班之后，各自归林
+        下班之后，各自休息
       </text>
 
       {/* 票面右下角的小印记 */}
@@ -147,7 +147,7 @@ export default function TicketCard({
           fill={RUST}
           opacity="0.85"
         >
-          归林
+          打烊
         </text>
       </g>
 
@@ -162,7 +162,7 @@ export default function TicketCard({
         fill="#7FA9A0"
         opacity="0.7"
       >
-        萤火虫 · 限时提灯
+        景天 · 偷一点空闲
       </text>
     </svg>
   );

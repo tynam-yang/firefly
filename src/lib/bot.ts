@@ -1,4 +1,4 @@
-// 萤火虫小助手：固定身份的系统机器人
+// 景天小助手：固定身份的系统机器人
 // - 在公共大群中，被 @ 时按固定规则回复
 // - 每天在公共大群发一条「我是机器人、能做什么」的提示
 
@@ -8,6 +8,7 @@ import { getBotSettings, type BotSettings } from './bot-settings';
 import { IDIOM_POOL } from './idiom-data';
 import { JOKES } from './joke-data';
 import { RIDDLES, type Riddle } from './riddle-data';
+import { BRAIN_TEASERS } from './brain-teaser-data';
 import {
   CHECK_IN_POINTS,
   CHAIN_POINTS,
@@ -45,19 +46,26 @@ import {
 import { fortuneText } from './fortune';
 import { publish } from './realtime';
 
-export const BOT_NAME = '萤火虫小助手';
+export const BOT_NAME = '景天小助手';
 export const PUBLIC_GROUP_ID = 'public-firefly';
 
 // 日历 / 节日 / 放假 / 周末相关触发词（isImplicitCommand 与 buildBotReply 共用，避免漏匹配）
 const CALENDAR_RE =
   /(节日|节假日|放假|过节|倒计时|周末|周几|星期几|几号|还有几天|还有多久|距离.*还有|距.*还有|过年|多久.*节|什么时候.*节)/;
 
+// 猜谜语（字谜）与脑筋急转弯是两套题库：触发词分开，出题只从各自库取
+const BRAIN_RE = /(脑筋急转弯|急速?转弯|脑筋.*转|考考我|出个题)/;
+const RIDDLE_RE = /(猜谜语|猜谜|谜语|谜题|猜一猜|猜字谜|字谜|猜个字|猜一个字|打一字|出个谜)/;
+// 「下一题」这类接着出的指令：沿用上一次玩的分类
+const NEXT_RIDDLE_RE = /(下一题|换一题|再来一题|再出一题|再来个题|换一个题|再出一个)/;
+type RiddlePool = 'riddle' | 'brain';
+
 // 当前开启的能力列表（随后台设置变化）
 function capabilityList(settings: BotSettings) {
   const list: string[] = [];
   if (settings.chat) list.push('陪你唠嗑、打招呼');
   if (settings.chat) list.push('随机匿名速聊（注册用户，匹配当天登录过的伙伴）');
-  if (settings.games) list.push('成语接龙、脑筋急转弯、讲笑话');
+  if (settings.games) list.push('成语接龙、猜谜语、脑筋急转弯、讲笑话');
   if (settings.points) list.push('积分：签到、送好友积分、每天 5 次打劫、积分排行');
   if (settings.points) list.push('头衔：签到 / 互动 / 游戏攒成长值升级，发「头衔规则」看等级表');
   if (settings.featureGuide) list.push('介绍群功能（发图、引用、@成员、群公告）');
@@ -72,14 +80,14 @@ function capabilityList(settings: BotSettings) {
 }
 
 // 每日提示的固定开头：用于判断「今天是否已发过」，避免改文案后重复发送
-const DAILY_HINT_HEAD = '大家好，我是萤火虫小助手 🤖 一个住在群里的机器人。';
+const DAILY_HINT_HEAD = '大家好，我是景天小助手 🤖 一个住在群里的机器人。';
 
 function dailyHintText(settings: BotSettings) {
   const capabilities = capabilityList(settings);
   return `${DAILY_HINT_HEAD}
 
 每个上班日我都会来报到一次，顺便介绍下自己：
-· 想找我聊天，直接 @萤火虫小助手
+· 想找我聊天，直接 @景天小助手
 · 签到、打劫、查积分、玩成语接龙等指令，直接发送即可，不用 @我
 · 我会：${capabilities.join('；')}
 · 有问题也可以 @我，我会记录下来转告管理员，也可以点头像 →「反馈 / 举报」
@@ -210,9 +218,11 @@ function ensureChainSweeper() {
   chainGlobal.__fireflyChainSweeper.unref?.();
 }
 
-// 脑筋急转弯
-type RiddleState = { riddle: Riddle; expiresAt: number };
+// 猜谜语 / 脑筋急转弯
+type RiddleState = { riddle: Riddle; pool: RiddlePool; expiresAt: number };
 const riddleGames = new Map<string, RiddleState>();
+// 记住会话上次玩的是哪套题：答对或揭晓后再说「下一题」，仍出同类题
+const lastRiddlePool = new Map<string, RiddlePool>();
 const RIDDLE_TTL = 30 * 60 * 1000; // 30 分钟
 
 function pick<T>(list: T[]): T {
@@ -221,16 +231,16 @@ function pick<T>(list: T[]): T {
 
 // 同一会话内避免重复：记录最近抽到的 200 条，保证 200 次内不出现重复
 const RECENT_PICK_LIMIT = 200;
-const recentPicks = new Map<string, { joke: string[]; riddle: string[] }>();
+const recentPicks = new Map<string, { joke: string[]; riddle: string[]; brain: string[] }>();
 
 function pickFresh<T>(
   list: T[],
   key: string,
-  kind: 'joke' | 'riddle',
+  kind: 'joke' | 'riddle' | 'brain',
   idOf: (item: T) => string,
 ): T {
   if (recentPicks.size > 500) recentPicks.clear();
-  const state = recentPicks.get(key) ?? { joke: [], riddle: [] };
+  const state = recentPicks.get(key) ?? { joke: [], riddle: [], brain: [] };
   recentPicks.set(key, state);
   const recent = state[kind];
   const fresh = list.filter((item) => !recent.includes(idOf(item)));
@@ -383,9 +393,9 @@ function workStatusReply(at: string) {
   const remain = durationText(nextChangeAt.getTime() - now.getTime());
 
   if (isWorking) {
-    return `${at}现在是 ${clockText(now)}，距离 ${clockText(nextChangeAt)} 下班还有 ${remain} ⏳\n再坚持一下，萤火虫陪你一起倒计时～`;
+    return `${at}现在是 ${clockText(now)}，距离 ${clockText(nextChangeAt)} 下班还有 ${remain} ⏳\n再坚持一下，景天陪你一起倒计时～`;
   }
-  return `${at}现在是 ${clockText(now)}，${nextChangeLabel === '上班' ? `${clockText(nextChangeAt)} 上班前还有 ${remain}，先歇一会儿` : '已经下班啦'} ☕\n下班后萤火虫就归林了 🕯️`;
+  return `${at}现在是 ${clockText(now)}，${nextChangeLabel === '上班' ? `${clockText(nextChangeAt)} 上班前还有 ${remain}，先歇一会儿` : '已经下班啦'} ☕\n下班后景天就打烊了 🌿`;
 }
 
 // 群功能小抄：发图、引用、@成员、群公告
@@ -394,12 +404,12 @@ function featureGuide(at: string) {
 · 发图：点输入框旁的图片按钮，或直接粘贴 / 拖入图片，确认后跟文字一起发
 · 引用：点一下任意消息气泡，即可引用回复
 · @成员：输入 @ 选择成员；单击头像插入 @，双击头像发起私聊
-· 群公告：在群聊顶部公告栏查看，萤火虫大群的公告由管理员发布`;
+· 群公告：在群聊顶部公告栏查看，景天大群的公告由管理员发布`;
 }
 
 // 从「北京天气」「上海气温怎么样」里提取城市名；指代当地的词返回空（走 IP 定位）
 function extractCity(text: string): string {
-  const cleaned = text.replace(/@\s*(萤火虫小助手|小助手)/g, '');
+  const cleaned = text.replace(/@\s*(景天小助手|小助手)/g, '');
   if (/(我这儿|我这|当地|本地|这里|这儿|我所在|我现在|所在城市)/.test(cleaned)) return '';
   const m = cleaned.match(/([\u4e00-\u9fa5A-Za-z]{2,8}?)\s*(?:天气|气温|温度|天气预报|下雨|带伞)/);
   if (m) {
@@ -503,7 +513,7 @@ async function activityReply(at: string, conversationId: string): Promise<string
       .join('\n');
   }
   return (
-    `${at}📊 今日群活跃度（萤火虫大群）：\n` +
+    `${at}📊 今日群活跃度（景天大群）：\n` +
     `群成员 ${memberCount} 人，今日消息 ${msgCount} 条，${speakerRows.length} 人发言\n\n` +
     `今日发言榜：\n${list}`
   );
@@ -582,7 +592,7 @@ async function gameBonus(
 
 // 取消息里最后一个 @ 后面的昵称（允许昵称后直接跟文字）
 function mentionedName(text: string) {
-  const cleaned = text.replace(/@\s*(萤火虫小助手|小助手)/g, '');
+  const cleaned = text.replace(/@\s*(景天小助手|小助手)/g, '');
   const index = cleaned.lastIndexOf('@');
   if (index < 0) return '';
   return cleaned.slice(index + 1).trim();
@@ -605,7 +615,7 @@ async function resolveMentionedUser(text: string) {
  */
 function isImplicitCommand(text: string, conversationId: string): boolean {
   const body = text
-    .replace(/@\s*(萤火虫小助手|小助手)/g, '')
+    .replace(/@\s*(景天小助手|小助手)/g, '')
     .replace(/[\s，。！？、,.!?~～]/g, '');
   if (!body) return false;
   // 去掉 @昵称 这类片段后的纯指令文本，例如「@小明 打劫」→「打劫」
@@ -637,7 +647,14 @@ function isImplicitCommand(text: string, conversationId: string): boolean {
   if (/^积分(排行榜|排名)$/.test(plain)) return true;
 
   // 游戏指令
-  if (/(成语接龙|玩接龙|来局接龙|脑筋急转弯|急转弯|猜谜语|猜谜|谜语|谜题|猜一猜|出个题|考考我|下一题|换一题|再来一题|再出一题)/.test(plain)) {
+  if (/(成语接龙|玩接龙|来局接龙)/.test(plain)) return true;
+  // 猜谜语 / 脑筋急转弯：两套题库各自触发
+  if (BRAIN_RE.test(plain) || RIDDLE_RE.test(plain)) return true;
+  // 「下一题」只在已经玩过某一套题时才响应（不用 @）
+  if (
+    NEXT_RIDDLE_RE.test(plain) &&
+    (getRiddle(conversationId) || lastRiddlePool.has(conversationId))
+  ) {
     return true;
   }
   if (/^(讲个?笑话|来个笑话|说个笑话)$/.test(plain)) return true;
@@ -704,7 +721,7 @@ function isImplicitCommand(text: string, conversationId: string): boolean {
 /** 是否属于机器人指令：@机器人，或无需 @ 的明确指令 */
 export function isBotCommandText(text: string, conversationId: string): boolean {
   return (
-    /@\s*(萤火虫小助手|小助手)/.test(text) || isImplicitCommand(text, conversationId)
+    /@\s*(景天小助手|小助手)/.test(text) || isImplicitCommand(text, conversationId)
   );
 }
 
@@ -725,7 +742,7 @@ export async function buildBotReply(
   const at = `@${name} `;
   // 去掉 @ 前缀和标点，得到用户实际输入的内容
   const body = text
-    .replace(/@\s*(萤火虫小助手|小助手)/g, '')
+    .replace(/@\s*(景天小助手|小助手)/g, '')
     .replace(/[\s，。！？、,.!?~～]/g, '');
   const idiom = /^[\u4e00-\u9fff]{4}$/.test(body) ? body : '';
   const chain = conversationId ? getChain(conversationId) : null;
@@ -815,7 +832,7 @@ export async function buildBotReply(
     if (isGuest) return guestTip('送积分给好友');
     const friend = await resolveMentionedFriend(text);
     const amountText = text
-      .replace(/@\s*(萤火虫小助手|小助手)/g, '')
+      .replace(/@\s*(景天小助手|小助手)/g, '')
       .match(/(\d+)/);
     const amount = amountText ? Number(amountText[1]) : 0;
 
@@ -858,14 +875,14 @@ export async function buildBotReply(
       `${at}你当前有 ${mine.points} 分，积分排名第 ${mine.rank} 名。\n` +
       `👑 头衔：${title.name} Lv.${title.level}（成长值 ${title.exp}）\n` +
       `🔥 连续签到 ${profile.streak} 天 · 累计 ${profile.total} 天\n` +
-      `直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 脑筋急转弯也能赚积分～`
+      `直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 猜谜语 / 脑筋急转弯也能赚积分～`
     );
   }
 
   // 群内反馈 / 举报：放在打招呼、功能介绍之前，避免被「你好」「功能」等关键词抢先回复
   if (/(举报|反馈|问题|故障|bug|报错|建议|投诉|管理员)/i.test(t)) {
     if (!settings.collectIssue) return null;
-    const issue = text.replace(/@\s*(萤火虫小助手|小助手)/g, '').trim();
+    const issue = text.replace(/@\s*(景天小助手|小助手)/g, '').trim();
     // 内容太短时先问清具体问题，不要谎称已经记录
     if (issue.length < 4) {
       return `${at}想反馈或举报什么？把具体情况直接发给我，我会记录下来转告管理员～`;
@@ -894,7 +911,7 @@ export async function buildBotReply(
   if (/(成语接龙|玩接龙|来局接龙)/.test(t) || (chain && /(重新开始|重开)/.test(t))) {
     if (!settings.games) return null;
     if (!conversationId) {
-      return `${at}这里玩不了接龙，去萤火虫大群 @我 试试～`;
+      return `${at}这里玩不了接龙，去景天大群 @我 试试～`;
     }
     const state = startChain(conversationId);
     return `${at}成语接龙开始！我先来：${state.last}\n请接一个「${state.last.slice(-1)}」字开头的四字成语～（3 分钟没人接会自动结束）`;
@@ -909,21 +926,29 @@ export async function buildBotReply(
     return `${at}好的，这局接龙结束～想再玩就说「成语接龙」。`;
   }
 
-  // 脑筋急转弯：出题 / 下一题；说「猜谜语」也可以进入
-  if (
-    /(脑筋急转弯|急转弯|猜谜语|猜谜|谜语|谜题|猜一猜|猜个谜|出个题|考考我|下一题|换一题|再来一题|再出一题)/.test(
-      t,
-    )
-  ) {
+  // 脑筋急转弯 / 猜谜语：两套题库分开出题，「下一题」沿用上一次的分类
+  const wantBrain = BRAIN_RE.test(t);
+  const wantRiddle = RIDDLE_RE.test(t);
+  if (wantBrain || wantRiddle || NEXT_RIDDLE_RE.test(t)) {
     if (!settings.games) return null;
-    const riddle = pickFresh(RIDDLES, conversationId, 'riddle', (r) => r.question);
+    const pending = conversationId ? getRiddle(conversationId) : null;
+    const pool: RiddlePool = wantBrain
+      ? 'brain'
+      : wantRiddle
+        ? 'riddle'
+        : (pending?.pool ?? lastRiddlePool.get(conversationId) ?? 'brain');
+    const list = pool === 'brain' ? BRAIN_TEASERS : RIDDLES;
+    const riddle = pickFresh(list, conversationId, pool, (r) => r.question);
     if (conversationId) {
       riddleGames.set(conversationId, {
         riddle,
+        pool,
         expiresAt: Date.now() + RIDDLE_TTL,
       });
+      if (lastRiddlePool.size > 500) lastRiddlePool.clear();
+      lastRiddlePool.set(conversationId, pool);
     }
-    const label = riddle.kind === 'char' ? '猜字谜' : '脑筋急转弯';
+    const label = pool === 'brain' ? '脑筋急转弯' : '猜字谜';
     return `${at}🤔 ${label}：${riddle.question}\n直接猜，或回复「答案」揭晓～`;
   }
   // 揭晓答案
@@ -934,7 +959,7 @@ export async function buildBotReply(
       riddleGames.delete(conversationId);
       return `${at}💡 答案：${state.riddle.answer}\n再来一题就说「下一题」～`;
     }
-    return `${at}现在没有待揭晓的题目～想玩就说「脑筋急转弯」。`;
+    return `${at}现在没有待揭晓的题目～想玩就说「脑筋急转弯」或「猜谜语」。`;
   }
 
   // 讲笑话
@@ -1024,7 +1049,7 @@ export async function buildBotReply(
   }
   if (/(在干嘛|干嘛呢|忙什么|无聊|陪我聊)/.test(t)) {
     if (!settings.chat) return null;
-    return `${at}我在群里值班呀 🤖 可以陪你唠嗑、玩成语接龙、猜脑筋急转弯，或者给你报个下班倒计时～`;
+    return `${at}我在群里值班呀 🤖 可以陪你唠嗑、玩成语接龙、猜谜语、脑筋急转弯，或者给你报个下班倒计时～`;
   }
   // 接龙进行中：校验用户接的成语
   if (chain && settings.games) {
@@ -1079,8 +1104,9 @@ export async function buildBotReply(
     const hit = matchesRiddleGuess(riddleState.riddle, body);
     if (hit) {
       riddleGames.delete(conversationId);
+      const poolLabel = riddleState.pool === 'brain' ? '脑筋急转弯' : '猜谜语';
       const bonus = settings.points
-        ? (await gameBonus(pointUser, RIDDLE_POINTS, '脑筋急转弯', DAILY_RIDDLE_LIMIT)) ||
+        ? (await gameBonus(pointUser, RIDDLE_POINTS, poolLabel, DAILY_RIDDLE_LIMIT)) ||
           guestGameNote
         : '';
       return `${at}🎉 答对了！${bonus}答案就是：${riddleState.riddle.answer}\n再来一题就说「下一题」～`;
@@ -1094,7 +1120,7 @@ export async function buildBotReply(
 
   const tips: string[] = [];
   if (settings.chat) tips.push('陪你唠嗑');
-  if (settings.games) tips.push('玩成语接龙 / 脑筋急转弯 / 讲笑话');
+  if (settings.games) tips.push('玩成语接龙 / 猜谜语 / 脑筋急转弯 / 讲笑话');
   if (settings.timeReport) tips.push('看下班倒计时');
   if (settings.points) tips.push('查积分');
   const snippet = body.replace(/@\S+/g, '').slice(0, 14);
@@ -1249,8 +1275,8 @@ export async function ensureWelcomeMessage(
     const bot = await ensureBotUser();
     const name = (userName || '新朋友').trim();
     const text =
-      `欢迎 @${name} 加入萤火虫大群 🎉\n` +
-      `我是萤火虫小助手 🤖 @我 就能聊天，发「签到」领积分，说「能做什么」看我都会啥～`;
+      `欢迎 @${name} 加入景天大群 🎉\n` +
+      `我是景天小助手 🤖 @我 就能聊天，发「签到」领积分，说「能做什么」看我都会啥～`;
     await prisma.message.create({
       data: { conversationId, senderId: bot.id, content: text },
     });
@@ -1276,13 +1302,13 @@ async function collectIssue(opts: {
 }) {
   if (!opts.senderId) return;
   const cleaned = opts.text
-    .replace(/@\s*(萤火虫小助手|小助手)/g, '')
+    .replace(/@\s*(景天小助手|小助手)/g, '')
     .trim();
   if (cleaned.length < 4) return;
   if (!/(问题|反馈|故障|bug|报错|建议|投诉|管理员)/i.test(opts.text)) return;
 
   const title = `群内提问：${cleaned}`.slice(0, 50);
-  const content = `来自萤火虫大群 · ${opts.senderName}：${cleaned}`.slice(0, 2000);
+  const content = `来自景天大群 · ${opts.senderName}：${cleaned}`.slice(0, 2000);
 
   const recent = await prisma.feedback.findFirst({
     where: {

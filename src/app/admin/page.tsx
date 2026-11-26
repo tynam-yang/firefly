@@ -769,7 +769,7 @@ const BOT_FEATURES: {
   {
     key: 'dailyHint',
     label: '每日群提示',
-    desc: '每天在萤火虫大群发一次自我介绍（只发一条）',
+    desc: '每天在景天大群发一次自我介绍（只发一条）',
     icon: Megaphone,
   },
   {
@@ -799,7 +799,7 @@ const BOT_FEATURES: {
   {
     key: 'welcome',
     label: '新成员入群欢迎',
-    desc: '新成员首次加入萤火虫大群时，机器人自动发一条欢迎语',
+    desc: '新成员首次加入景天大群时，机器人自动发一条欢迎语',
     icon: UserPlus,
   },
 ];
@@ -971,7 +971,7 @@ export default function AdminPage() {
   // 封禁群二次确认：确认后才真正调用封禁接口
   const [banConfirm, setBanConfirm] = useState<{ id: string; name: string } | null>(null);
   const [banSubmitting, setBanSubmitting] = useState(false);
-  // 发布/修改群公告（萤火虫大群公告只能由后台发布）
+  // 发布/修改群公告（景天大群公告只能由后台发布）
   const [announcementConv, setAnnouncementConv] = useState<AdminConversation | null>(null);
   const [announcementDraft, setAnnouncementDraft] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -2055,7 +2055,7 @@ export default function AdminPage() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/icon.svg" alt="" width={34} height={34} />
           <div className="min-w-0">
-            <p className="ff-admin__brand-name">萤火虫管理后台</p>
+            <p className="ff-admin__brand-name">景天管理后台</p>
             <p className="ff-admin__brand-sub">FIREFLY · ADMIN</p>
           </div>
           <button
@@ -5385,7 +5385,7 @@ export default function AdminPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-gray-900">萤火虫小助手</h3>
+                  <h3 className="font-bold text-gray-900">景天小助手</h3>
                   {bot && (
                     <span
                       className={`px-2 py-0.5 rounded-md text-xs font-semibold ${
@@ -5461,7 +5461,7 @@ export default function AdminPage() {
             )}
           </div>
         )}
-        {/* 群公告编辑弹窗：萤火虫大群公告只能在此发布 */}
+        {/* 群公告编辑弹窗：景天大群公告只能在此发布 */}
         {announcementConv && (
           <div
             className="modal-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4"

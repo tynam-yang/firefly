@@ -139,7 +139,7 @@ export async function POST(
 
   if (!isWorkingHours()) {
     return NextResponse.json(
-      { error: '下班了，萤火虫已归林 🕯️' },
+      { error: '下班了，景天也打烊了 🌿' },
       { status: 403 },
     );
   }

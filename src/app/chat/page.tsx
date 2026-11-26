@@ -847,7 +847,7 @@ export default function ChatPage() {
       if (convRes.ok) {
         const data = await convRes.json();
         setConversations(data);
-        // 默认进入萤火虫大群，避免落在未加入的群上
+        // 默认进入景天大群，避免落在未加入的群上
         const preferred =
           data.find((c: ConversationItem) => c.id === 'public-firefly') ??
           data.find((c: ConversationItem) => c.joined !== false);
@@ -986,7 +986,7 @@ export default function ChatPage() {
     setShowJumpLatest(false);
   }
 
-  // 是否有权发布该群公告：仅群主 / 管理员，萤火虫大群只能后台发布
+  // 是否有权发布该群公告：仅群主 / 管理员，景天大群只能后台发布
   function canPublishAnnouncement(conv: ConversationItem | null) {
     if (!conv || conv.type !== 'group' || conv.id === 'public-firefly' || conv.banned) {
       return false;
@@ -994,7 +994,7 @@ export default function ChatPage() {
     return conv.myRole === 'owner' || conv.myRole === 'admin';
   }
 
-  // 是否可以编辑群设置：只开放给群主，且仅限自己创建的群（萤火虫大群归后台）
+  // 是否可以编辑群设置：只开放给群主，且仅限自己创建的群（景天大群归后台）
   function canEditGroupSettings(conv: ConversationItem | null) {
     if (!conv || conv.type !== 'group' || conv.id === 'public-firefly' || conv.banned) {
       return false;
@@ -1941,7 +1941,7 @@ export default function ChatPage() {
           anonymous: true,
           lastMessage: null,
           unreadCount: 0,
-          memberAvatars: [{ id: -1, name: '神秘萤火虫', avatar: null }],
+          memberAvatars: [{ id: -1, name: '神秘来客', avatar: null }],
         };
       openConversation(conv);
       if (data.fallback) {
@@ -2100,7 +2100,7 @@ export default function ChatPage() {
   if (loading) {
     return (
       <div className="night-shell h-dvh flex items-center justify-center text-flame tracking-[0.2em]">
-        点亮萤火中…
+        正在进入…
       </div>
     );
   }
@@ -2373,7 +2373,7 @@ export default function ChatPage() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src="/icon.svg"
-                  alt="萤火虫"
+                  alt="景天"
                   width={32}
                   height={32}
                   className="w-8 h-8 flex-shrink-0"
@@ -2441,7 +2441,7 @@ export default function ChatPage() {
                       )}
                     </div>
                     {/* 已加入的群同样显示成员数：游客视角（未加入）本就有，登录后不该消失。
-                        萤火虫大群是系统大群，人数没有意义，不显示。 */}
+                        景天大群是系统大群，人数没有意义，不显示。 */}
                     {c.type === 'group' &&
                       c.joined !== false &&
                       c.id !== 'public-firefly' && (
@@ -2790,11 +2790,11 @@ export default function ChatPage() {
               <ChevronLeft className="w-5 h-5" />
             </button>
             {activeConv.id === 'public-firefly' ? (
-              // 萤火虫大群固定使用萤火虫图标
+              // 景天大群固定使用景天图标
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src="/icon.svg"
-                alt="萤火虫"
+                alt="景天"
                 width={40}
                 height={40}
                 className="w-8 h-8 md:w-10 md:h-10 flex-shrink-0"
@@ -2902,7 +2902,7 @@ export default function ChatPage() {
                     }`}
                   >
                     {/* 移动端只显示时间本身，给群名留出空间 */}
-                    <span className="hidden md:inline">归林倒计时 </span>
+                    <span className="hidden md:inline">下班倒计时 </span>
                     {/* 逐字符固定宽度：当前字体数字宽度不等，整串宽度变化会
                         导致每个字符位置漂移，用等宽格子锁住可彻底消除晃动 */}
                     <span className="inline-flex tabular-nums">
@@ -2942,7 +2942,7 @@ export default function ChatPage() {
             <div className="h-full flex flex-col items-center justify-center text-gray-400">
               <img
                 src="/icon.svg"
-                alt="萤火虫"
+                alt="景天"
                 className="w-16 h-16 mb-3 opacity-90"
               />
               <div className="text-sm">还没有人发言，打个招呼吧~</div>

@@ -83,9 +83,9 @@ export default function AdminLoginPage() {
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-14 h-14 mb-4 firefly-glow rounded-2xl overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon.svg" alt="萤火虫" width={56} height={56} className="w-full h-full" />
+              <img src="/icon.svg" alt="景天" width={56} height={56} className="w-full h-full" />
             </div>
-            <h1 className="text-2xl text-mist font-medium">萤火虫管理后台</h1>
+            <h1 className="text-2xl text-mist font-medium">景天管理后台</h1>
             <p className="text-ash text-sm mt-2">请输入管理员密码和验证码</p>
             <div className="hairline w-16 mx-auto mt-5" />
           </div>

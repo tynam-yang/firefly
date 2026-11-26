@@ -24,7 +24,7 @@ export async function GET() {
 
 // 随机匿名速聊：注册用户从当天活跃的注册用户中随机匹配一位
 // 活跃口径见 lib/active-users.ts（打开过聊天页 / 登录过 / 今天发过消息）
-// 匹配不到时由萤火虫小助手兜底陪聊
+// 匹配不到时由景天小助手兜底陪聊
 export async function POST() {
   const user = await getCurrentUser();
   if (user.banned) {
@@ -37,7 +37,7 @@ export async function POST() {
     );
   }
   if (!isWorkingHours()) {
-    return NextResponse.json({ error: '下班了，萤火虫已归林 🕯️' }, { status: 403 });
+    return NextResponse.json({ error: '下班了，景天也打烊了 🌿' }, { status: 403 });
   }
 
   const existing = await todaySpeedChats(user.id);
@@ -78,9 +78,15 @@ export async function POST() {
       c.members.some((m) => m.user.isBot),
     );
     if (botConv) {
+      // 历史会话里存的是旧机器人名，跟着产品改名一起纠正
+      if (botConv.name !== SPEED_CHAT_BOT_NAME) {
+        await prisma.conversation
+          .update({ where: { id: botConv.id }, data: { name: SPEED_CHAT_BOT_NAME } })
+          .catch(() => {});
+      }
       return NextResponse.json({
         id: botConv.id,
-        name: speedChatDisplayName(botConv),
+        name: SPEED_CHAT_BOT_NAME,
         matched: false,
         fallback: true,
         reused: true,

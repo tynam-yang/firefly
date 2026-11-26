@@ -424,7 +424,7 @@ try {
     const publicMessages = await prisma.message.count({
       where: { conversationId: 'public-firefly' },
     });
-    console.log(`\n当前消息总数：${totalMessages}，萤火虫大群：${publicMessages}`);
+    console.log(`\n当前消息总数：${totalMessages}，景天大群：${publicMessages}`);
     console.log('恢复完成，刷新页面即可看到历史消息。');
   }
 } catch (error) {

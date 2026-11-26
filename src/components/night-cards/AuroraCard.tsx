@@ -158,7 +158,7 @@ export default function AuroraCard({
         letterSpacing="1.2"
         fill="#8AA5A0"
       >
-        下班之后，各自归林
+        下班之后，各自休息
       </text>
       <text
         x="300"
@@ -170,7 +170,7 @@ export default function AuroraCard({
         fill="#7FA9A0"
         opacity="0.65"
       >
-        萤火虫 · 限时提灯
+        景天 · 偷一点空闲
       </text>
     </svg>
   );

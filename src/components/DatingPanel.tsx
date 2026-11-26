@@ -959,7 +959,7 @@ export default function DatingPanel({
           gate.reason === 'banned'
             ? '账号已被封禁，暂时不能查看或发布资料。'
             : gate.reason === 'closed'
-              ? '下班了，这里也一起归林了。'
+              ? '下班了，这里也一起打烊了。'
               : '注册后就能发布资料、给心仪的人留言。'
         }
         description={

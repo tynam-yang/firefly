@@ -32,7 +32,7 @@ export async function featureUser(): Promise<FeatureGuard> {
     };
   }
   if (!isWorkingHours()) {
-    return { ok: false, error: '下班了，萤火虫已归林 🕯️', status: 403, reason: 'closed' };
+    return { ok: false, error: '下班了，景天也打烊了 🌿', status: 403, reason: 'closed' };
   }
   return { ok: true, user };
 }

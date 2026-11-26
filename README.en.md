@@ -1,8 +1,8 @@
-# Firefly · 萤火虫
+# Firefly · 景天
 
 > English · [中文](README.md)
 
-> An online chat tool for the workplace — light up at sunrise, rest at sundown 🕯️
+> A little leisure, a few words — a workplace chat corner that opens with the workday and closes after hours 🍃
 >
 > Current version **v0.2.0**
 

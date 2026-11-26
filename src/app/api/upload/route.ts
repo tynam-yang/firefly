@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!isWorkingHours()) {
-    return NextResponse.json({ error: '下班了，萤火虫已归林 🕯️' }, { status: 403 });
+    return NextResponse.json({ error: '下班了，景天也打烊了 🌿' }, { status: 403 });
   }
 
   const form = await req.formData().catch(() => null);

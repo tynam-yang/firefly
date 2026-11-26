@@ -1,4 +1,4 @@
-// Firefly - 萤火虫 数据库模型
+// Firefly - 景天 数据库模型
 generator client {
   provider = "prisma-client-js"
 }
@@ -20,7 +20,7 @@ model User {
   avatar           String?
   role             String    @default("employee") // employee, manager, client（伪装角色）
   isGuest          Boolean   @default(true)
-  isBot            Boolean   @default(false) // 系统机器人（如萤火虫小助手）
+  isBot            Boolean   @default(false) // 系统机器人（如景天小助手）
   isSuperAdmin     Boolean   @default(false) // 聊天页最高权限：可撤回任意消息、封禁用户
   banned           Boolean   @default(false)
   bannedUntil      DateTime? // 临时封禁到期时间；为空表示永久封禁或未封禁

@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: '萤火虫 · 限时提灯，入夜归林',
-  description: '萤火虫 —— 打工人专属在线聊天，仅上班时间可用，下班后自动归林',
+  title: '景天 · 偷一点空闲，聊几句闲话',
+  description: '景天 —— 打工人专属在线闲聊角，仅上班时间可用，下班后自动歇业',
 };
 
 export const viewport: Viewport = {

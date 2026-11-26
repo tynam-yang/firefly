@@ -1,13 +1,13 @@
 // 匿名速聊：隐藏双方真实身份的临时会话
 // - 仅注册用户可发起，从当天登录过的注册用户中随机匹配
-// - 匹配不到时由萤火虫小助手兜底陪聊
+// - 匹配不到时由景天小助手兜底陪聊
 // - 会话当天有效，次日不再出现在会话列表
 
 import { prisma } from './prisma';
 
 // 匿名速聊默认展示名（兜底会话单独命名，保留机器人标识）
 export const SPEED_CHAT_NAME = '匿名速聊';
-export const SPEED_CHAT_BOT_NAME = `匿名速聊 · 萤火虫小助手`;
+export const SPEED_CHAT_BOT_NAME = `匿名速聊 · 景天小助手`;
 
 // 当天剩余时间里有效的过期时间：次日 00:00
 export function speedChatExpiry() {
@@ -23,7 +23,7 @@ export function speedChatDisplayName(conv: { id: string; name: string | null }) 
 }
 
 // 匿名会话中对方的统一称呼与头像占位（不返回任何真实身份信息）
-export const ANONYMOUS_PARTNER = { id: -1, name: '神秘萤火虫', avatar: null };
+export const ANONYMOUS_PARTNER = { id: -1, name: '神秘来客', avatar: null };
 
 /**
  * 匿名速聊消息脱敏：非本人、非机器人的发送者统一替换为匿名身份

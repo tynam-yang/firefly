@@ -7,14 +7,14 @@ export const AGREEMENT_META: Record<
   { title: string; short: string; path: string; tagline: string; en: string }
 > = {
   privacy: {
-    title: '萤火虫隐私协议',
+    title: '景天隐私协议',
     short: '隐私协议',
     path: '/agreement/privacy',
     tagline: '我们收集什么、怎么用、谁能看到',
     en: 'Privacy Policy',
   },
   terms: {
-    title: '萤火虫平台服务协议',
+    title: '景天平台服务协议',
     short: '平台服务协议',
     path: '/agreement/terms',
     tagline: '怎么用这个平台，以及不能做什么',

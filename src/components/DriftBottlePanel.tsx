@@ -7,7 +7,7 @@
 //   - 捞到的瓶子同一时间只显示一个，回复或放弃后才会去捞下一个，
 //     避免「一次性捞十个再慢慢回」这种囤积行为。
 //   - 举报走独立弹窗：先选类型，再补一句说明（选填），点「提交举报」才发请求。
-//   - 面板不展示任何对方的身份信息，只有一句「来自一位陌生萤火虫」。
+//   - 面板不展示任何对方的身份信息，只有一句「来自一位陌生朋友」。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -509,7 +509,7 @@ export default function DriftBottlePanel({
                 data.reason === 'banned'
                   ? '账号已被封禁，暂时不能投瓶或捞瓶。'
                   : data.reason === 'closed'
-                    ? '下班了，漂流瓶也一起归林了。'
+                    ? '下班了，漂流瓶也一起打烊了。'
                     : '注册后就能投瓶、捞瓶、收陌生人的回信。'
               }
               description={
@@ -711,7 +711,7 @@ export default function DriftBottlePanel({
       {caught && (
         <Modal
           title="捞到一只瓶子"
-          subtitle="来自一位陌生萤火虫"
+          subtitle="来自一位陌生朋友"
           size="auto"
           icon={<Waves className="h-[18px] w-[18px]" strokeWidth={1.7} />}
           onClose={() => {

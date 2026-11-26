@@ -138,7 +138,7 @@ export default function RegisterPage() {
         <div className="auth-aside">
           <div className="w-20 h-20 mb-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="萤火虫" width={80} height={80} className="w-full h-full" />
+            <img src="/icon.svg" alt="景天" width={80} height={80} className="w-full h-full" />
           </div>
           <h1 className="text-3xl text-mist font-medium">创建账号</h1>
           <div className="hairline w-16" />
@@ -148,7 +148,7 @@ export default function RegisterPage() {
             手机号 + 真实姓名即可找回密码。
           </p>
           <p className="mt-auto text-[11px] tracking-[0.24em] text-ash/70 uppercase pt-10">
-            Firefly · 限时提灯
+            Firefly · 景天
           </p>
         </div>
 
@@ -158,7 +158,7 @@ export default function RegisterPage() {
           <div className="md:hidden text-center mb-6">
             <div className="inline-flex items-center justify-center w-12 h-12 mb-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon.svg" alt="萤火虫" width={48} height={48} className="w-full h-full" />
+              <img src="/icon.svg" alt="景天" width={48} height={48} className="w-full h-full" />
             </div>
             <h1 className="text-xl text-mist font-medium">创建账号</h1>
             <p className="text-ash text-sm mt-1">注册后你的身份将被保存</p>
@@ -312,7 +312,7 @@ export default function RegisterPage() {
                     : '注册中…'
                   : useUpgrade
                     ? '留住这个身份'
-                    : '创建并点亮萤火'}
+                    : '创建账号并进入'}
             </button>
           </form>
 

@@ -74,17 +74,17 @@ export default function ForgotPage() {
         <div className="auth-aside">
           <div className="w-20 h-20 mb-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon.svg" alt="萤火虫" width={80} height={80} className="w-full h-full" />
+            <img src="/icon.svg" alt="景天" width={80} height={80} className="w-full h-full" />
           </div>
           <h1 className="text-3xl text-mist font-medium">找回密码</h1>
           <div className="hairline w-16" />
           <p className="text-sm text-mist-2/85 leading-relaxed">
             手机号与真实姓名匹配，
             <br />
-            即可重新点亮你的灯。
+            即可重新登录。
           </p>
           <p className="mt-auto text-[11px] tracking-[0.24em] text-ash/70 uppercase pt-10">
-            Firefly · 限时提灯
+            Firefly · 景天
           </p>
         </div>
 
@@ -94,7 +94,7 @@ export default function ForgotPage() {
           <div className="md:hidden text-center mb-6">
             <div className="inline-flex items-center justify-center w-12 h-12 mb-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon.svg" alt="萤火虫" width={48} height={48} className="w-full h-full" />
+              <img src="/icon.svg" alt="景天" width={48} height={48} className="w-full h-full" />
             </div>
             <h1 className="text-xl text-mist font-medium">找回密码</h1>
             <p className="text-ash text-sm mt-1">手机号与真实姓名匹配即可重置</p>

@@ -9,6 +9,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 // 公共群聊 ID（系统默认）
 const PUBLIC_GROUP_ID = 'public-firefly';
+// 公共大群的展示名：改名后老库里的群名也在这里同步，不用手工迁移
+const PUBLIC_GROUP_NAME = '景天大群';
 
 // 获取当前用户可见的所有会话
 export async function GET() {
@@ -24,12 +26,18 @@ export async function GET() {
       data: {
         id: PUBLIC_GROUP_ID,
         type: 'group',
-        name: '萤火虫大群',
+        name: PUBLIC_GROUP_NAME,
         description: '所有打工人的快乐老家',
         isPublic: true,
         requireApprove: false,
         owner: { connect: { id: user.id } },
       },
+    });
+  } else if (publicConv.name !== PUBLIC_GROUP_NAME) {
+    // 系统大群名固定跟随产品名：历史数据里叫「萤火虫大群」，这里一次性纠正
+    publicConv = await prisma.conversation.update({
+      where: { id: PUBLIC_GROUP_ID },
+      data: { name: PUBLIC_GROUP_NAME },
     });
   }
 

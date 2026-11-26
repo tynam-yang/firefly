@@ -20,7 +20,7 @@ const FEATURES = [
   {
     icon: Clock3,
     title: '仅上班可用',
-    desc: '上班提灯，下班归林',
+    desc: '上班开聊，下班打烊',
   },
   {
     icon: Shuffle,
@@ -29,7 +29,7 @@ const FEATURES = [
   },
   {
     icon: MoonStar,
-    title: '下班后自动归林',
+    title: '下班后自动打烊',
     desc: '把夜晚还给生活',
   },
 ];
@@ -85,14 +85,14 @@ export default function HomePage() {
       <div className="night-shell min-h-screen flex flex-col items-center justify-center gap-5">
         <div className="w-14 h-14 rounded-2xl overflow-hidden firefly-glow">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icon.svg" alt="萤火虫" width={56} height={56} className="w-full h-full" />
+          <img src="/icon.svg" alt="景天" width={56} height={56} className="w-full h-full" />
         </div>
-        <p className="font-display text-ash text-sm tracking-[0.32em]">正在点亮萤火…</p>
+        <p className="font-display text-ash text-sm tracking-[0.32em]">正在进入…</p>
       </div>
     );
   }
 
-  // 去掉小时的前导零：08:00 → 8:00，贴合原有「8:30 提灯」的语感；
+  // 去掉小时的前导零：08:00 → 8:00，贴合原有「8:30 开聊」的语感；
   // 拿不到工时（接口失败）时退回兜底文案，不显示错误时间
   const trimHour = (t: string) => t.replace(/^0(\d):/, '$1:');
   const features =
@@ -102,7 +102,7 @@ export default function HomePage() {
           f.title === '仅上班可用'
             ? {
                 ...f,
-                desc: `${trimHour(hours.start)} 提灯，${trimHour(hours.end)} 归林`,
+                desc: `${trimHour(hours.start)} 开聊，${trimHour(hours.end)} 打烊`,
               }
             : f,
         );
@@ -137,21 +137,21 @@ export default function HomePage() {
           <section className="reveal">
             <div className="flex items-center gap-3 mb-7">
               <span className="w-1.5 h-1.5 rounded-full bg-moss shadow-[0_0_12px_rgba(127,227,161,0.8)]" />
-              <span className="text-[11px] tracking-[0.34em] text-ash uppercase">Firefly · 萤火虫</span>
+              <span className="text-[11px] tracking-[0.34em] text-ash uppercase">Firefly · 景天</span>
             </div>
 
             <h1 className="font-display text-[3.4rem] leading-[1.05] md:text-7xl lg:text-[5.25rem] text-mist font-medium">
-              萤火虫
+              景天
             </h1>
 
             <div className="hairline w-24 my-6 md:my-7" />
 
             <p className="font-display text-xl md:text-2xl text-flame-soft/90 tracking-wide">
-              「限时提灯，入夜归林」
+              「偷一点空闲，聊几句闲话」
             </p>
 
             <p className="mt-5 text-sm md:text-base leading-relaxed text-mist-2/80 max-w-md">
-              打工人专属的在线聊天。上班时提灯说话，下班后灯火自熄——
+              打工人专属的在线闲聊角。上班时偷空说两句，下班后自动歇业——
               不把工作带进夜里，也不把夜带进工作。
             </p>
 
@@ -177,7 +177,7 @@ export default function HomePage() {
                 className="btn-flame w-auto px-6 py-3.5"
               >
                 <Sparkles className="w-4 h-4" strokeWidth={1.8} />
-                {entering ? '正在点亮萤火…' : '点亮萤火 · 游客进入'}
+                {entering ? '正在进入…' : '随便逛逛 · 游客进入'}
               </button>
               {/* 移动端：登录 / 注册整体换到下一行，两个按钮等宽 */}
               <div className="flex w-full items-center gap-3 sm:w-auto">
@@ -205,7 +205,7 @@ export default function HomePage() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src="/icon.svg"
-                      alt="萤火虫"
+                      alt="景天"
                       width={128}
                       height={128}
                       className="w-full h-full"
@@ -213,9 +213,9 @@ export default function HomePage() {
                   </div>
                 </div>
                 <div className="text-center px-8">
-                  <p className="font-display text-lg text-mist tracking-[0.28em]">提 灯 入 林</p>
+                  <p className="font-display text-lg text-mist tracking-[0.28em]">偷 得 空 闲</p>
                   <p className="mt-2 text-[11px] leading-relaxed text-ash tracking-[0.12em]">
-                    灯亮时开口 · 灯灭时归家
+                    闲时来坐坐 · 忙时各自去
                   </p>
                 </div>
               </div>
@@ -232,7 +232,7 @@ export default function HomePage() {
 
       <footer className="relative z-10 pb-6 px-6 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-6xl mx-auto w-full">
         <span className="text-[11px] tracking-[0.2em] text-ash/70 uppercase">
-          Only while the light lasts
+          A little leisure, a few words
         </span>
         <IcpFooter />
       </footer>

@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-// 封禁 / 解封群聊，或发布群公告（萤火虫大群公告只能在这里发布）
+// 封禁 / 解封群聊，或发布群公告（景天大群公告只能在这里发布）
 export async function PATCH(req: NextRequest) {
   if (!(await isAdmin())) {
     return NextResponse.json({ error: '未登录' }, { status: 401 });

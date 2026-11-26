@@ -28,7 +28,7 @@ export default function AgreementPage({ params }: { params: Promise<{ kind: stri
           </Link>
           <div className="ml-auto flex items-center gap-2 text-[11px] text-[var(--ash)]">
             <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.8} />
-            <span className="hidden sm:inline">萤火虫 · 协议中心</span>
+            <span className="hidden sm:inline">景天 · 协议中心</span>
           </div>
           <ThemeToggle />
         </div>

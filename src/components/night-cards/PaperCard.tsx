@@ -132,7 +132,7 @@ export default function PaperCard({
         {nextLabel}
       </text>
       <text x="64" y="710" fontFamily={SANS} fontSize="15" fill={INK_SOFT}>
-        下班之后，各自归林
+        下班之后，各自休息
       </text>
       <text
         x="300"
@@ -143,7 +143,7 @@ export default function PaperCard({
         letterSpacing="2.4"
         fill={INK_MUTED}
       >
-        萤火虫 · 限时提灯
+        景天 · 偷一点空闲
       </text>
     </svg>
   );

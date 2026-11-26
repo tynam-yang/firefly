@@ -96,22 +96,22 @@ export default function Modal({
             </button>
           </div>
         )}
+        {/* 通栏弹窗没有标题栏，关闭按钮浮在弹窗右上角：
+            挂在滚动区外面，长内容往下滚时依然可见可点 */}
+        {bare && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className="ff-dialog__float-close"
+          >
+            <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
+          </button>
+        )}
         <div
           className={`ff-dialog__body${scrolling ? ' is-scrolling' : ''}`}
           onScroll={handleBodyScroll}
         >
-          {/* 通栏弹窗没有标题栏，关闭按钮浮在内容右上角；放在滚动区里，
-              跟着封面一起滚走，不会在往下读的时候压在正文上 */}
-          {bare && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="关闭"
-              className="ff-dialog__float-close"
-            >
-              <X className="w-[17px] h-[17px]" strokeWidth={1.8} />
-            </button>
-          )}
           {children}
         </div>
         {footer && <div className="ff-dialog__foot">{footer}</div>}

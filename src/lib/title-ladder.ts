@@ -7,14 +7,14 @@ export type TitleLevel = {
 
 export const TITLE_LEVELS: TitleLevel[] = [
   { level: 1, name: '初来乍到', exp: 0 },
-  { level: 2, name: '萤火新芽', exp: 100 },
+  { level: 2, name: '景天新芽', exp: 100 },
   { level: 3, name: '微光同行', exp: 300 },
-  { level: 4, name: '点点流萤', exp: 600 },
+  { level: 4, name: '点点微光', exp: 600 },
   { level: 5, name: '星火相传', exp: 1000 },
-  { level: 6, name: '萤光成河', exp: 1600 },
+  { level: 6, name: '微光成河', exp: 1600 },
   { level: 7, name: '万家灯火', exp: 2400 },
   { level: 8, name: '光芒万丈', exp: 3500 },
-  { level: 9, name: '萤火之光', exp: 5000 },
+  { level: 9, name: '景天之光', exp: 5000 },
 ];
 
 // 成长值规则（用于机器人播报规则时展示）

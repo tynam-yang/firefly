@@ -19,7 +19,7 @@ const ITEMS: {
   {
     key: 'speedChat',
     title: '随机密聊',
-    desc: '随机配一位今天也来过的萤火虫，聊完即散，身份互不可见。',
+    desc: '随机配一位今天也来过的伙伴，聊完即散，身份互不可见。',
     tone: 'from-violet-500 to-purple-600',
     icon: Sparkles,
   },

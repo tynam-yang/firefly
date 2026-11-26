@@ -32,7 +32,7 @@ export default function NightScreen({ card, nextLabel, workStart, workEnd }: Pro
     <div
       className="disabled-overlay ff-night absolute inset-0 z-50 overflow-y-auto text-mist"
       role="region"
-      aria-label="下班归林"
+      aria-label="下班时间"
     >
       {/* 背景：三层呼吸光斑，周期互质，永远不会同时亮到最满 */}
       <div className="ff-night__glow" aria-hidden="true">

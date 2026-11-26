@@ -3,7 +3,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { publish } from '@/lib/realtime';
 import { NextRequest, NextResponse } from 'next/server';
 
-// 萤火虫大群是系统群，设置只在后台调整
+// 景天大群是系统群，设置只在后台调整
 const PUBLIC_GROUP_ID = 'public-firefly';
 const NAME_MAX_LENGTH = 30;
 const DESCRIPTION_MAX_LENGTH = 120;
@@ -24,7 +24,7 @@ export async function PATCH(
     return NextResponse.json({ error: '群聊不存在' }, { status: 404 });
   }
   if (id === PUBLIC_GROUP_ID) {
-    return NextResponse.json({ error: '萤火虫大群的设置请由后台调整' }, { status: 403 });
+    return NextResponse.json({ error: '景天大群的设置请由后台调整' }, { status: 403 });
   }
 
   const membership = await prisma.groupMember.findUnique({
