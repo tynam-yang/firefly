@@ -79,6 +79,7 @@ type AdminTab =
   | 'words'
   | 'analytics'
   | 'bot'
+  | 'ambient'
   | 'agreement';
 
 type NavItem = { tab: AdminTab; label: string; icon: LucideIcon };
@@ -114,7 +115,8 @@ const NAV_GROUPS: NavGroup[] = [
     label: '运营',
     items: [
       { tab: 'analytics', label: '运营看板', icon: BarChart3 },
-      { tab: 'bot', label: '机器人', icon: Bot },
+      { tab: 'bot', label: '景天小助手', icon: Bot },
+      { tab: 'ambient', label: '群聊陪聊', icon: MessagesSquare },
     ],
   },
   {
@@ -139,7 +141,8 @@ const PAGE_META: Record<AdminTab, { title: string; subtitle: string }> = {
   dating: { title: '相亲区', subtitle: '资料审核与联系方式申请' },
   words: { title: '屏蔽词', subtitle: '系统词库与自定义词' },
   analytics: { title: '运营看板', subtitle: '活跃、漏斗与留存' },
-  bot: { title: '机器人', subtitle: '自动回复与群内提示' },
+  bot: { title: '景天小助手', subtitle: '自动回复、群内提示与每日提醒' },
+  ambient: { title: '群聊陪聊', subtitle: '冷场时由几个人设把话接下去' },
   agreement: { title: '协议管理', subtitle: '隐私政策与服务条款的版本' },
 };
 
@@ -1461,7 +1464,7 @@ export default function AdminPage() {
     else if (next === 'dating') loadDating(1);
     else if (next === 'reports') loadReports(1);
     else if (next === 'agreement') loadAgreements();
-    else if (next === 'bot') loadBot();
+    else if (next === 'bot' || next === 'ambient') loadBot();
     else {
       loadConversations(convPage, msgQ);
       loadAlerts();
@@ -5614,9 +5617,26 @@ export default function AdminPage() {
                 加载失败，请切换到其他标签页后重试
               </div>
             )}
+            <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 px-4 py-3">
+              <span className="text-xs text-gray-500">
+                群里冷场时需要有人接话，另有一套「群聊陪聊」机器人
+              </span>
+              <button
+                type="button"
+                onClick={() => switchTab('ambient')}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-600 transition hover:border-sky-300 hover:text-sky-600"
+              >
+                去群聊陪聊
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
+          </div>
+        )}
 
-          {/* 群聊陪聊机器人：冷场时由几个「同事」把话接下去 */}
+        {/* 群聊陪聊机器人：冷场时由几个「同事」把话接下去 */}
+        {tab === 'ambient' && (
+          <div className="space-y-4">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
             <div className="flex items-center gap-3 p-4 border-b border-gray-100">
               <div className="w-10 h-10 rounded-full bg-sky-50 flex items-center justify-center shrink-0">
@@ -5891,6 +5911,14 @@ export default function AdminPage() {
               <span className="text-[11px] text-gray-400">
                 保存后最多 15 秒生效；机器人只有在自己发言的群里才会成为该群成员。
               </span>
+              <button
+                type="button"
+                onClick={() => switchTab('bot')}
+                className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 transition hover:text-sky-600"
+              >
+                去景天小助手
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
           </div>
