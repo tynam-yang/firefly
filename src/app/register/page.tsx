@@ -129,11 +129,11 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="auth-shell night-shell">
+    <div className="auth-shell night-shell flex-col">
       <div className="absolute right-5 top-5 z-20">
         <ThemeToggle />
       </div>
-      <div className="auth-frame reveal">
+      <div className="auth-frame my-auto reveal">
         {/* 左侧：品牌与说明 */}
         <div className="auth-aside">
           <div className="w-20 h-20 mb-2">
@@ -325,7 +325,7 @@ export default function RegisterPage() {
           </div>
         </div>
       </div>
-      <div className="absolute bottom-5 left-0 right-0 text-center z-10">
+      <div className="relative z-10 pb-1 pt-4 text-center">
         <IcpFooter />
       </div>
     </div>

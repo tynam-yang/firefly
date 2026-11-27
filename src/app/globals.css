@@ -1498,6 +1498,38 @@ html[data-theme='light'] .auth-input:hover {
 :root:not([data-theme='light']) .night-ui .border-slate-200 {
   border-color: var(--hair-strong);
 }
+/* 湖蓝：漂流瓶、图片消息这类卡片的图标底色，暗色下不能留成亮白 */
+:root:not([data-theme='light']) .night-ui .bg-sky-50 {
+  background-color: rgba(122, 166, 214, 0.12);
+}
+:root:not([data-theme='light']) .night-ui .bg-sky-100 {
+  background-color: rgba(122, 166, 214, 0.18);
+}
+:root:not([data-theme='light']) .night-ui .text-sky-500,
+:root:not([data-theme='light']) .night-ui .text-sky-600,
+:root:not([data-theme='light']) .night-ui .text-sky-700 {
+  color: #9dc0e6;
+}
+:root:not([data-theme='light']) .night-ui .border-sky-100,
+:root:not([data-theme='light']) .night-ui .border-sky-200 {
+  border-color: rgba(122, 166, 214, 0.26);
+}
+/* 深一档的红：暗色下 rose-500/700 原本是深红，压在深底上几乎看不见 */
+:root:not([data-theme='light']) .night-ui .text-rose-400,
+:root:not([data-theme='light']) .night-ui .text-rose-500,
+:root:not([data-theme='light']) .night-ui .text-rose-700,
+:root:not([data-theme='light']) .night-ui .text-red-400,
+:root:not([data-theme='light']) .night-ui .text-red-700 {
+  color: #f2a3a3;
+}
+:root:not([data-theme='light']) .night-ui .text-rose-800,
+:root:not([data-theme='light']) .night-ui .text-rose-900,
+:root:not([data-theme='light']) .night-ui .text-red-800 {
+  color: #f6bcbc;
+}
+:root:not([data-theme='light']) .night-ui .border-rose-200 {
+  border-color: rgba(240, 139, 139, 0.26);
+}
 
 /* 悬停 */
 :root:not([data-theme='light']) .night-ui .hover\:bg-gray-50:hover {
@@ -4351,6 +4383,16 @@ html[data-theme='light'] .ff-sea__dock {
   cursor: not-allowed;
 }
 .ff-select[data-disabled='true'] .ff-select__caret { opacity: 0.6; }
+/* 表格行/筛选条里的紧凑版：和旁边 12px 的输入框齐平 */
+.ff-select[data-size='sm'] .ff-select__trigger {
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+}
+.ff-select[data-size='sm'] .ff-select__caret { width: 13px; height: 13px; }
+/* 后台筛选条里和 white 输入框并排：浅色下用白底，别比输入框更黄一档 */
+html[data-theme='light'] .night-ui .ff-select__trigger { background: #ffffff; }
 .ff-select__value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ff-select__value[data-empty='true'] { color: var(--ash); }
 .ff-select__caret { flex: 0 0 auto; color: var(--ash); transition: transform 160ms var(--ff-ease-out); }
@@ -4513,21 +4555,21 @@ html[data-theme='light'] .ff-admin__side {
     width: 72px;
   }
   .ff-admin__side[data-collapsed='true'] .ff-admin__brand {
+    /* 收起后：展开按钮在上、图标在下，整体在 72px 的条里居中 */
+    flex-direction: column-reverse;
     justify-content: center;
-    gap: 0;
-    padding: 18px 0 12px;
+    gap: 8px;
+    padding: 10px 0 12px;
   }
   .ff-admin__side[data-collapsed='true'] .ff-admin__brand > div,
   .ff-admin__side[data-collapsed='true'] .ff-admin__brand-close {
     display: none;
   }
   .ff-admin__side[data-collapsed='true'] .ff-admin__side-toggle {
-    position: absolute;
-    right: 6px;
-    top: 6px;
-    margin-left: 0;
-    width: 22px;
-    height: 22px;
+    position: static;
+    margin: 0;
+    width: 24px;
+    height: 24px;
   }
   .ff-admin__side[data-collapsed='true'] .ff-admin__nav {
     padding: 4px 10px 16px;

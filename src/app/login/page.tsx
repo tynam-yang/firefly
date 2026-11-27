@@ -83,11 +83,11 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="auth-shell night-shell">
+    <div className="auth-shell night-shell flex-col">
       <div className="absolute right-5 top-5 z-20">
         <ThemeToggle />
       </div>
-      <div className="auth-frame auth-frame--single reveal">
+      <div className="auth-frame auth-frame--single reveal my-auto">
         <div className="auth-body">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-14 h-14 mb-4 firefly-glow rounded-2xl overflow-hidden">
@@ -156,7 +156,7 @@ export default function LoginPage() {
           </div>
         </div>
       </div>
-      <div className="absolute bottom-5 left-0 right-0 text-center z-10">
+      <div className="relative z-10 pb-1 pt-4 text-center">
         <IcpFooter />
       </div>
     </div>

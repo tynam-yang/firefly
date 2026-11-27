@@ -41,7 +41,10 @@ export default function AgreementPage({ params }: { params: Promise<{ kind: stri
       </main>
 
       <footer className="border-t border-[var(--hair)] py-6">
-        <IcpFooter />
+        {/* 和正文同一列、同一内边距，备案号居中收在内容区里，不会甩到窗口最左边 */}
+        <div className="mx-auto w-full max-w-3xl px-5 text-center">
+          <IcpFooter />
+        </div>
       </footer>
     </div>
   );

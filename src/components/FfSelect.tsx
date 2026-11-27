@@ -16,6 +16,10 @@ type Props = {
   ariaLabel: string;
   // 省 / 市 / 区县联动：上一级没选时，下一级先占位、不让点
   disabled?: boolean;
+  // 外层宽度等布局交给调用方（管理后台的筛选条、人设表格行都需要不同的宽）
+  className?: string;
+  // sm 用在表格行里：更矮更小的字号，和旁边的输入框齐平
+  size?: 'default' | 'sm';
 };
 
 const GAP = 6;
@@ -30,6 +34,8 @@ export default function FfSelect({
   placeholder = '请选择',
   ariaLabel,
   disabled = false,
+  className = '',
+  size = 'default',
 }: Props) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; width: number; above: boolean } | null>(
@@ -186,7 +192,7 @@ export default function FfSelect({
       : null;
 
   return (
-    <div className="ff-select" data-open={open} data-disabled={disabled}>
+    <div className={`ff-select ${className}`.trim()} data-open={open} data-disabled={disabled} data-size={size}>
       <button
         ref={triggerRef}
         type="button"

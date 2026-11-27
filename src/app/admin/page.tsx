@@ -67,6 +67,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
+import FfSelect from '@/components/FfSelect';
 import { renderMarkdown } from '@/lib/markdown';
 import { AGREEMENT_META } from '@/lib/agreement-meta';
 import { validatePassword } from '@/lib/validate';
@@ -82,6 +83,30 @@ import SystemToast, { type ToastItem, type ToastKind } from '@/components/System
 import TodayBoard, { type TodaySnapshot } from '@/components/admin/TodayBoard';
 
 const PAGE_SIZE = 20;
+
+// 用户管理的两个筛选项：下拉框只认字符串，这里做「显示文案 ↔ 取值」的映射
+const USER_TYPE_OPTIONS = ['全部类型', '游客', '注册用户'];
+const USER_TYPE_LABELS: Record<'all' | 'guest' | 'registered', string> = {
+  all: '全部类型',
+  guest: '游客',
+  registered: '注册用户',
+};
+const USER_TYPE_BY_LABEL: Record<string, 'all' | 'guest' | 'registered'> = {
+  全部类型: 'all',
+  游客: 'guest',
+  注册用户: 'registered',
+};
+const USER_STATUS_OPTIONS = ['全部状态', '正常', '已封禁'];
+const USER_STATUS_LABELS: Record<'all' | 'normal' | 'banned', string> = {
+  all: '全部状态',
+  normal: '正常',
+  banned: '已封禁',
+};
+const USER_STATUS_BY_LABEL: Record<string, 'all' | 'normal' | 'banned'> = {
+  全部状态: 'all',
+  正常: 'normal',
+  已封禁: 'banned',
+};
 
 // 后台所有可切换的页面：左侧导航按业务分组，一组一级、组内二级
 type AdminTab =
@@ -1001,9 +1026,10 @@ function TrendLineChart({ series }: { series: TrendPoint[] }) {
               x2="560"
               y1={y}
               y2={y}
-              stroke="currentColor"
-              className="text-gray-100"
+              // 用主题的发丝线颜色：暗色下原本的 gray-100 接近纯白，线比数据还抢眼
+              stroke="var(--hair)"
               strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
             />
           ))}
           <polyline
@@ -1205,7 +1231,13 @@ function DigestBarChart({ series }: { series: AdminAnalytics['series'] }) {
 // 看板近 N 天趋势：每天三根柱（活跃 / 速聊被拦 / 注册完成）
 function SeriesBarChart({ series }: { series: AdminAnalytics['series'] }) {
   const { tip, show, close } = useHoverTip();
-  const max = Math.max(1, ...series.map((s) => s.active));
+  // 三根柱子共用一条刻度：取三个指标的最大值，否则「注册完成」比「活跃」多时
+  // 会算出 200% 的高度，直接捅出卡片
+  const max = Math.max(
+    1,
+    ...series.flatMap((s) => [s.active, s.gateSpeedchat, s.registerComplete]),
+  );
+  const barHeight = (value: number) => Math.min(100, (value / max) * 100);
 
   return (
     <>
@@ -1244,21 +1276,21 @@ function SeriesBarChart({ series }: { series: AdminAnalytics['series'] }) {
             <div
               className="w-1/3 min-w-[2px] rounded-t bg-amber-400"
               style={{
-                height: `${(s.active / max) * 100}%`,
+                height: `${barHeight(s.active)}%`,
                 minHeight: s.active ? 3 : 0,
               }}
             />
             <div
               className="w-1/4 min-w-[2px] rounded-t bg-rose-400"
               style={{
-                height: `${(s.gateSpeedchat / max) * 100}%`,
+                height: `${barHeight(s.gateSpeedchat)}%`,
                 minHeight: s.gateSpeedchat ? 3 : 0,
               }}
             />
             <div
               className="w-1/4 min-w-[2px] rounded-t bg-emerald-400"
               style={{
-                height: `${(s.registerComplete / max) * 100}%`,
+                height: `${barHeight(s.registerComplete)}%`,
                 minHeight: s.registerComplete ? 3 : 0,
               }}
             />
@@ -3457,7 +3489,7 @@ export default function AdminPage() {
                         </span>
                         <span className="text-xs font-medium text-rose-500">次 · 今日速聊被拦</span>
                       </div>
-                      <p className="text-[11px] leading-relaxed text-rose-700/80 mt-1">
+                      <p className="text-[11px] leading-relaxed text-rose-700 mt-1">
                         每一次都是想用速聊、却被注册墙挡住的游客——这就是你正在损失的注册量。
                       </p>
                     </div>
@@ -3734,32 +3766,28 @@ export default function AdminPage() {
                     className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-gray-200 focus:border-amber-400 focus:ring-2 focus:ring-amber-100 outline-none transition text-sm"
                   />
                 </div>
-                <select
-                  value={userType}
-                  onChange={(e) => {
-                    const next = e.target.value as 'all' | 'guest' | 'registered';
+                <FfSelect
+                  className="w-[7.75rem]"
+                  value={USER_TYPE_LABELS[userType]}
+                  onChange={(label) => {
+                    const next = USER_TYPE_BY_LABEL[label] ?? 'all';
                     setUserType(next);
                     loadUsers(1, userQ, next, userStatus);
                   }}
-                  className="px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-sm text-gray-600 outline-none focus:border-amber-400 transition"
-                >
-                  <option value="all">全部类型</option>
-                  <option value="guest">游客</option>
-                  <option value="registered">注册用户</option>
-                </select>
-                <select
-                  value={userStatus}
-                  onChange={(e) => {
-                    const next = e.target.value as 'all' | 'normal' | 'banned';
+                  options={USER_TYPE_OPTIONS}
+                  ariaLabel="用户类型"
+                />
+                <FfSelect
+                  className="w-[7.75rem]"
+                  value={USER_STATUS_LABELS[userStatus]}
+                  onChange={(label) => {
+                    const next = USER_STATUS_BY_LABEL[label] ?? 'all';
                     setUserStatus(next);
                     loadUsers(1, userQ, userType, next);
                   }}
-                  className="px-3 py-2.5 rounded-xl border border-gray-200 bg-white text-sm text-gray-600 outline-none focus:border-amber-400 transition"
-                >
-                  <option value="all">全部状态</option>
-                  <option value="normal">正常</option>
-                  <option value="banned">已封禁</option>
-                </select>
+                  options={USER_STATUS_OPTIONS}
+                  ariaLabel="用户状态"
+                />
                 <button
                   type="submit"
                   className="press px-4 py-2.5 rounded-xl bg-flame text-[#1b1406] text-sm font-semibold hover:bg-flame-soft transition flex-shrink-0 whitespace-nowrap"
@@ -6285,19 +6313,18 @@ export default function AdminPage() {
                       className="w-24 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-800 outline-none transition focus:border-amber-400"
                       aria-label={`机器人 ${i + 1} 名称`}
                     />
-                    <select
-                      value={p.style}
+                    <FfSelect
+                      size="sm"
+                      className="w-[5.5rem]"
+                      value={personaStyles.find((s) => s.value === p.style)?.label ?? ''}
+                      onChange={(label) => {
+                        const hit = personaStyles.find((s) => s.label === label);
+                        if (hit) touchPersona(i, { style: hit.value });
+                      }}
+                      options={personaStyles.map((s) => s.label)}
+                      ariaLabel={`机器人 ${i + 1} 风格`}
                       disabled={!ambientEnabled || savingAmbient}
-                      onChange={(e) => touchPersona(i, { style: e.target.value })}
-                      className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 outline-none transition focus:border-amber-400"
-                      aria-label={`机器人 ${i + 1} 风格`}
-                    >
-                      {personaStyles.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
+                    />
                     <span className="hidden min-w-0 flex-1 truncate text-[11px] text-gray-400 sm:block">
                       {personaStyles.find((s) => s.value === p.style)?.hint ?? ''}
                     </span>
