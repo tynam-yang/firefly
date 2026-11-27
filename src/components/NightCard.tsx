@@ -1,6 +1,6 @@
 'use client';
 
-// 归林分享卡：同一份数据（提灯人数 / 消息数 / 今日热梗 / 下次提灯时间）
+// 归林分享卡：同一份数据（来过人数 / 消息数 / 今日热梗 / 下次营业时间）
 // 有四种版式，每 5 秒自动翻一张，鼠标移上去就停住，点下面的小圆点也能手动切。
 // 保存按钮导出的是「当前这一张」，文件名带上版式名，避免连着存几张分不清。
 
@@ -13,7 +13,7 @@ import TicketCard from './night-cards/TicketCard';
 import { downloadNightCard, type NightCardData } from './night-cards/shared';
 
 const TEMPLATES = [
-  { key: 'lamp', name: '提灯', Card: ClassicCard },
+  { key: 'lamp', name: '墨绿', Card: ClassicCard },
   { key: 'paper', name: '宣纸', Card: PaperCard },
   { key: 'aurora', name: '极光', Card: AuroraCard },
   { key: 'ticket', name: '车票', Card: TicketCard },

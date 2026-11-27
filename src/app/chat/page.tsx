@@ -56,6 +56,11 @@ import {
   type UiPrefKey,
   type UiPrefs,
 } from '@/lib/ui-prefs';
+import {
+  DEFAULT_FEATURE_FLAGS,
+  parseFeatureFlags,
+  type FeatureFlags,
+} from '@/lib/features-shared';
 
 type ConversationItem = {
   id: string;
@@ -569,7 +574,7 @@ export default function ChatPage() {
   const [replyTo, setReplyTo] = useState<MessageWithSender | null>(null);
   const [disabled, setDisabled] = useState(false);
   const [disabledText, setDisabledText] = useState('');
-  // 归林卡片：今日提灯人数 / 消息数 / 当日一句
+  // 归林卡片：今日来过人数 / 消息数 / 当日一句
   const [nightCard, setNightCard] = useState<{
     people: number;
     messages: number;
@@ -623,6 +628,8 @@ export default function ChatPage() {
   const [showSettings, setShowSettings] = useState(false);
   // 入口开关偏好：默认全开，登录后从 /api/auth/me 的 uiPrefs 读回
   const [prefs, setPrefs] = useState<UiPrefs>(DEFAULT_UI_PREFS);
+  // 功能总开关：管理员在后台关掉后，入口与设置里的开关一起收起
+  const [features, setFeatures] = useState<FeatureFlags>({ ...DEFAULT_FEATURE_FLAGS });
   // hover 头像时展开设置菜单（桌面）；点击用于触屏 / 无 hover 场景，二者共用一个菜单
   const [settingsHover, setSettingsHover] = useState(false);
   // 通用确认弹窗（封禁、结束速聊等操作），替代浏览器原生 confirm
@@ -677,6 +684,10 @@ export default function ChatPage() {
   // 已读公告：convId -> 已查看的公告发布时间，用于控制未读红点
   const [seenAnnouncements, setSeenAnnouncements] = useState<Record<string, string>>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // 输入法拼写中：拼音还没选字时按回车是「上屏」，不能当成发送
+  const composingRef = useRef(false);
+  // Safari 会在 compositionend 之后才派发那次上屏的回车，记一下结束时间兜底
+  const compositionEndAt = useRef(0);
   // @ 提及联想
   const [members, setMembers] = useState<MentionMember[]>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -854,6 +865,7 @@ export default function ChatPage() {
         setNextChangeAt(ws.nextChangeAt ?? null);
         if (ws.workStart) setWorkStart(ws.workStart);
         if (ws.workEnd) setWorkEnd(ws.workEnd);
+        if (ws.features) setFeatures(parseFeatureFlags(ws.features));
       }
 
       // 获取用户
@@ -912,6 +924,7 @@ export default function ChatPage() {
         // 跨班次 / 服务端改过 WORK_* 后，文案里的时间也要跟着更新
         if (ws.workStart) setWorkStart(ws.workStart);
         if (ws.workEnd) setWorkEnd(ws.workEnd);
+        if (ws.features) setFeatures(parseFeatureFlags(ws.features));
       })
       .catch(() => {});
   }, [nowMs, nextChangeAt]);
@@ -943,7 +956,7 @@ export default function ChatPage() {
         setNightCard({
           people: 0,
           messages: 0,
-          line: '把今天的疲惫，留在今天的林子里。',
+          line: '把今天的疲惫，留在今天。',
           dateLabel: getNightDateLabel(),
         });
       });
@@ -1864,11 +1877,11 @@ export default function ChatPage() {
 
   useEffect(() => {
     // 入口被收起来就不必再拉角标，省一次请求
-    if (prefs.drift) refreshDriftBadge();
-    if (prefs.wish) refreshWishBadge();
-    if (prefs.dating) refreshDatingBadge();
+    if (prefs.drift && features.drift) refreshDriftBadge();
+    if (prefs.wish && features.wish) refreshWishBadge();
+    if (prefs.dating && features.dating) refreshDatingBadge();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, disabled, prefs.drift, prefs.wish, prefs.dating]);
+  }, [user?.id, disabled, prefs.drift, prefs.wish, prefs.dating, features.drift, features.wish, features.dating]);
 
   // 许愿墙：收到新回应、或是帮过的愿望有了新动静，都在入口亮角标。
   // 两类消息在面板里点开就算看过，看过之后角标自己就没了。
@@ -2452,8 +2465,12 @@ export default function ChatPage() {
                     <div className="truncate min-w-0 flex-1">
                       {c.joined === false ? (
                         <span className="flex items-center gap-1">
-                          <Users className="w-2.5 h-2.5" />
-                          {c.memberCount} 人
+                          {c.id !== 'public-firefly' && (
+                            <>
+                              <Users className="w-2.5 h-2.5" />
+                              {c.memberCount} 人
+                            </>
+                          )}
                           {c.requireApprove && <EyeOff className="w-2.5 h-2.5 ml-1" />}
                         </span>
                       ) : c.lastMessage ? (
@@ -2534,9 +2551,11 @@ export default function ChatPage() {
         {/* 漂流瓶 / 许愿墙 / 相亲区入口：常驻在会话列表下方，像几条「特殊会话」。
             不排进会话列表、不跟着列表滚动，位置稳定才不会被消息顶走。
             被用户在「设置」里关掉时整块收起，全部关掉就不占位置。 */}
-        {(prefs.drift || prefs.wish || prefs.dating) && (
+        {((prefs.drift && features.drift) ||
+          (prefs.wish && features.wish) ||
+          (prefs.dating && features.dating)) && (
           <div className="mt-1 space-y-1.5 border-t border-gray-100 px-3 pb-2 pt-2.5">
-            {prefs.drift && (
+            {prefs.drift && features.drift && (
               <button
                 type="button"
                 onClick={() => {
@@ -2574,7 +2593,7 @@ export default function ChatPage() {
               </button>
             )}
 
-            {prefs.wish && (
+            {prefs.wish && features.wish && (
               <button
                 type="button"
                 onClick={() => {
@@ -2611,7 +2630,7 @@ export default function ChatPage() {
               </button>
             )}
 
-            {prefs.dating && (
+            {prefs.dating && features.dating && (
               <button
                 type="button"
                 onClick={() => {
@@ -3365,7 +3384,25 @@ export default function ChatPage() {
                     stageImage(file);
                   }
                 }}
+                onCompositionStart={() => {
+                  composingRef.current = true;
+                }}
+                onCompositionEnd={() => {
+                  composingRef.current = false;
+                  compositionEndAt.current = Date.now();
+                }}
                 onKeyDown={(e) => {
+                  // 拼音/五笔还没选字时，回车与上下键都归输入法：第一次回车只负责上屏，
+                  // 不能顺手把半截拼音发出去。isComposing 覆盖主流浏览器，keyCode 229 兜底；
+                  // Safari 会先结束拼写再派发这记回车，用极短时间窗拦住它。
+                  if (
+                    composingRef.current ||
+                    e.nativeEvent.isComposing ||
+                    e.keyCode === 229 ||
+                    Date.now() - compositionEndAt.current < 100
+                  ) {
+                    return;
+                  }
                   if (mentionCandidates.length > 0) {
                     if (e.key === 'ArrowDown') {
                       e.preventDefault();
@@ -3580,6 +3617,7 @@ export default function ChatPage() {
       {showSettings && (
         <SettingsPanel
           prefs={prefs}
+          features={features}
           onToggle={updatePref}
           onClose={() => setShowSettings(false)}
         />
@@ -4098,7 +4136,9 @@ function DiscoverGroupsModal({
                 {g.requireApprove && <span className="ff-tag ff-tag--amber">需审批</span>}
               </div>
               <div className="ff-row__meta mt-0.5">
-                {g.description || '暂无简介'} · {g.memberCount} 人
+                {g.description || '暂无简介'}
+                {/* 景天大群是系统大群，人数没有意义，不显示 */}
+                {g.id !== 'public-firefly' && ` · ${g.memberCount} 人`}
               </div>
             </div>
             {currentGroups.includes(g.id) ? (

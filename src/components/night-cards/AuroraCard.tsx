@@ -1,7 +1,7 @@
 'use client';
 
 // 模板三「极光」：深靛蓝到墨绿的渐变，全部居中排版，
-// 只剩数字、那句热梗和下次提灯时间，适合做手机锁屏。
+// 只剩数字、那句热梗和下次营业时间，适合做手机锁屏。
 
 import { SANS, SERIF, splitQuote, summaryText, type NightCardData } from './shared';
 
@@ -29,7 +29,7 @@ export default function AuroraCard({
   const { people, messages, line, dateLabel, nextLabel } = data;
   const quoteRows = splitQuote(line, 16);
   const QUOTE_LINE = 46;
-  // 两行文案时整体上移半行，让「热梗 → 下次提灯」两段之间的留白始终均匀
+  // 两行文案时整体上移半行，让「热梗 → 下次营业」两段之间的留白始终均匀
   const quoteStart = 520 - ((quoteRows.length - 1) * QUOTE_LINE) / 2;
 
   return (
@@ -37,7 +37,7 @@ export default function AuroraCard({
       ref={svgRef}
       viewBox="0 0 600 800"
       role="img"
-      aria-label={`今日提灯 ${people} 人。${line} ${nextLabel}`}
+      aria-label={`今日来过 ${people} 人。${line} ${nextLabel}`}
       className="block h-full w-full"
     >
       <defs>
@@ -82,7 +82,7 @@ export default function AuroraCard({
         fill={MINT}
         opacity="0.6"
       >
-        FIREFLY
+        景天
       </text>
       <text
         x="300"

@@ -8,7 +8,7 @@
 
 import { prisma } from './prisma';
 import { checkBareSensitive, checkPolitical, checkSensitiveLink, moderateText } from './moderation';
-import { featureUser, todayStart, type FeatureGuard } from './feature-access';
+import { featureUser, todayStart, type FeatureGuard, type FeatureReason } from './feature-access';
 
 export const DATING = {
   /** 自我描述长度 */
@@ -72,12 +72,12 @@ export type DatingGuard = FeatureGuard;
 /** 显式守卫 */
 export function datingRejected(
   guard: DatingGuard,
-): guard is { ok: false; error: string; status: number; reason: 'banned' | 'guest' | 'closed' } {
+): guard is { ok: false; error: string; status: number; reason: FeatureReason } {
   return !guard.ok;
 }
 
 export async function datingUser(): Promise<DatingGuard> {
-  return featureUser();
+  return featureUser('dating');
 }
 
 export type DatingInspect =

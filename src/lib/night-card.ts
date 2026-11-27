@@ -48,7 +48,7 @@ export function getNightDateLabel(now = new Date()): string {
 }
 
 /**
- * 下次提灯时间：工作日刚下班 →「明早 8:00 见」；
+ * 下次营业时间：工作日刚下班 →「明早 8:00 见」；
  * 周五晚上 →「周一 8:00 见」；早上还没上班 →「今天 8:00 见」
  */
 export function formatNextLamp(nextChangeAt: string | null, fallback = '8:00'): string {

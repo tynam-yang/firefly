@@ -1,13 +1,15 @@
 'use client';
 
 // 个人设置：只放「入口开关」这类轻量偏好。
-// 关掉之后入口从侧栏消失（速聊按钮 / 漂流瓶 / 许愿墙 / 相亲区），但不动已有数据，
+// 关掉之后入口从侧栏消失（速聊按钮 / 漂流瓶 / 许愿墙 / 同频），但不动已有数据，
 // 想找回来重新打开即可。
+// 被管理员整体关掉的功能，这里整项不出现——没有可操作的空间，摆一条灰的只会添乱。
 
 import { useState } from 'react';
 import { Heart, HeartHandshake, Loader2, Settings2, Sparkles, Waves } from 'lucide-react';
 import Modal from './Modal';
 import type { UiPrefKey, UiPrefs } from '@/lib/ui-prefs';
+import type { FeatureFlags } from '@/lib/features-shared';
 
 const ITEMS: {
   key: UiPrefKey;
@@ -48,15 +50,21 @@ const ITEMS: {
 
 export default function SettingsPanel({
   prefs,
+  features,
   onToggle,
   onClose,
 }: {
   prefs: UiPrefs;
+  // 功能总开关：被管理员关掉的功能，这里整项不显示
+  features: FeatureFlags;
   // 返回 false 表示没保存成功，由调用方负责提示与回滚
   onToggle: (key: UiPrefKey, value: boolean) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [savingKey, setSavingKey] = useState<UiPrefKey | null>(null);
+
+  // 随机密聊没有总开关；其余三个被后台关掉时，设置里就不出现这一项
+  const items = ITEMS.filter((item) => (item.key === 'speedChat' ? true : features[item.key]));
 
   async function toggle(key: UiPrefKey) {
     if (savingKey) return;
@@ -77,7 +85,7 @@ export default function SettingsPanel({
       onClose={onClose}
     >
       <div className="space-y-2">
-        {ITEMS.map((item) => {
+        {items.map((item) => {
           const on = prefs[item.key];
           const Icon = item.icon;
           return (

@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -19,6 +27,8 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  ChevronsLeft,
+  ChevronsRight,
   Loader2,
   History,
   LifeBuoy,
@@ -60,6 +70,13 @@ import { maskPhone } from '@/lib/utils';
 import { renderMarkdown } from '@/lib/markdown';
 import { AGREEMENT_META } from '@/lib/agreement-meta';
 import { validatePassword } from '@/lib/validate';
+import {
+  DEFAULT_FEATURE_FLAGS,
+  FEATURE_LABELS,
+  parseFeatureFlags,
+  type FeatureFlags,
+  type FeatureKey,
+} from '@/lib/features-shared';
 import ThemeToggle from '@/components/ThemeToggle';
 import SystemToast, { type ToastItem, type ToastKind } from '@/components/SystemToast';
 import TodayBoard, { type TodaySnapshot } from '@/components/admin/TodayBoard';
@@ -850,6 +867,409 @@ function evidenceSrc(url: string) {
     : url;
 }
 
+/* ---------------- 图表 hover 提示 ----------------
+ * 折线 / 柱状图上的数字只画了形状，具体值靠 hover 才看得到。
+ * 提示用 fixed 定位跟着指针走：卡片没有 overflow-hidden，但表格横向滚动区、
+ * 侧栏抽屉这类容器会裁掉 absolute 的东西，fixed 一劳永逸。
+ * hover 状态放在各图表组件内部，指针移动只重渲染那一张图，不牵动整页。
+ */
+type HoverTipState = { x: number; y: number; node: ReactNode } | null;
+
+function useHoverTip() {
+  const [tip, setTip] = useState<HoverTipState>(null);
+  // 内容随所悬停的数据点变化，位置随指针走
+  const show = (e: ReactMouseEvent, node: ReactNode) =>
+    setTip({ x: e.clientX, y: e.clientY, node });
+  const close = () => setTip(null);
+  return { tip, show, close };
+}
+
+function HoverTip({ tip }: { tip: HoverTipState }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  // 先渲染再测量：按真实宽高把提示夹在视口内，指针贴近屏幕边缘也不会被切掉
+  useLayoutEffect(() => {
+    if (!tip) return;
+    const el = ref.current;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(8, Math.min(tip.x - box.width / 2, vw - box.width - 8));
+    const above = tip.y - box.height - 16;
+    const top = above >= 8 ? above : Math.min(tip.y + 20, vh - box.height - 8);
+    setPos((prev) =>
+      prev && prev.left === left && prev.top === top ? prev : { left, top },
+    );
+  }, [tip]);
+
+  if (!tip) return null;
+  return (
+    <div
+      ref={ref}
+      role="tooltip"
+      className="ff-charttip tabular-nums"
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
+    >
+      {tip.node}
+    </div>
+  );
+}
+
+// 提示的小标题：一般放日期 / 时段
+function TipTitle({ children }: { children: ReactNode }) {
+  return <div className="mb-1.5 font-semibold text-white">{children}</div>;
+}
+
+// 提示的一行：色点 + 指标名 + 数值
+function TipRow({
+  color,
+  label,
+  value,
+  unit,
+}: {
+  color?: string;
+  label: string;
+  value: number | string;
+  unit?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-[1px]">
+      <span className="flex items-center gap-1.5 text-white/65">
+        {color && (
+          <i
+            className="h-1.5 w-1.5 shrink-0 rounded-[1px]"
+            style={{ background: color }}
+            aria-hidden="true"
+          />
+        )}
+        {label}
+      </span>
+      <span className="font-semibold tabular-nums">
+        {value}
+        {unit && <span className="ml-0.5 font-normal text-white/50">{unit}</span>}
+      </span>
+    </div>
+  );
+}
+
+type TrendPoint = Stats['trend'][number];
+
+// 近 14 天双折线：hover 出竖线，两根线各打一个点，提示给当天的明细
+function TrendLineChart({ series }: { series: TrendPoint[] }) {
+  const { tip, show, close } = useHoverTip();
+  const [hover, setHover] = useState<number | null>(null);
+
+  const n = series.length;
+  const max = Math.max(1, ...series.map((s) => Math.max(s.messages, s.newUsers)));
+  // SVG 坐标系：宽 560、高 124，线画在 14~120 之间，上下各留一点余量
+  const px = (i: number) => (n > 1 ? (i / (n - 1)) * 560 : 280);
+  const py = (v: number) => 120 - (v / max) * 106;
+  // 覆盖层用百分比定位，才能和 stretch 后的 svg 对齐
+  const leftPct = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 50);
+  const topPct = (v: number) => (py(v) / 124) * 100;
+  const points = (key: 'messages' | 'newUsers') =>
+    series
+      .map((s, i) => `${px(i).toFixed(1)},${py(s[key]).toFixed(1)}`)
+      .join(' ');
+
+  const tipNode = (s: TrendPoint) => (
+    <>
+      <TipTitle>{s.day}</TipTitle>
+      <TipRow color="#f2c14e" label="群消息" value={s.messages} unit="条" />
+      <TipRow color="#2f9e79" label="新增用户" value={s.newUsers} unit="人" />
+      <TipRow color="#7aa6d6" label="漂流瓶" value={s.drift} unit="个" />
+      <TipRow color="#d98aa8" label="许愿" value={s.wish} unit="条" />
+    </>
+  );
+
+  return (
+    <>
+      <div className="relative mt-3 h-[124px]" onMouseLeave={close}>
+        <svg
+          viewBox="0 0 560 124"
+          className="h-full w-full"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="近 14 天群消息与新增用户趋势"
+        >
+          {[0, 30, 60, 90, 120].map((y) => (
+            <line
+              key={y}
+              x1="0"
+              x2="560"
+              y1={y}
+              y2={y}
+              stroke="currentColor"
+              className="text-gray-100"
+              strokeWidth="1"
+            />
+          ))}
+          <polyline
+            points={points('messages')}
+            fill="none"
+            stroke="#f2c14e"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+          <polyline
+            points={points('newUsers')}
+            fill="none"
+            stroke="#2f9e79"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+
+        {hover !== null && (
+          <div className="pointer-events-none absolute inset-0">
+            <div
+              className="absolute inset-y-0 w-px bg-gray-300"
+              style={{ left: `${leftPct(hover)}%` }}
+            />
+            <span
+              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f2c14e] ring-2 ring-white"
+              style={{
+                left: `${leftPct(hover)}%`,
+                top: `${topPct(series[hover].messages)}%`,
+              }}
+            />
+            <span
+              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#2f9e79] ring-2 ring-white"
+              style={{
+                left: `${leftPct(hover)}%`,
+                top: `${topPct(series[hover].newUsers)}%`,
+              }}
+            />
+          </div>
+        )}
+
+        {/* 每格一条隐形感应带：指针落在整列任意高度都能命中那一天 */}
+        <div className="absolute inset-0 flex">
+          {series.map((s, i) => (
+            <div
+              key={s.day}
+              className="h-full flex-1 cursor-crosshair"
+              onMouseEnter={(e) => {
+                setHover(i);
+                show(e, tipNode(s));
+              }}
+              onMouseMove={(e) => show(e, tipNode(s))}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-1 flex justify-between text-[10px] text-gray-400">
+        {series.map((s, i) => (
+          <span key={s.day} className={i % 2 === 0 ? '' : 'opacity-0'}>
+            {s.label}
+          </span>
+        ))}
+      </div>
+      <HoverTip tip={tip} />
+    </>
+  );
+}
+
+// 今日活跃时段：24 根柱子，hover 给这一小时的消息数与占比
+function HourBarChart({ hours }: { hours: number[] }) {
+  const { tip, show, close } = useHoverTip();
+  const max = Math.max(1, ...hours);
+  const total = hours.reduce((sum, v) => sum + v, 0);
+
+  return (
+    <>
+      <div className="mt-4 flex h-[112px] items-stretch gap-[2px]" onMouseLeave={close}>
+        {hours.map((v, h) => (
+          <div
+            key={h}
+            className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+            onMouseEnter={(e) =>
+              show(
+                e,
+                <>
+                  <TipTitle>
+                    {String(h).padStart(2, '0')}:00 — {String(h).padStart(2, '0')}:59
+                  </TipTitle>
+                  <TipRow color="#2f9e79" label="群消息" value={v} unit="条" />
+                  <TipRow
+                    label="占今日"
+                    value={total > 0 ? `${Math.round((v / total) * 1000) / 10}%` : '—'}
+                  />
+                </>,
+              )
+            }
+            onMouseMove={(e) =>
+              show(
+                e,
+                <>
+                  <TipTitle>
+                    {String(h).padStart(2, '0')}:00 — {String(h).padStart(2, '0')}:59
+                  </TipTitle>
+                  <TipRow color="#2f9e79" label="群消息" value={v} unit="条" />
+                  <TipRow
+                    label="占今日"
+                    value={total > 0 ? `${Math.round((v / total) * 1000) / 10}%` : '—'}
+                  />
+                </>,
+              )
+            }
+          >
+            <div
+              className={`w-full rounded-t-[3px] transition ${
+                v > 0
+                  ? 'bg-gradient-to-t from-emerald-200/70 to-emerald-500/90 group-hover:from-emerald-300 group-hover:to-emerald-600'
+                  : 'bg-gray-100 group-hover:bg-gray-200'
+              }`}
+              style={{ height: `${Math.max(3, Math.round((v / max) * 100))}%` }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="relative mt-1.5 h-3 text-[10px] text-gray-400">
+        {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
+          <span
+            key={h}
+            className="absolute top-0 -translate-x-1/2"
+            style={{ left: `${(h / 23) * 100}%` }}
+          >
+            {String(h).padStart(2, '0')}
+          </span>
+        ))}
+      </div>
+      <p className="mt-3 text-[11px] leading-relaxed text-gray-400">
+        柱高按今日最高的一小时归一化。夜里和午休的凹陷是正常作息，如果白天空档明显，说明群里的消息还没接上。
+      </p>
+      <HoverTip tip={tip} />
+    </>
+  );
+}
+
+// 近 7 天活跃：单色柱，柱顶已有数字，hover 再给拆分
+function DigestBarChart({ series }: { series: AdminAnalytics['series'] }) {
+  const { tip, show, close } = useHoverTip();
+  const max = Math.max(1, ...series.map((s) => s.active));
+
+  return (
+    <div className="mt-4 flex items-end gap-2" onMouseLeave={close}>
+      {series.map((s) => (
+        <div
+          key={s.day}
+          className="group flex min-w-0 flex-1 cursor-default flex-col items-center justify-end gap-1.5"
+          onMouseEnter={(e) =>
+            show(
+              e,
+              <>
+                <TipTitle>{s.label}</TipTitle>
+                <TipRow color="#f2c14e" label="活跃" value={s.active} unit="人" />
+                <TipRow color="#2f9e79" label="新增游客" value={s.guestEnter} unit="人" />
+                <TipRow color="#7aa6d6" label="游客开口" value={s.guestMessage} unit="次" />
+                <TipRow color="#d98aa8" label="速聊进入" value={s.gateSpeedchat} unit="次" />
+              </>,
+            )
+          }
+          onMouseMove={(e) =>
+            show(
+              e,
+              <>
+                <TipTitle>{s.label}</TipTitle>
+                <TipRow color="#f2c14e" label="活跃" value={s.active} unit="人" />
+                <TipRow color="#2f9e79" label="新增游客" value={s.guestEnter} unit="人" />
+                <TipRow color="#7aa6d6" label="游客开口" value={s.guestMessage} unit="次" />
+                <TipRow color="#d98aa8" label="速聊进入" value={s.gateSpeedchat} unit="次" />
+              </>,
+            )
+          }
+        >
+          <span className="text-[10px] font-medium text-gray-400 tabular-nums">
+            {s.active || ''}
+          </span>
+          <div
+            className="mx-auto w-full max-w-[34px] rounded-t-[5px] bg-gradient-to-t from-amber-200/60 to-amber-400/90 transition group-hover:from-amber-300 group-hover:to-amber-500"
+            style={{ height: `${Math.max(4, Math.round((s.active / max) * 64))}px` }}
+          />
+          <span className="truncate text-[10px] text-gray-400">{s.label}</span>
+        </div>
+      ))}
+      <HoverTip tip={tip} />
+    </div>
+  );
+}
+
+// 看板近 N 天趋势：每天三根柱（活跃 / 速聊被拦 / 注册完成）
+function SeriesBarChart({ series }: { series: AdminAnalytics['series'] }) {
+  const { tip, show, close } = useHoverTip();
+  const max = Math.max(1, ...series.map((s) => s.active));
+
+  return (
+    <>
+      <div className="flex h-32 items-end gap-1" onMouseLeave={close}>
+        {series.map((s) => (
+          <div
+            key={s.day}
+            className="flex h-full flex-1 cursor-default items-end justify-center gap-[2px] rounded-t transition hover:bg-gray-50"
+            onMouseEnter={(e) =>
+              show(
+                e,
+                <>
+                  <TipTitle>{s.day}</TipTitle>
+                  <TipRow color="#fbbf24" label="活跃" value={s.active} unit="人" />
+                  <TipRow color="#fb7185" label="速聊被拦" value={s.gateSpeedchat} unit="次" />
+                  <TipRow color="#34d399" label="注册完成" value={s.registerComplete} unit="人" />
+                  <TipRow color="#93c5fd" label="新增游客" value={s.guestEnter} unit="人" />
+                  <TipRow color="#c4b5fd" label="游客开口" value={s.guestMessage} unit="次" />
+                </>,
+              )
+            }
+            onMouseMove={(e) =>
+              show(
+                e,
+                <>
+                  <TipTitle>{s.day}</TipTitle>
+                  <TipRow color="#fbbf24" label="活跃" value={s.active} unit="人" />
+                  <TipRow color="#fb7185" label="速聊被拦" value={s.gateSpeedchat} unit="次" />
+                  <TipRow color="#34d399" label="注册完成" value={s.registerComplete} unit="人" />
+                  <TipRow color="#93c5fd" label="新增游客" value={s.guestEnter} unit="人" />
+                  <TipRow color="#c4b5fd" label="游客开口" value={s.guestMessage} unit="次" />
+                </>,
+              )
+            }
+          >
+            <div
+              className="w-1/3 min-w-[2px] rounded-t bg-amber-400"
+              style={{
+                height: `${(s.active / max) * 100}%`,
+                minHeight: s.active ? 3 : 0,
+              }}
+            />
+            <div
+              className="w-1/4 min-w-[2px] rounded-t bg-rose-400"
+              style={{
+                height: `${(s.gateSpeedchat / max) * 100}%`,
+                minHeight: s.gateSpeedchat ? 3 : 0,
+              }}
+            />
+            <div
+              className="w-1/4 min-w-[2px] rounded-t bg-emerald-400"
+              style={{
+                height: `${(s.registerComplete / max) * 100}%`,
+                minHeight: s.registerComplete ? 3 : 0,
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      <HoverTip tip={tip} />
+    </>
+  );
+}
+
 // 最近登录：按距今时间归为几个区间展示
 function formatLoginBucket(value: string) {
   const d = new Date(value);
@@ -872,10 +1292,32 @@ export default function AdminPage() {
   const [tab, setTab] = useState<AdminTab>('overview');
   // 手机端抽屉：宽屏时这个状态不起作用
   const [sideOpen, setSideOpen] = useState(false);
+  // 宽屏侧栏收起成图标条：偏好记在本地，下次进来保持
+  const [sideCollapsed, setSideCollapsed] = useState(false);
   // 一级菜单折叠状态，默认全开，找东西不用先点开
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(NAV_GROUPS.map((g) => [g.key, true])),
   );
+
+  // 侧栏收起偏好：首屏读回，之后每次切换都写回本地
+  useEffect(() => {
+    try {
+      setSideCollapsed(localStorage.getItem('ff-admin-side-collapsed') === '1');
+    } catch {
+      /* 隐私模式下 localStorage 不可用，保持默认展开 */
+    }
+  }, []);
+  const toggleSideCollapsed = () => {
+    setSideCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ff-admin-side-collapsed', next ? '1' : '0');
+      } catch {
+        /* 忽略写入失败 */
+      }
+      return next;
+    });
+  };
 
   // 运营看板：事件聚合 + 留存，按天数切换
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
@@ -902,6 +1344,11 @@ export default function AdminPage() {
     onConfirm: () => void | Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // 功能总开关（漂流瓶 / 许愿墙 / 同频）：默认全开，关掉后聊天页入口与
+  // 个人设置里的开关一起消失，接口也会拒绝
+  const [features, setFeatures] = useState<FeatureFlags>({ ...DEFAULT_FEATURE_FLAGS });
+  const [featureBusy, setFeatureBusy] = useState<FeatureKey | null>(null);
 
   // 漂流瓶监管：列表 + 统计，审核三态（待处理 / 已处理 / 全部）
   const [drift, setDrift] = useState<{ stats: DriftStats; items: DriftItem[]; page: number } | null>(
@@ -1454,6 +1901,7 @@ export default function AdminPage() {
       loadAlerts();
       loadDigest();
       loadToday();
+      loadFeatures();
       loadReports(1, 'all', 'pending', '');
     } else if (next === 'users') loadUsers(userPage, userQ);
     else if (next === 'analytics') loadAnalytics(analyticsDays);
@@ -1468,6 +1916,43 @@ export default function AdminPage() {
     else {
       loadConversations(convPage, msgQ);
       loadAlerts();
+    }
+  }
+
+  // 功能总开关：进后台拉一次，三页共用同一份状态
+  async function loadFeatures() {
+    const res = await fetch('/api/admin/features');
+    if (handleUnauthorized(res)) return;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) setFeatures(parseFeatureFlags(data.features));
+  }
+
+  async function toggleFeature(key: FeatureKey) {
+    if (featureBusy) return;
+    const next = !features[key];
+    setFeatureBusy(key);
+    // 先动 UI 再等接口：开关要跟手，失败再回滚
+    setFeatures((prev) => ({ ...prev, [key]: next }));
+    try {
+      const res = await fetch('/api/admin/features', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: next }),
+      });
+      if (handleUnauthorized(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setFeatures((prev) => ({ ...prev, [key]: !next }));
+        flash('error', data.error ?? '切换失败');
+        return;
+      }
+      setFeatures(parseFeatureFlags(data.features));
+      flash('success', `${FEATURE_LABELS[key]}已${next ? '开启' : '关闭'}`);
+    } catch {
+      setFeatures((prev) => ({ ...prev, [key]: !next }));
+      flash('error', '网络异常，开关未保存');
+    } finally {
+      setFeatureBusy(null);
     }
   }
 
@@ -2113,6 +2598,8 @@ export default function AdminPage() {
       loadAlerts();
       loadDigest();
       loadToday();
+      // 三个功能页顶部的总开关要一进后台就是真实状态
+      loadFeatures();
       // 举报角标要在导航上直接可见，进后台就把待处理数拉一次
       loadReports(1, 'all', 'pending', '');
     })();
@@ -2161,19 +2648,8 @@ export default function AdminPage() {
     { label: '图片消息', value: stats?.messages.images ?? 0, icon: <Eye className="w-5 h-5" />, color: 'bg-sky-50 text-sky-600' },
   ];
 
-  // 概览趋势：消息量与新增用户两条线，共用同一纵轴刻度
+  // 概览趋势：消息量与新增用户两条线，画法与 hover 都在 TrendLineChart 里
   const ecoTrend = stats?.trend ?? [];
-  const ecoTrendMax = Math.max(1, ...ecoTrend.map((s) => Math.max(s.messages, s.newUsers)));
-  // 双折线：横轴等距，纵轴共用同一最大值，避免两条线各自归一化造成错觉
-  const trendPoints = (key: 'messages' | 'newUsers') =>
-    ecoTrend
-      .map((s, i) => {
-        const x = ecoTrend.length > 1 ? (i / (ecoTrend.length - 1)) * 560 : 280;
-        const y = 120 - (s[key] / ecoTrendMax) * 106;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-  const hourMax = Math.max(1, ...(stats?.hours ?? [1]));
   const regRatio =
     stats && stats.users.registered + stats.users.guests > 0
       ? Math.round(
@@ -2185,10 +2661,6 @@ export default function AdminPage() {
   const ana = analytics;
   const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
   const maxFunnel = Math.max(1, ana?.funnel[0]?.value ?? 1);
-  const maxSeries = Math.max(1, ...(ana?.series.map((s) => s.active) ?? [1]));
-
-  // 概览柱状图的满格值：全 0 时按 1 算，避免除零
-  const digestMax = Math.max(1, ...(digest?.series.map((s) => s.active) ?? [1]));
 
   // 导航角标：有数字才显示，取的是各页自己那份数据的待处理数
   const navBadges: Partial<Record<AdminTab, number>> = {    reports: reports?.stats.pending ?? 0,
@@ -2209,8 +2681,12 @@ export default function AdminPage() {
 
   return (
     <div className="night-ui night-shell ff-admin">
-      {/* 左侧导航：一级分组可折叠，组内是二级页面 */}
-      <aside className="ff-admin__side" data-open={sideOpen ? 'true' : undefined}>
+      {/* 左侧导航：一级分组可折叠，组内是二级页面；宽屏还能整体收成图标条 */}
+      <aside
+        className="ff-admin__side"
+        data-open={sideOpen ? 'true' : undefined}
+        data-collapsed={sideCollapsed ? 'true' : undefined}
+      >
         <div className="ff-admin__brand">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/icon.svg" alt="" width={34} height={34} />
@@ -2218,6 +2694,20 @@ export default function AdminPage() {
             <p className="ff-admin__brand-name">景天管理后台</p>
             <p className="ff-admin__brand-sub">FIREFLY · ADMIN</p>
           </div>
+          <button
+            type="button"
+            onClick={toggleSideCollapsed}
+            className="ff-admin__side-toggle"
+            aria-label={sideCollapsed ? '展开菜单' : '收起菜单'}
+            title={sideCollapsed ? '展开菜单' : '收起菜单'}
+            aria-pressed={sideCollapsed}
+          >
+            {sideCollapsed ? (
+              <ChevronsRight className="w-4 h-4" />
+            ) : (
+              <ChevronsLeft className="w-4 h-4" />
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setSideOpen(false)}
@@ -2228,7 +2718,15 @@ export default function AdminPage() {
           </button>
         </div>
 
-        <nav className="ff-admin__nav" aria-label="后台导航">
+        <nav
+          className="ff-admin__nav"
+          aria-label="后台导航"
+          onMouseDown={(e) => {
+            // 菜单项不让鼠标点击抢焦点：聚焦会让滚动容器自动把该项滚进视野，
+            // 侧栏一滚动整列文字就跟着上下跳，看起来像布局抖动。键盘 Tab 不受影响。
+            if ((e.target as HTMLElement).closest('button')) e.preventDefault();
+          }}
+        >
           {NAV_GROUPS.map((group) => {
             // 只有一个子项的组不摆「一级标题 + 一个二级」，直接当一个菜单用，少一层点击
             if (group.items.length === 1) {
@@ -2244,6 +2742,7 @@ export default function AdminPage() {
                     data-active={active ? 'true' : undefined}
                     aria-current={active ? 'page' : undefined}
                     className="ff-admin__item ff-admin__item--solo"
+                    title={item.label}
                   >
                     <Icon strokeWidth={1.8} aria-hidden="true" />
                     <span className="truncate">{item.label}</span>
@@ -2286,6 +2785,7 @@ export default function AdminPage() {
                             data-active={active ? 'true' : undefined}
                             aria-current={active ? 'page' : undefined}
                             className="ff-admin__item"
+                            title={item.label}
                           >
                             <Icon strokeWidth={1.8} aria-hidden="true" />
                             <span className="truncate">{item.label}</span>
@@ -2700,53 +3200,7 @@ export default function AdminPage() {
               </div>
             </div>
             {ecoTrend.length > 1 ? (
-              <>
-                <svg
-                  viewBox="0 0 560 124"
-                  className="mt-3 h-[124px] w-full"
-                  preserveAspectRatio="none"
-                  role="img"
-                  aria-label="近 14 天群消息与新增用户趋势"
-                >
-                  {[0, 30, 60, 90, 120].map((y) => (
-                    <line
-                      key={y}
-                      x1="0"
-                      x2="560"
-                      y1={y}
-                      y2={y}
-                      stroke="currentColor"
-                      className="text-gray-100"
-                      strokeWidth="1"
-                    />
-                  ))}
-                  <polyline
-                    points={trendPoints('messages')}
-                    fill="none"
-                    stroke="#f2c14e"
-                    strokeWidth="2.2"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <polyline
-                    points={trendPoints('newUsers')}
-                    fill="none"
-                    stroke="#2f9e79"
-                    strokeWidth="2.2"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-                <div className="mt-1 flex justify-between text-[10px] text-gray-400">
-                  {ecoTrend.map((s, i) => (
-                    <span key={s.day} className={i % 2 === 0 ? '' : 'opacity-0'}>
-                      {s.label}
-                    </span>
-                  ))}
-                </div>
-              </>
+              <TrendLineChart series={ecoTrend} />
             ) : (
               <p className="mt-6 mb-4 text-xs text-gray-400">还没有足够的数据画出趋势。</p>
             )}
@@ -2787,36 +3241,7 @@ export default function AdminPage() {
               </h3>
               <span className="text-[11px] text-gray-400">按群消息时间分布</span>
             </div>
-            <div className="mt-4 flex h-[112px] items-stretch gap-[2px]">
-              {(stats?.hours ?? Array.from({ length: 24 }, () => 0)).map((v, h) => (
-                <div
-                  key={h}
-                  className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end"
-                  title={`${String(h).padStart(2, '0')}:00 — ${v} 条`}
-                >
-                  <div
-                    className={`w-full rounded-t-[3px] transition ${
-                      v > 0 ? 'bg-gradient-to-t from-emerald-200/70 to-emerald-500/90' : 'bg-gray-100'
-                    }`}
-                    style={{ height: `${Math.max(3, Math.round((v / hourMax) * 100))}%` }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="relative mt-1.5 h-3 text-[10px] text-gray-400">
-              {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
-                <span
-                  key={h}
-                  className="absolute top-0 -translate-x-1/2"
-                  style={{ left: `${(h / 23) * 100}%` }}
-                >
-                  {String(h).padStart(2, '0')}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-gray-400">
-              柱高按今日最高的一小时归一化。夜里和午休的凹陷是正常作息，如果白天空档明显，说明群里的消息还没接上。
-            </p>
+            <HourBarChart hours={stats?.hours ?? Array.from({ length: 24 }, () => 0)} />
           </div>
         </div>
 
@@ -2928,26 +3353,7 @@ export default function AdminPage() {
                     </div>
 
                     {digest ? (
-                      <div className="mt-4 flex items-end gap-2">
-                        {digest.series.map((s) => (
-                          <div
-                            key={s.day}
-                            className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
-                          >
-                            <span className="text-[10px] font-medium text-gray-400 tabular-nums">
-                              {s.active || ''}
-                            </span>
-                            <div
-                              title={`${s.label}：活跃 ${s.active} · 速聊 ${s.gateSpeedchat}`}
-                              className="mx-auto w-full max-w-[34px] rounded-t-[5px] bg-gradient-to-t from-amber-200/60 to-amber-400/90 transition group-hover:from-amber-300 group-hover:to-amber-500"
-                              style={{
-                                height: `${Math.max(4, Math.round((s.active / digestMax) * 64))}px`,
-                              }}
-                            />
-                            <span className="truncate text-[10px] text-gray-400">{s.label}</span>
-                          </div>
-                        ))}
-                      </div>
+                      <DigestBarChart series={digest.series} />
                     ) : (
                       <p className="mt-6 mb-4 text-xs text-gray-400">还没有数据，埋点启用后开始累计。</p>
                     )}
@@ -3235,34 +3641,7 @@ export default function AdminPage() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-end gap-1 h-32">
-                    {ana.series.map((s) => (
-                      <div
-                        key={s.day}
-                        className="flex-1 h-full flex items-end justify-center gap-[2px]"
-                        title={`${s.day}：活跃 ${s.active} · 新增游客 ${s.guestEnter} · 游客开口 ${s.guestMessage} · 速聊被拦 ${s.gateSpeedchat} · 注册 ${s.registerComplete}`}
-                      >
-                        <div
-                          className="w-1/3 min-w-[2px] rounded-t bg-amber-400"
-                          style={{ height: `${(s.active / maxSeries) * 100}%`, minHeight: s.active ? 3 : 0 }}
-                        />
-                        <div
-                          className="w-1/4 min-w-[2px] rounded-t bg-rose-400"
-                          style={{
-                            height: `${(s.gateSpeedchat / maxSeries) * 100}%`,
-                            minHeight: s.gateSpeedchat ? 3 : 0,
-                          }}
-                        />
-                        <div
-                          className="w-1/4 min-w-[2px] rounded-t bg-emerald-400"
-                          style={{
-                            height: `${(s.registerComplete / maxSeries) * 100}%`,
-                            minHeight: s.registerComplete ? 3 : 0,
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
+                  <SeriesBarChart series={ana.series} />
                   {/* 日期单独一行：柱子里塞标签在窄屏会互相压住；手机只留首尾 */}
                   <div className="mt-1.5 hidden sm:flex gap-1 text-[9px] text-gray-400">
                     {ana.series.map((s, idx) => (
@@ -4598,13 +4977,27 @@ export default function AdminPage() {
                     内容与处置全部留痕，下架不删记录
                   </span>
                 </div>
-                <button
-                  onClick={() => loadDrift(driftPage)}
-                  disabled={loadingDrift}
-                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
-                >
-                  {loadingDrift ? '刷新中…' : '刷新'}
-                </button>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`text-[11px] ${features.drift ? 'text-gray-500' : 'text-rose-500'}`}
+                    title="关闭后聊天页侧栏入口、个人设置里的开关以及相关接口一起失效"
+                  >
+                    {features.drift ? '功能已开启' : '功能已关闭'}
+                  </span>
+                  <Toggle
+                    on={features.drift}
+                    disabled={featureBusy === 'drift'}
+                    label="漂流瓶功能开关"
+                    onToggle={() => toggleFeature('drift')}
+                  />
+                  <button
+                    onClick={() => loadDrift(driftPage)}
+                    disabled={loadingDrift}
+                    className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                  >
+                    {loadingDrift ? '刷新中…' : '刷新'}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-2 md:grid-cols-5 gap-2">
@@ -4822,13 +5215,27 @@ export default function AdminPage() {
                     匿名但留痕，下架不删记录
                   </span>
                 </div>
-                <button
-                  onClick={() => loadWish(wishPage)}
-                  disabled={loadingWish}
-                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
-                >
-                  {loadingWish ? '刷新中…' : '刷新'}
-                </button>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`text-[11px] ${features.wish ? 'text-gray-500' : 'text-rose-500'}`}
+                    title="关闭后聊天页侧栏入口、个人设置里的开关以及相关接口一起失效"
+                  >
+                    {features.wish ? '功能已开启' : '功能已关闭'}
+                  </span>
+                  <Toggle
+                    on={features.wish}
+                    disabled={featureBusy === 'wish'}
+                    label="许愿墙功能开关"
+                    onToggle={() => toggleFeature('wish')}
+                  />
+                  <button
+                    onClick={() => loadWish(wishPage)}
+                    disabled={loadingWish}
+                    className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                  >
+                    {loadingWish ? '刷新中…' : '刷新'}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
@@ -5052,13 +5459,27 @@ export default function AdminPage() {
                     联系方式默认打码，下架不删记录
                   </span>
                 </div>
-                <button
-                  onClick={() => loadDating(datingPage)}
-                  disabled={loadingDating}
-                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
-                >
-                  {loadingDating ? '刷新中…' : '刷新'}
-                </button>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`text-[11px] ${features.dating ? 'text-gray-500' : 'text-rose-500'}`}
+                    title="关闭后聊天页侧栏入口、个人设置里的开关以及相关接口一起失效"
+                  >
+                    {features.dating ? '功能已开启' : '功能已关闭'}
+                  </span>
+                  <Toggle
+                    on={features.dating}
+                    disabled={featureBusy === 'dating'}
+                    label="同频功能开关"
+                    onToggle={() => toggleFeature('dating')}
+                  />
+                  <button
+                    onClick={() => loadDating(datingPage)}
+                    disabled={loadingDating}
+                    className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                  >
+                    {loadingDating ? '刷新中…' : '刷新'}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
@@ -5681,7 +6102,7 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={() => switchTab('ambient')}
-                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-600 transition hover:border-sky-300 hover:text-sky-600"
+                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-600 transition hover:border-amber-300 hover:text-amber-700"
               >
                 去群聊陪聊
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -5696,8 +6117,8 @@ export default function AdminPage() {
           <div className="space-y-4">
           <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
             <div className="flex items-center gap-3 p-4 border-b border-gray-100">
-              <div className="w-10 h-10 rounded-full bg-sky-50 flex items-center justify-center shrink-0">
-                <MessagesSquare className="w-5 h-5 text-sky-600" />
+              <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center shrink-0">
+                <MessagesSquare className="w-5 h-5 text-amber-600" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -5717,14 +6138,14 @@ export default function AdminPage() {
                   </span>
                 </div>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  几个拟人账号在群里陪聊：没人说话时先开个话题，其他人隔几秒跟着搭两句，聊得热时偶尔插一句，匿名聊天也会用这些口吻兜底。
+                  几个拟人账号在景天大群里陪聊：没人说话时先开个话题，其他人隔几秒跟着搭两句，聊得热时偶尔插一句，匿名聊天也会用这些口吻兜底。其它群不出现。
                 </p>
               </div>
             </div>
 
-            <div className="flex items-start gap-3 p-4 border-b border-gray-100 bg-sky-50/40">
-              <div className="w-9 h-9 rounded-lg bg-white border border-sky-200 flex items-center justify-center shrink-0">
-                <Power className="w-4 h-4 text-sky-600" />
+            <div className="flex items-start gap-3 p-4 border-b border-gray-100 bg-amber-50/40">
+              <div className="w-9 h-9 rounded-lg bg-white border border-amber-200 flex items-center justify-center shrink-0">
+                <Power className="w-4 h-4 text-amber-600" />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-gray-900">陪聊总开关</p>
@@ -5766,8 +6187,8 @@ export default function AdminPage() {
                     }}
                     className={`h-8 w-8 rounded-lg text-xs font-medium tabular-nums transition disabled:cursor-not-allowed ${
                       ambientCount === n
-                        ? 'bg-sky-500 text-white shadow-sm'
-                        : 'border border-gray-200 text-gray-600 hover:border-sky-300 hover:text-sky-600'
+                        ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                        : 'border border-gray-200 text-gray-600 hover:border-amber-300 hover:text-amber-700'
                     }`}
                   >
                     {n}
@@ -5799,8 +6220,8 @@ export default function AdminPage() {
                     }}
                     className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition disabled:cursor-not-allowed ${
                       ambientIdle === m
-                        ? 'bg-sky-500 text-white'
-                        : 'border border-gray-200 text-gray-600 hover:border-sky-300 hover:text-sky-600'
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'border border-gray-200 text-gray-600 hover:border-amber-300 hover:text-amber-700'
                     }`}
                   >
                     {m} 分钟
@@ -5826,7 +6247,7 @@ export default function AdminPage() {
                 </div>
               </div>
               <p className="mt-2 text-[11px] leading-relaxed text-gray-400">
-                只在 7:00-23:00 之间活动；冷场开话题后会有 1-3 个人接着搭话，真人一插话就收住。同一群 10 分钟内最多开一次话题，每群每天 4-12 句，避免刷屏。
+                只在上班时间内、且只在景天大群活动，下班后不再发言；冷场开话题后会有 1-3 个人接着搭话，真人一插话就收住。没人回应时，隔 15-25 分钟换个人设再嗨一次（最多两次）。同一群 10 分钟内最多开一次话题，每群每天 4-12 句，避免刷屏。
               </p>
             </div>
 
@@ -5861,14 +6282,14 @@ export default function AdminPage() {
                       maxLength={PERSONA_NAME_MAX}
                       disabled={!ambientEnabled || savingAmbient}
                       onChange={(e) => touchPersona(i, { name: e.target.value })}
-                      className="w-24 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-800 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                      className="w-24 rounded-lg border border-gray-200 px-2 py-1.5 text-xs text-gray-800 outline-none transition focus:border-amber-400"
                       aria-label={`机器人 ${i + 1} 名称`}
                     />
                     <select
                       value={p.style}
                       disabled={!ambientEnabled || savingAmbient}
                       onChange={(e) => touchPersona(i, { style: e.target.value })}
-                      className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
+                      className="rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-700 outline-none transition focus:border-amber-400"
                       aria-label={`机器人 ${i + 1} 风格`}
                     >
                       {personaStyles.map((s) => (
@@ -5886,7 +6307,7 @@ export default function AdminPage() {
                         checked={p.enabled}
                         disabled={!ambientEnabled || savingAmbient}
                         onChange={(e) => touchPersona(i, { enabled: e.target.checked })}
-                        className="h-3.5 w-3.5 rounded border-gray-300 text-sky-600 focus:ring-sky-300"
+                        className="h-3.5 w-3.5 rounded border-gray-300 text-amber-500 focus:ring-amber-200"
                       />
                       启用
                     </label>
@@ -5916,7 +6337,7 @@ export default function AdminPage() {
                   maxLength={PERSONA_NAME_MAX}
                   disabled={!ambientEnabled || savingAmbient || personaDraft.length >= AMBIENT_COUNT_MAX}
                   placeholder="新机器人名字，如「小满」"
-                  className="w-40 rounded-xl border border-gray-200 px-3 py-1.5 text-xs text-gray-800 outline-none transition placeholder:text-gray-300 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:opacity-50"
+                  className="w-40 rounded-xl border border-gray-200 px-3 py-1.5 text-xs text-gray-800 outline-none transition placeholder:text-gray-300 focus:border-amber-400 disabled:opacity-50"
                 />
                 <button
                   type="button"
@@ -5927,7 +6348,7 @@ export default function AdminPage() {
                     !newPersonaName.trim() ||
                     personaDraft.length >= AMBIENT_COUNT_MAX
                   }
-                  className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:border-sky-300 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-xl border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:border-amber-300 hover:text-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   添加
@@ -5943,7 +6364,7 @@ export default function AdminPage() {
                 type="button"
                 onClick={saveAmbient}
                 disabled={savingAmbient || !ambientDirty}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-sm font-medium text-indigo-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {savingAmbient ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -5956,7 +6377,7 @@ export default function AdminPage() {
                 type="button"
                 onClick={tryAmbientTick}
                 disabled={testingAmbient || savingAmbient || !ambientEnabled}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3.5 py-2 text-sm font-medium text-gray-700 transition hover:border-sky-300 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 px-3.5 py-2 text-sm font-medium text-gray-700 transition hover:border-amber-300 hover:text-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {testingAmbient ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -5971,7 +6392,7 @@ export default function AdminPage() {
               <button
                 type="button"
                 onClick={() => switchTab('bot')}
-                className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 transition hover:text-sky-600"
+                className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-gray-500 transition hover:text-amber-700"
               >
                 去景天小助手
                 <ChevronRight className="w-3.5 h-3.5" />

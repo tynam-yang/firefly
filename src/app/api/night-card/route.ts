@@ -2,7 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { getDailyLine, getNightDateLabel } from '@/lib/night-card';
 import { connection, NextResponse } from 'next/server';
 
-// 归林卡片数据：今日提灯人数 / 消息数 / 当日一句
+// 归林卡片数据：今日来过人数 / 消息数 / 当日一句
 // 只返回聚合数字，不暴露任何用户信息
 export async function GET() {
   // 人数与文案都按当天实时计算：显式声明为动态请求，避免构建期预渲染
@@ -16,7 +16,7 @@ export async function GET() {
       where: { createdAt: { gte: start }, success: true },
       select: { userId: true, user: { select: { isBot: true, deletedAt: true } } },
     }),
-    // 有人昨天登录后一直挂着、今天只发言没重新登录，也要算进「今日提灯」
+    // 有人昨天登录后一直挂着、今天只发言没重新登录，也要算进「今日来过」
     prisma.message.findMany({
       where: { createdAt: { gte: start } },
       select: { senderId: true, sender: { select: { isBot: true, deletedAt: true } } },

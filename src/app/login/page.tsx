@@ -95,7 +95,6 @@ export default function LoginPage() {
               <img src="/icon.svg" alt="景天" width={56} height={56} className="w-full h-full" />
             </div>
             <h1 className="text-2xl text-mist font-medium">欢迎回来</h1>
-            <p className="text-ash text-sm mt-2">登录你的景天账号</p>
             <div className="hairline w-16 mx-auto mt-5" />
           </div>
 

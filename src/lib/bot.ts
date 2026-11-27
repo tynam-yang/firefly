@@ -531,7 +531,7 @@ async function activityReply(at: string, conversationId: string): Promise<string
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const where = { conversationId, createdAt: { gte: start } };
-  const [msgCount, speakerRows, topRows, memberCount] = await Promise.all([
+  const [msgCount, speakerRows, topRows] = await Promise.all([
     prisma.message.count({ where }),
     prisma.message.groupBy({ by: ['senderId'], where }),
     prisma.message.groupBy({
@@ -541,7 +541,6 @@ async function activityReply(at: string, conversationId: string): Promise<string
       orderBy: { _count: { senderId: 'desc' } },
       take: 5,
     }),
-    prisma.groupMember.count({ where: { conversationId } }),
   ]);
   const counts = topRows.map((r) => ({ id: r.senderId, n: r._count._all }));
   let list = '（还没有人发言）';
@@ -557,7 +556,7 @@ async function activityReply(at: string, conversationId: string): Promise<string
   }
   return (
     `${at}📊 今日群活跃度（景天大群）：\n` +
-    `群成员 ${memberCount} 人，今日消息 ${msgCount} 条，${speakerRows.length} 人发言\n\n` +
+    `今日消息 ${msgCount} 条，${speakerRows.length} 人发言\n\n` +
     `今日发言榜：\n${list}`
   );
 }
@@ -732,8 +731,14 @@ function isImplicitCommand(text: string, conversationId: string): boolean {
     return true;
   }
 
-  // 报时 / 下班倒计时
-  if (/^(几点了?|现在几点|报个?时|还有多久下班|几点下班|下班倒计时)$/.test(plain)) return true;
+  // 报时 / 下班倒计时：单独说「下班」也要回一句倒计时
+  if (
+    /^(几点了?|现在几点|报个?时|还有多久下班|几点下班|下班倒计时|下班|下班了|下班啦|我下班了)$/.test(
+      plain,
+    )
+  ) {
+    return true;
+  }
 
   // 功能介绍
   if (/^(你是谁|你能做什么|能做什么|会什么|帮助|help|怎么用)$/.test(plain)) return true;
@@ -920,6 +925,11 @@ export async function buildBotReply(
       `🔥 连续签到 ${profile.streak} 天 · 累计 ${profile.total} 天\n` +
       `直接发「签到」+${CHECK_IN_POINTS} 分，玩成语接龙 / 猜谜语 / 脑筋急转弯也能赚积分～`
     );
+  }
+
+  // 重置密码：机器人不碰账号安全，统一引导找管理员
+  if (/(重置密码|重设密码|改密码|修改密码|找回密码|密码忘了|忘记密码|密码丢了)/.test(t)) {
+    return `${at}密码我没法直接帮你重置，请联系管理员进行重置。`;
   }
 
   // 群内反馈 / 举报：放在打招呼、功能介绍之前，避免被「你好」「功能」等关键词抢先回复

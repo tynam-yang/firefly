@@ -89,7 +89,7 @@ type Rules = {
 
 type Summary = {
   guest: boolean;
-  reason?: 'banned' | 'guest' | 'closed';
+  reason?: 'disabled' | 'banned' | 'guest' | 'closed';
   rules: Rules;
   today?: { wishes: number; helps: number; reports: number };
   unseenReplies?: number;
@@ -691,19 +691,25 @@ export default function WishWallPanel({
           title={
             data.reason === 'banned'
               ? '账号已被封禁，暂时不能许愿或回应。'
-              : data.reason === 'closed'
-                ? '下班了，许愿墙也一起打烊了。'
-                : '注册后就能留下自己的小愿望，也能帮别人一个忙。'
+              : data.reason === 'disabled'
+                ? '许愿墙暂时关闭了，过阵子再来看看。'
+                : data.reason === 'closed'
+                  ? '下班了，许愿墙也一起打烊了。'
+                  : '注册后就能留下自己的小愿望，也能帮别人一个忙。'
           }
           description={
             data.reason === 'banned'
               ? '如有疑问，可以在「反馈」里联系管理员。'
-              : data.reason === 'closed'
-                ? undefined
-                : '游客身份是一次性的，出了问题无从追溯，所以许愿墙只对注册用户开放。'
+              : data.reason === 'disabled'
+                ? '已经许下的愿望都还在，重新开启后可以继续回应。'
+                : data.reason === 'closed'
+                  ? undefined
+                  : '游客身份是一次性的，出了问题无从追溯，所以许愿墙只对注册用户开放。'
           }
           href={
-            data.reason === 'banned' || data.reason === 'closed' ? undefined : '/register?from=wish'
+            data.reason === 'banned' || data.reason === 'disabled' || data.reason === 'closed'
+              ? undefined
+              : '/register?from=wish'
           }
         />
       ) : (

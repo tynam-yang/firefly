@@ -18,7 +18,7 @@ export const MONO =
 
 /** 卡片主文案：人数为 0 / 有消息 / 只是来过，三种说法 */
 export function summaryText(people: number, messages: number): string {
-  if (people === 0) return '今天林子里很安静，明天再来点亮。';
+  if (people === 0) return '今天这里很安静，明天再来坐坐。';
   if (messages > 0) return `今天有 ${messages} 条消息，热闹过一阵。`;
   return `今天有 ${people} 个人来过。`;
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import PasswordInput from '@/components/PasswordInput';
+import IcpFooter from '@/components/IcpFooter';
 import ThemeToggle from '@/components/ThemeToggle';
 
 export default function AdminLoginPage() {
@@ -86,7 +87,6 @@ export default function AdminLoginPage() {
               <img src="/icon.svg" alt="景天" width={56} height={56} className="w-full h-full" />
             </div>
             <h1 className="text-2xl text-mist font-medium">景天管理后台</h1>
-            <p className="text-ash text-sm mt-2">请输入管理员密码和验证码</p>
             <div className="hairline w-16 mx-auto mt-5" />
           </div>
 
@@ -151,6 +151,9 @@ export default function AdminLoginPage() {
             </Link>
           </div>
         </div>
+      </div>
+      <div className="absolute bottom-5 left-0 right-0 text-center z-10">
+        <IcpFooter />
       </div>
     </div>
   );

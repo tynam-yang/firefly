@@ -11,6 +11,8 @@ export async function GET(req: NextRequest) {
       type: 'group',
       isPublic: true,
       deletedAt: null,
+      // 被封禁的群不再出现在发现群列表里
+      banned: false,
       name: { contains: query },
     },
     include: {

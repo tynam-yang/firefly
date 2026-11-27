@@ -12,7 +12,7 @@ export async function POST() {
     'bot-disabled': '机器人总开关已关闭',
     'ambient-disabled': '陪聊总开关已关闭',
     'count-zero': '启动数量为 0',
-    'quiet-hours': '当前时段不发言（7:00-23:00）',
+    'off-hours': '当前不在上班时间，机器人不发言',
     'no-persona': '没有启用中的人设',
     'no-persona-user': '人设账号创建失败',
   };

@@ -28,7 +28,7 @@ export default function TicketCard({
       ref={svgRef}
       viewBox="0 0 600 800"
       role="img"
-      aria-label={`今日提灯 ${people} 人。${line} ${nextLabel}`}
+      aria-label={`今日来过 ${people} 人。${line} ${nextLabel}`}
       className="block h-full w-full"
     >
       <defs>
@@ -74,7 +74,7 @@ export default function TicketCard({
 
       {/* 上半张 */}
       <text x="82" y="130" fontFamily={MONO} fontSize="10.5" letterSpacing="3" fill={INK_MUTED}>
-        FIREFLY · NIGHT LINE
+        景天 · 夜班车
       </text>
       <text x="518" y="130" textAnchor="end" fontFamily={SERIF} fontSize="16" fill={INK_MUTED}>
         打烊号
@@ -82,7 +82,7 @@ export default function TicketCard({
       <line x1="82" y1="150" x2="518" y2="150" stroke="#C9B79A" strokeOpacity="0.7" />
 
       <text x="82" y="182" fontFamily={SANS} fontSize="12" letterSpacing="3" fill={INK_MUTED}>
-        今日提灯
+        今日来过
       </text>
       <text x="518" y="182" textAnchor="end" fontFamily={MONO} fontSize="11.5" fill={INK_MUTED}>
         {dateLabel}

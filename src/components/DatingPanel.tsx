@@ -399,7 +399,7 @@ export default function DatingPanel({
   const [loading, setLoading] = useState(true);
   // 游客 / 封禁 / 下班：接口回 guest 标记，大厅整块换成注册提示
   const [gate, setGate] = useState<{
-    reason: 'banned' | 'guest' | 'closed';
+    reason: 'disabled' | 'banned' | 'guest' | 'closed';
     error: string;
   } | null>(null);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -428,6 +428,9 @@ export default function DatingPanel({
   // 留言
   const [commentText, setCommentText] = useState('');
   const [commenting, setCommenting] = useState(false);
+  // 输入法拼写中：拼音没选字时回车是上屏，不能当成发送留言
+  const commentComposingRef = useRef(false);
+  const commentCompositionEndAt = useRef(0);
 
   // 举报：点开弹窗选类型（补充说明选填），提交后按钮变灰
   const [reportOpen, setReportOpen] = useState(false);
@@ -958,16 +961,20 @@ export default function DatingPanel({
         title={
           gate.reason === 'banned'
             ? '账号已被封禁，暂时不能查看或发布资料。'
-            : gate.reason === 'closed'
-              ? '下班了，这里也一起打烊了。'
-              : '注册后就能发布资料、给心仪的人留言。'
+            : gate.reason === 'disabled'
+              ? '同频暂时关闭了，过阵子再来看看。'
+              : gate.reason === 'closed'
+                ? '下班了，这里也一起打烊了。'
+                : '注册后就能发布资料、给心仪的人留言。'
         }
         description={
           gate.reason === 'banned'
             ? '如有疑问，可以在「反馈」里联系管理员。'
-            : gate.reason === 'closed'
-              ? undefined
-              : '游客身份是一次性的，出了问题无从追溯，所以这里只对注册用户开放。'
+            : gate.reason === 'disabled'
+              ? '已发布的资料都还在，重新开启后会继续展示。'
+              : gate.reason === 'closed'
+                ? undefined
+                : '游客身份是一次性的，出了问题无从追溯，所以这里只对注册用户开放。'
         }
         href={gate.reason === 'guest' ? '/register?from=dating' : undefined}
       />
@@ -1450,7 +1457,23 @@ export default function DatingPanel({
                   <input
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
+                    onCompositionStart={() => {
+                      commentComposingRef.current = true;
+                    }}
+                    onCompositionEnd={() => {
+                      commentComposingRef.current = false;
+                      commentCompositionEndAt.current = Date.now();
+                    }}
                     onKeyDown={(e) => {
+                      // 拼音没上屏时，这一下回车归输入法；Safari 会先结束拼写再派发回车，用时间窗兜底
+                      if (
+                        commentComposingRef.current ||
+                        e.nativeEvent.isComposing ||
+                        e.keyCode === 229 ||
+                        Date.now() - commentCompositionEndAt.current < 100
+                      ) {
+                        return;
+                      }
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         submitComment();

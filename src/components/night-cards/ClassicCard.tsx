@@ -1,6 +1,6 @@
 'use client';
 
-// 模板一「提灯」：最初的墨绿底 + 大号暖黄数字，左侧对齐，信息密度最高。
+// 模板一「墨绿」：最初的墨绿底 + 大号暖黄数字，左侧对齐，信息密度最高。
 
 import { SANS, SERIF, splitQuote, summaryText, type NightCardData } from './shared';
 
@@ -40,7 +40,7 @@ export default function ClassicCard({
       ref={svgRef}
       viewBox="0 0 600 800"
       role="img"
-      aria-label={`今日提灯 ${people} 人。${line} ${nextLabel}`}
+      aria-label={`今日来过 ${people} 人。${line} ${nextLabel}`}
       className="block h-full w-full"
     >
       <defs>
@@ -79,14 +79,14 @@ export default function ClassicCard({
         fill="#CBD8CE"
         opacity="0.68"
       >
-        FIREFLY
+        景天
       </text>
       <text x="550" y="59" textAnchor="end" fontFamily={SANS} fontSize="15" fill={MUTED}>
         {dateLabel}
       </text>
       <line x1="50" y1="90" x2="550" y2="90" stroke={TEXT} strokeOpacity="0.08" />
 
-      {/* 今日提灯 */}
+      {/* 今日来过 */}
       <text
         x="50"
         y="146"
@@ -96,7 +96,7 @@ export default function ClassicCard({
         fill={ACCENT}
         opacity="0.92"
       >
-        今日提灯
+        今日来过
       </text>
       <text x="50" y="268" fontFamily={SERIF} fontSize="108" fill={ACCENT}>
         {people}

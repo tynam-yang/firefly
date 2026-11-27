@@ -16,7 +16,12 @@ import {
   checkSensitiveLink,
   moderateText,
 } from './moderation';
-import { featureRejected, featureUser, type FeatureGuard } from './feature-access';
+import {
+  featureRejected,
+  featureUser,
+  type FeatureGuard,
+  type FeatureReason,
+} from './feature-access';
 
 export const DRIFT = {
   /** 正文长度（按字符数，不是字节）：一个字也能投，只要不是空的 */
@@ -59,7 +64,7 @@ export type DriftGuard = FeatureGuard;
 /** 项目未开启 strictNullChecks，联合类型靠 ok 收窄不生效，这里用显式守卫 */
 export function driftRejected(
   guard: DriftGuard,
-): guard is { ok: false; error: string; status: number; reason: 'banned' | 'guest' | 'closed' } {
+): guard is { ok: false; error: string; status: number; reason: FeatureReason } {
   return !guard.ok;
 }
 
@@ -68,7 +73,7 @@ export function driftRejected(
  * 游客身份是一次性的，出了问题无从追溯，所以写与捞都只对注册用户开放。
  */
 export async function driftUser(): Promise<DriftGuard> {
-  const guard = await featureUser();
+  const guard = await featureUser('drift');
   // 访客提示换成漂流瓶自己的说法，比通用文案更具体
   if (featureRejected(guard) && guard.reason === 'guest') {
     return { ...guard, error: '漂流瓶仅对注册用户开放，注册后即可投瓶与捞瓶' };

@@ -81,7 +81,7 @@ export default function ForgotPage() {
           <p className="text-sm text-mist-2/85 leading-relaxed">
             手机号与真实姓名匹配，
             <br />
-            即可重新登录。
+            即可重置密码。
           </p>
           <p className="mt-auto text-[11px] tracking-[0.24em] text-ash/70 uppercase pt-10">
             Firefly · 景天

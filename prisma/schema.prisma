@@ -408,6 +408,16 @@ model SystemConfig {
   updatedAt DateTime @updatedAt
 }
 
+// 功能总开关：单行配置，默认全开。关掉后聊天页入口、个人设置里的开关
+// 以及对应接口一起失效，管理员在后台对应页面直接切换。
+model FeatureConfig {
+  id        String   @id @default("features")
+  drift     Boolean  @default(true) // 漂流瓶
+  wish      Boolean  @default(true) // 许愿墙
+  dating    Boolean  @default(true) // 同频
+  updatedAt DateTime @updatedAt
+}
+
 // 机器人设置：单行配置，默认全部开启，管理员在后台分别控制
 model BotConfig {
   id           String   @id @default("bot")

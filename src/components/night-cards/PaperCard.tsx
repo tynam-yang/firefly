@@ -27,7 +27,7 @@ export default function PaperCard({
       ref={svgRef}
       viewBox="0 0 600 800"
       role="img"
-      aria-label={`今日提灯 ${people} 人。${line} ${nextLabel}`}
+      aria-label={`今日来过 ${people} 人。${line} ${nextLabel}`}
       className="block h-full w-full"
     >
       <defs>
@@ -54,7 +54,7 @@ export default function PaperCard({
 
       {/* 页眉 */}
       <text x="64" y="86" fontFamily={SANS} fontSize="14" letterSpacing="4" fill="#8C7A5E">
-        今日提灯
+        今日来过
       </text>
       <text x="536" y="86" textAnchor="end" fontFamily={SANS} fontSize="13" fill={INK_MUTED}>
         {dateLabel}

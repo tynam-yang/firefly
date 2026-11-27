@@ -143,8 +143,6 @@ export default function RegisterPage() {
           <h1 className="text-3xl text-mist font-medium">创建账号</h1>
           <div className="hairline w-16" />
           <p className="text-sm text-mist-2/85 leading-relaxed">
-            注册后你的身份将被保存，
-            <br />
             手机号 + 真实姓名即可找回密码。
           </p>
           <p className="mt-auto text-[11px] tracking-[0.24em] text-ash/70 uppercase pt-10">
@@ -161,7 +159,6 @@ export default function RegisterPage() {
               <img src="/icon.svg" alt="景天" width={48} height={48} className="w-full h-full" />
             </div>
             <h1 className="text-xl text-mist font-medium">创建账号</h1>
-            <p className="text-ash text-sm mt-1">注册后你的身份将被保存</p>
           </div>
 
           <form onSubmit={handleRegister} noValidate className="space-y-4">

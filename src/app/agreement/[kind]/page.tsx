@@ -124,9 +124,6 @@ async function AgreementArticle({ params }: { params: Promise<{ kind: string }> 
           <Clock3 className="h-3.5 w-3.5" strokeWidth={1.8} />
           约 {minutes} 分钟读完
         </span>
-        <span className="ml-auto hidden text-[11px] sm:inline">
-          历史版本永久保留，可在后台查阅
-        </span>
       </div>
 
       {/* 目录：短文档不显示，避免占掉首屏 */}

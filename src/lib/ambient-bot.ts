@@ -8,6 +8,8 @@
 import { prisma } from './prisma';
 import { AMBIENT_MAX_COUNT, getBotSettings, type BotSettings } from './bot-settings';
 import { publish } from './realtime';
+import { isWorkingHours } from './work-hours';
+import { PUBLIC_GROUP_ID } from './bot';
 import {
   ambientBanter,
   ambientEcho,
@@ -18,9 +20,8 @@ import {
 
 const TICK_MS = 60_000;
 const START_DELAY_MS = 15_000;
-// 只在有人可能看群的时间段活动，深夜不吵人
-const ACTIVE_FROM_HOUR = 7;
-const ACTIVE_TO_HOUR = 23;
+// 只在上班时间内活动：下班后不再发任何消息，不在深夜吵人
+// 具体时段由 work-hours 统一判断（含周末与法定节假日），与站内其它功能保持一致
 // 同一群两次机器人发言的最小间隔
 const COOLDOWN_MS = 10 * 60_000;
 // 「热闹」判定：最近 10 分钟真人消息数
@@ -30,6 +31,10 @@ const BUSY_MIN_HUMAN = 4;
 const BUSY_CHANCE = 0.12;
 // 上一条已经是机器人时，至少隔这么久才允许再开口
 const BOT_MONOLOGUE_GAP_MS = 2 * 60 * 60_000;
+// 冷场开了话题、还是没人回应时，隔一段时间换个人设再「嗨」一下：
+// 第一次 15-25 分钟，之后逐次拉长，最多补 2 次，之后交给 2 小时那条规则兜底
+const NUDGE_FIRST_MS = { min: 15 * 60_000, max: 25 * 60_000 };
+const NUDGE_MAX = 2;
 // 每群每日发言上限：人越多允许越多
 const DAILY_CAP_MIN = 4;
 const DAILY_CAP_MAX = 12;
@@ -70,6 +75,8 @@ type AmbientState = {
   joined: Set<string>;
   // 每群正在进行的「搭话」流程还剩几步，避免同一个群叠好几条链
   banter: Map<string, number>;
+  // 每群已经安排过的「无人回应再嗨」次数，防止一整天反复追问
+  nudges: Map<string, number>;
   running?: boolean;
 };
 
@@ -77,13 +84,19 @@ const globalScope = globalThis as unknown as { __fireflyAmbient?: AmbientState }
 
 function state(): AmbientState {
   if (!globalScope.__fireflyAmbient) {
-    globalScope.__fireflyAmbient = { recent: new Map(), joined: new Set(), banter: new Map() };
+    globalScope.__fireflyAmbient = {
+      recent: new Map(),
+      joined: new Set(),
+      banter: new Map(),
+      nudges: new Map(),
+    };
   }
   const s = globalScope.__fireflyAmbient;
   // dev 热更新会沿用旧的全局对象，缺字段时补上，别让新逻辑读到 undefined
   s.recent ??= new Map();
   s.joined ??= new Set();
   s.banter ??= new Map();
+  s.nudges ??= new Map();
   return s;
 }
 
@@ -236,6 +249,9 @@ async function maybeSpeak(
     : Number.POSITIVE_INFINITY;
   const idleMs = settings.ambientIdleMinutes * 60_000;
 
+  // 真人刚说过话：这轮冷场结束了，把「再嗨」的次数清零，下次冷场重新算
+  if (humanGap < idleMs) state().nudges.delete(conversationId);
+
   let text: string | null = null;
   // 说话的人和说话的口吻必须是同一个，否则会「用吃货的词配老周的名字」
   let speaker: AmbientPersona | null = null;
@@ -385,10 +401,10 @@ async function runBanterStep(
   const settings = await getBotSettings();
   if (!settings.enabled || !settings.ambientEnabled || settings.ambientCount <= 0) return;
 
-  const now = new Date();
-  const hour = now.getHours();
-  if (hour < ACTIVE_FROM_HOUR || hour >= ACTIVE_TO_HOUR) return;
+  // 到点时已经下班了就不再说话
+  if (!isWorkingHours()) return;
 
+  const now = new Date();
   const last = await prisma.message.findFirst({
     where: { conversationId },
     orderBy: { createdAt: 'desc' },
@@ -407,6 +423,58 @@ async function runBanterStep(
 
   const text = ambientBanter(speaker.style, last.content ?? '', role, recentLines(conversationId));
   await postAmbientLine(conversationId, personas, speaker, text);
+}
+
+/**
+ * 冷场开了话题、还是没人回应时，隔一段时间换个人设再「嗨」一下。
+ * 只排时间不立即发：到点会重新确认还在上班、开关没关、仍没人接话、没超每日上限。
+ */
+function scheduleNudge(conversationId: string, personas: AmbientPersona[], attempt = 1) {
+  if (attempt > NUDGE_MAX || !personas.length) return;
+  // 第二次开始间隔拉长，避免一直追问
+  const delay = randomBetween(NUDGE_FIRST_MS.min, NUDGE_FIRST_MS.max) * attempt;
+  const timer = setTimeout(() => {
+    void runNudge(conversationId, personas, attempt).catch(() => {});
+  }, delay);
+  (timer as unknown as { unref?: () => void }).unref?.();
+}
+
+async function runNudge(conversationId: string, personas: AmbientPersona[], attempt: number) {
+  const settings = await getBotSettings();
+  if (!settings.enabled || !settings.ambientEnabled) return;
+  if (!isWorkingHours()) return;
+
+  const now = new Date();
+  const last = await prisma.message.findFirst({
+    where: { conversationId },
+    orderBy: { createdAt: 'desc' },
+    select: { content: true, senderId: true, sender: { select: { isBot: true } } },
+  });
+  // 有人接话了，这轮冷场就算过去了，不再追问
+  if (!last || !last.sender.isBot) {
+    state().nudges.delete(conversationId);
+    return;
+  }
+
+  const personaIds = personas.map((p) => p.userId);
+  const sentToday = await prisma.message.count({
+    where: { conversationId, senderId: { in: personaIds }, createdAt: { gte: dayStart(now) } },
+  });
+  if (sentToday >= dailyCap(personas)) return;
+
+  // 换个人设开口，别让同一个人一直自说自话
+  const speaker = choosePersona(personas, last.senderId);
+  await postAmbientLine(
+    conversationId,
+    personas,
+    speaker,
+    coldOpener(speaker.style, now, recentLines(conversationId)),
+  );
+  const s = state();
+  s.nudges.set(conversationId, attempt);
+
+  // 还是没人理，隔更久再试最后一次
+  if (attempt < NUDGE_MAX) scheduleNudge(conversationId, personas, attempt + 1);
 }
 
 export type AmbientTickResult = {
@@ -429,9 +497,9 @@ export async function runAmbientTick(now: Date = new Date()): Promise<AmbientTic
   const count = Math.min(AMBIENT_MAX_COUNT, settings.ambientCount);
   if (count <= 0) return { scanned: 0, sent: 0, reason: 'count-zero' };
 
-  const hour = now.getHours();
-  if (hour < ACTIVE_FROM_HOUR || hour >= ACTIVE_TO_HOUR) {
-    return { scanned: 0, sent: 0, reason: 'quiet-hours' };
+  // 下班后不再发言：上班时间由 work-hours 统一判断（含周末与节假日）
+  if (!isWorkingHours()) {
+    return { scanned: 0, sent: 0, reason: 'off-hours' };
   }
 
   await ensureDefaultPersonas();
@@ -445,14 +513,14 @@ export async function runAmbientTick(now: Date = new Date()): Promise<AmbientTic
   const personas = await resolvePersonaUsers(rows);
   if (!personas.length) return { scanned: 0, sent: 0, reason: 'no-persona-user' };
 
-  // 只在公开群里活动：成员自己建的小群不应该突然冒出陌生人
+  // 只在景天大群活动：其它群不再冒出陪聊机器人
   const groups = await prisma.conversation.findMany({
-    where: { type: 'group', deletedAt: null, banned: false, isPublic: true },
+    where: { id: PUBLIC_GROUP_ID, type: 'group', deletedAt: null, banned: false },
     select: {
       id: true,
       members: { select: { userId: true, user: { select: { isBot: true } } } },
     },
-    take: 100,
+    take: 1,
   });
 
   let sent = 0;
@@ -464,8 +532,12 @@ export async function runAmbientTick(now: Date = new Date()): Promise<AmbientTic
       const said = await maybeSpeak(group.id, personas, settings, now);
       if (!said) continue;
       sent += 1;
-      // 冷场开的话题，接着让几个人附和两句，别让那句话孤零零挂着
-      if (said.cold && scheduleBanter(group.id, personas, said)) banter += 1;
+      if (said.cold) {
+        // 冷场开的话题，接着让几个人附和两句，别让那句话孤零零挂着
+        if (scheduleBanter(group.id, personas, said)) banter += 1;
+        // 连附和都没人接：隔 15-25 分钟换个人设再嗨一次，最多两次
+        scheduleNudge(group.id, personas, 1);
+      }
     } catch {
       // 单个群出错不影响其他群
     }

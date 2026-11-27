@@ -62,7 +62,7 @@ type FishedBottle = {
 
 type Summary = {
   guest: boolean;
-  reason?: 'banned' | 'guest' | 'closed';
+  reason?: 'disabled' | 'banned' | 'guest' | 'closed';
   rules: { minLength: number; maxLength: number; dailyThrows: number; dailyFishes: number };
   today?: { thrown: number; fished: number; reports: number };
   unseenReplies?: number;
@@ -508,19 +508,25 @@ export default function DriftBottlePanel({
               title={
                 data.reason === 'banned'
                   ? '账号已被封禁，暂时不能投瓶或捞瓶。'
-                  : data.reason === 'closed'
-                    ? '下班了，漂流瓶也一起打烊了。'
-                    : '注册后就能投瓶、捞瓶、收陌生人的回信。'
+                  : data.reason === 'disabled'
+                    ? '漂流瓶暂时关闭了，过阵子再来看看。'
+                    : data.reason === 'closed'
+                      ? '下班了，漂流瓶也一起打烊了。'
+                      : '注册后就能投瓶、捞瓶、收陌生人的回信。'
               }
               description={
                 data.reason === 'banned'
                   ? '如有疑问，可以在「反馈」里联系管理员。'
-                  : data.reason === 'closed'
-                    ? undefined
-                    : '游客身份是一次性的，出了问题无从追溯，所以漂流瓶只对注册用户开放。'
+                  : data.reason === 'disabled'
+                    ? '已投入的瓶子都还在，重新开启后可以继续捞。'
+                    : data.reason === 'closed'
+                      ? undefined
+                      : '游客身份是一次性的，出了问题无从追溯，所以漂流瓶只对注册用户开放。'
               }
               href={
-                data.reason === 'banned' || data.reason === 'closed'
+                data.reason === 'banned' ||
+                data.reason === 'disabled' ||
+                data.reason === 'closed'
                   ? undefined
                   : '/register?from=bottle'
               }

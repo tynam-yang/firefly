@@ -10,7 +10,13 @@
 
 import { prisma } from './prisma';
 import { checkBareSensitive, checkPolitical, checkSensitiveLink, moderateText } from './moderation';
-import { featureRejected, featureUser, todayStart, type FeatureGuard } from './feature-access';
+import {
+  featureRejected,
+  featureUser,
+  todayStart,
+  type FeatureGuard,
+  type FeatureReason,
+} from './feature-access';
 
 export const WISH = {
   /** 正文长度（按字符数，不是字节）：不限下限，写一个字也能发 */
@@ -77,13 +83,13 @@ export type WishGuard = FeatureGuard;
 /** 显式守卫，避免 strictNullChecks 关闭时收窄失效 */
 export function wishRejected(
   guard: WishGuard,
-): guard is { ok: false; error: string; status: number; reason: 'banned' | 'guest' | 'closed' } {
+): guard is { ok: false; error: string; status: number; reason: FeatureReason } {
   return !guard.ok;
 }
 
 /** 许愿墙的使用资格：与漂流瓶完全一致（注册 + 未封禁 + 上班时间） */
 export async function wishUser(): Promise<WishGuard> {
-  const guard = await featureUser();
+  const guard = await featureUser('wish');
   if (featureRejected(guard) && guard.reason === 'guest') {
     return { ...guard, error: '许愿墙仅对注册用户开放，注册后即可许愿与回应' };
   }

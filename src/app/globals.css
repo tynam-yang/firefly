@@ -1099,6 +1099,22 @@ html[data-theme='light'] .auth-check__box {
   border-color: rgba(24, 43, 33, 0.22);
 }
 
+/* 协议同意行不套外框：整行与正文同底色，只剩勾选框本身；
+   放在主题覆盖之后，不然浅色主题的边框又会盖回来 */
+.auth-check--agree,
+html[data-theme='light'] .auth-check--agree,
+.auth-check--agree[data-invalid='true'] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.auth-check--agree:hover,
+html[data-theme='light'] .auth-check--agree:hover {
+  border: 0;
+  background: transparent;
+}
+
 .auth-input {
   width: 100%;
   padding: 0.75rem 1rem;
@@ -4426,6 +4442,7 @@ html[data-theme='light'] .ff-sea__dock {
   background:
     radial-gradient(420px 240px at 6% -10%, rgba(242, 193, 78, 0.11), transparent 70%),
     linear-gradient(180deg, var(--panel) 0%, var(--night-800) 100%);
+  transition: width 220ms var(--ff-ease-out), flex-basis 220ms var(--ff-ease-out);
 }
 html[data-theme='light'] .ff-admin__side {
   border-right-color: rgba(24, 43, 33, 0.1);
@@ -4473,6 +4490,70 @@ html[data-theme='light'] .ff-admin__side {
   color: var(--ash);
 }
 .ff-admin__brand-close:hover { background: var(--panel-2); color: var(--mist); }
+
+/* 宽屏侧栏收起 / 展开：只留图标条，鼠标悬停靠 title 提示名称 */
+.ff-admin__side-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: 8px;
+  color: var(--ash);
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.ff-admin__side-toggle:hover { background: var(--panel-2); color: var(--mist); }
+
+@media (min-width: 1024px) {
+  .ff-admin__side-toggle { display: inline-flex; }
+
+  .ff-admin__side[data-collapsed='true'] {
+    flex-basis: 72px;
+    width: 72px;
+  }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__brand {
+    justify-content: center;
+    gap: 0;
+    padding: 18px 0 12px;
+  }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__brand > div,
+  .ff-admin__side[data-collapsed='true'] .ff-admin__brand-close {
+    display: none;
+  }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__side-toggle {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    margin-left: 0;
+    width: 22px;
+    height: 22px;
+  }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__nav {
+    padding: 4px 10px 16px;
+  }
+  /* 收起后不分层级：隐藏分组标题，全部子项直接铺开 */
+  .ff-admin__side[data-collapsed='true'] .ff-admin__group-btn { display: none; }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__sub { grid-template-rows: 1fr; }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__sub-inner { padding: 2px 0; }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__group + .ff-admin__group { margin-top: 8px; }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__item {
+    justify-content: center;
+    padding: 9px 0;
+  }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__item > span { display: none; }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__item::before { left: 2px; }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__side-foot {
+    flex-direction: column;
+    padding: 10px 0 12px;
+  }
+  .ff-admin__side[data-collapsed='true'] .ff-admin__logout {
+    flex: 0 0 auto;
+    width: 34px;
+    gap: 0;
+    font-size: 0;
+  }
+}
 
 .ff-admin__nav {
   flex: 1;
@@ -4690,17 +4771,41 @@ html[data-theme='light'] .ff-admin__top {
 }
 /* 键盘焦点统一给一圈暖色描边，鼠标点击不出现；
    输入框/下拉/文本域本身已有边框与 focus:ring，再叠 outline 会在亮色下
-   现出一圈深色（--flame 亮色为深棕），看着像黑边框，这里一律不叠加。 */
+   现出一圈深色（--flame 亮色为深棕），看着像黑边框，这里一律不叠加。
+   描边完全跟随元素自身的圆角：早先这里写死 border-radius: 6px，会把
+   rounded-xl 的输入框在聚焦瞬间改成近直角，看上去就是一圈方形黄框。 */
 .ff-admin__content :focus-visible {
   outline: 2px solid rgba(242, 193, 78, 0.5);
   outline-offset: 2px;
-  border-radius: 6px;
 }
 .ff-admin__content :focus-visible:where(input, select, textarea) {
   outline: none;
 }
 .ff-admin__content table { border-collapse: collapse; }
 .ff-admin__content ::selection { background: rgba(242, 193, 78, 0.32); }
+
+/* 图表 hover 提示：fixed 跟着指针，不受卡片/滚动区裁剪。
+   深色主题下比卡片（--panel）略亮一点才浮得起来，浅色主题下用近黑对比白卡。 */
+.ff-charttip {
+  position: fixed;
+  z-index: 70;
+  min-width: 136px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--hair-strong);
+  background: #1b2a21;
+  color: #f4f8f3;
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+}
+html[data-theme='light'] .ff-charttip {
+  background: #1f2937;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  box-shadow: 0 14px 30px rgba(17, 24, 39, 0.24);
+}
 
 .ff-admin__scrim { display: none; }
 
