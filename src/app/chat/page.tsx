@@ -575,9 +575,6 @@ export default function ChatPage() {
   // 相亲区：面板开关 + 待处理的申请数
   const [showDating, setShowDating] = useState(false);
   const [datingUnseen, setDatingUnseen] = useState(0);
-  // 三个大厅面板会占满右侧区域、把聊天区整体卸载。
-  // 返回聊天时消息容器是重新挂载的（scrollTop 归零），需要重新贴底，否则会停在最早一页。
-  const chatViewVisible = !showDrift && !showWish && !showDating;
   // 黑名单管理弹窗
   const [showBlacklistModal, setShowBlacklistModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -615,8 +612,6 @@ export default function ChatPage() {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesContentRef = useRef<HTMLDivElement>(null);
   const isAtBottomRef = useRef(true);
-  // 当前 messages 状态属于哪个会话：切回聊天时据此判断能否安全补拉最新消息
-  const messagesConvIdRef = useRef<string | null>(null);
   const loadingOlderRef = useRef(false);
   // 内容被程序性替换（切会话/轮询/翻页）后，浏览器滚动锚定会派发 scroll 事件，
   // 这段时间内的滚动不应被当成“用户上翻”，否则自动贴底会失效
@@ -941,7 +936,6 @@ export default function ChatPage() {
       if (res.ok) {
         const data: MessageWithSender[] = await res.json();
         markProgrammaticUpdate();
-        messagesConvIdRef.current = convId;
         setMessages(data);
         setHasMore(data.length >= MESSAGE_PAGE_SIZE);
         // 首次进入即停留在最新消息处 → 视为整会话已读
@@ -1159,32 +1153,6 @@ export default function ChatPage() {
     setShowJumpLatest(false);
     setShowAnnouncement(false);
   }, [activeConv?.id]);
-
-  // 从漂流瓶 / 许愿墙 / 相亲区返回聊天：聊天区是重新挂载的，
-  // 新容器 scrollTop 为 0，若此时没有新消息进来就不会触发贴底，于是停在最早一页。
-  // 这里重新贴底，并补拉一次最新消息（WS 断线期间可能漏事件）。
-  const prevChatVisibleRef = useRef(chatViewVisible);
-  useLayoutEffect(() => {
-    const wasVisible = prevChatVisibleRef.current;
-    prevChatVisibleRef.current = chatViewVisible;
-    // 只有「面板 → 聊天」这一次切换需要处理；普通会话互切仍走原来的逻辑
-    if (!chatViewVisible || wasVisible) return;
-    const convId = activeConv?.id;
-    if (!convId) return;
-    isAtBottomRef.current = true;
-    markProgrammaticUpdate();
-    scrollMessagesToBottom();
-    // 挂载当帧容器高度尚未定型（图片/公告等），再补两帧确保停在最新一条
-    const raf1 = window.requestAnimationFrame(scrollMessagesToBottom);
-    const raf2 = window.requestAnimationFrame(() => window.requestAnimationFrame(scrollMessagesToBottom));
-    // 仅当内存里的消息确实属于当前会话时才补拉，避免把上一个会话的消息混进来
-    if (messagesConvIdRef.current === convId) void refreshLatestMessages(convId);
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      window.cancelAnimationFrame(raf2);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatViewVisible, activeConv?.id]);
 
   // 仅在用户位于底部时自动滚动，查看历史记录时保持当前位置
   useEffect(() => {
@@ -2776,7 +2744,7 @@ export default function ChatPage() {
           />
         )}
 
-        {chatViewVisible && (
+        {!showDrift && !showWish && !showDating && (
         <>
         {/* 顶部 */}
         <header className="h-14 md:h-16 bg-white border-b border-gray-100 px-3 md:px-6 flex items-center justify-between gap-2 flex-shrink-0">

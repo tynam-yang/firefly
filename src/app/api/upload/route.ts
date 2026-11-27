@@ -64,20 +64,6 @@ export async function POST(req: NextRequest) {
     // 色情图片：直接封禁账号与关联 IP
     const scan = await scanImageForNsfw(data);
     if (scan.flagged) {
-      // 先留证再拦截：把被拦原图写进隔离目录（blocked/），后台才能复核是否误判。
-      // 存盘失败不影响拦截本身，imageUrl 留空即可。
-      let evidenceUrl: string | null = null;
-      try {
-        const relDir = uploadRelDir('blocked');
-        const dir = uploadAbsDir(relDir);
-        await mkdir(dir, { recursive: true });
-        const name = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-        await writeFile(path.join(dir, name), data);
-        evidenceUrl = uploadUrl(relDir, name);
-      } catch {
-        evidenceUrl = null;
-      }
-
       await prisma.user
         .update({ where: { id: user.id }, data: { banned: true, bannedUntil: null } })
         .catch(() => {});
@@ -93,7 +79,6 @@ export async function POST(req: NextRequest) {
             senderName: user.name,
             content: `[色情图片已拦截] 肤色占比 ${(scan.score * 100).toFixed(1)}%`,
             severity: 'extreme',
-            imageUrl: evidenceUrl,
           },
         })
         .catch(() => {});

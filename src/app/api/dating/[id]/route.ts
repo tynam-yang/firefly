@@ -87,7 +87,6 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     where: { id },
     data: {
       name: input.name,
-      avatarUrl: input.avatarUrl,
       gender: input.gender,
       birthMonth: input.birthMonth,
       hometown: input.hometown,

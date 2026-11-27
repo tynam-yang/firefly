@@ -319,8 +319,6 @@ function groupReplies(rows: ReplyRow[]): Map<string, ReplyRow[]> {
 
 /**
  * 大厅里能看到的愿望的过滤条件：
- * 显示中（open）和作者已标记实现的（done）都留在墙上——实现是被别人帮着实现的，
- * 那句「谢谢」和后来人的回应都还有意义。
  * 排除隐藏的、下架的、过期的、作者被封禁或注销的、以及与自己有拉黑关系的。
  * 单拎出来是因为分页查询和总数统计必须用同一套条件，否则「还有 N 条」会对不上。
  *
@@ -442,7 +440,6 @@ export async function myWishes(userId: number) {
     select: { id: true, wishId: true, content: true, createdAt: true },
   });
   const replyMap = groupReplies(replies);
-
   return wishes.map((w) => ({
     id: w.id,
     content: w.content,

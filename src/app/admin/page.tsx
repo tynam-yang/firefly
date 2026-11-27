@@ -1,11 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { LucideIcon } from 'lucide-react';
 import {
-  Menu,
-  LayoutDashboard,
   LogOut,
   Users,
   UserCheck,
@@ -49,7 +46,6 @@ import {
   TrendingUp,
   AlertTriangle,
   HeartHandshake,
-  Heart,
   ScrollText,
   RotateCcw,
   Eye,
@@ -61,87 +57,8 @@ import { renderMarkdown } from '@/lib/markdown';
 import { AGREEMENT_META } from '@/lib/agreement-meta';
 import { validatePassword } from '@/lib/validate';
 import ThemeToggle from '@/components/ThemeToggle';
-import SystemToast, { type ToastItem, type ToastKind } from '@/components/SystemToast';
-import TodayBoard, { type TodaySnapshot } from '@/components/admin/TodayBoard';
 
 const PAGE_SIZE = 20;
-
-// 后台所有可切换的页面：左侧导航按业务分组，一组一级、组内二级
-type AdminTab =
-  | 'overview'
-  | 'users'
-  | 'messages'
-  | 'feedback'
-  | 'reports'
-  | 'drift'
-  | 'wish'
-  | 'dating'
-  | 'words'
-  | 'analytics'
-  | 'bot'
-  | 'agreement';
-
-type NavItem = { tab: AdminTab; label: string; icon: LucideIcon };
-type NavGroup = { key: string; label: string; items: NavItem[] };
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    key: 'overview',
-    label: '总览',
-    items: [{ tab: 'overview', label: '今日概览', icon: LayoutDashboard }],
-  },
-  {
-    key: 'community',
-    label: '用户与社群',
-    items: [
-      { tab: 'users', label: '用户管理', icon: Users },
-      { tab: 'messages', label: '群消息', icon: MessagesSquare },
-      { tab: 'feedback', label: '反馈建议', icon: LifeBuoy },
-    ],
-  },
-  {
-    key: 'moderation',
-    label: '内容审核',
-    items: [
-      { tab: 'reports', label: '举报处理', icon: Flag },
-      { tab: 'drift', label: '漂流瓶', icon: Waves },
-      { tab: 'wish', label: '许愿墙', icon: HeartHandshake },
-      { tab: 'dating', label: '相亲区', icon: Heart },
-    ],
-  },
-  {
-    key: 'ops',
-    label: '运营',
-    items: [
-      { tab: 'analytics', label: '运营看板', icon: BarChart3 },
-      { tab: 'bot', label: '机器人', icon: Bot },
-    ],
-  },
-  {
-    key: 'system',
-    label: '系统设置',
-    items: [
-      { tab: 'words', label: '屏蔽词', icon: Ban },
-      { tab: 'agreement', label: '协议管理', icon: ScrollText },
-    ],
-  },
-];
-
-// 顶栏标题：进哪个页面就说清在管什么，不用再靠猜
-const PAGE_META: Record<AdminTab, { title: string; subtitle: string }> = {
-  overview: { title: '今日概览', subtitle: '关键数字、风险预警与待处理事项' },
-  users: { title: '用户管理', subtitle: '检索、封禁与登录记录' },
-  messages: { title: '群消息', subtitle: '会话检索、风险预警与公告' },
-  feedback: { title: '反馈建议', subtitle: '用户反馈的处理与回复' },
-  reports: { title: '举报处理', subtitle: '漂流瓶、许愿墙与相亲区的举报汇总' },
-  drift: { title: '漂流瓶', subtitle: '投放与捞取记录，可下架或恢复' },
-  wish: { title: '许愿墙', subtitle: '许愿内容与祝福记录' },
-  dating: { title: '相亲区', subtitle: '资料审核与联系方式申请' },
-  words: { title: '屏蔽词', subtitle: '系统词库与自定义词' },
-  analytics: { title: '运营看板', subtitle: '活跃、漏斗与留存' },
-  bot: { title: '机器人', subtitle: '自动回复与群内提示' },
-  agreement: { title: '协议管理', subtitle: '隐私政策与服务条款的版本' },
-};
 
 // 页码跳转：输入页码后回车或点击跳转
 function PageJump({
@@ -188,6 +105,8 @@ function PageJump({
     </form>
   );
 }
+
+type Notice = { type: 'success' | 'error'; text: string } | null;
 
 // 用户操作菜单：把重置密码、登录日志收进一个下拉按钮，避免操作列过宽
 function UserActionsMenu({
@@ -296,96 +215,12 @@ function Toggle({
   );
 }
 
-// 后台总览：四类维度一次返回（人 / 内容 / 审核 / 互动）
 type Stats = {
-  generatedAt: string;
-  users: {
-    total: number;
-    registered: number;
-    guests: number;
-    bots: number;
-    banned: number;
-    deleted: number;
-    newToday: number;
-    registeredToday: number;
-    newWeek: number;
-    checkinToday: number;
-    gender: { male: number; female: number; unknown: number };
-  };
-  messages: {
-    total: number;
-    today: number;
-    week: number;
-    images: number;
-    privateTotal: number;
-    privateToday: number;
-    groups: number;
-    groupsBanned: number;
-    activeGroupsToday: number;
-    speakersToday: number;
-  };
-  drift: {
-    total: number;
-    pool: number;
-    fished: number;
-    removed: number;
-    todayThrows: number;
-    todayFishes: number;
-    todayReplies: number;
-    todayThreads: number;
-    reportPending: number;
-    fishRate: number | null;
-  };
-  wish: {
-    total: number;
-    open: number;
-    done: number;
-    removed: number;
-    todayWishes: number;
-    todayReplies: number;
-    reportPending: number;
-    doneRate: number | null;
-  };
-  dating: {
-    total: number;
-    open: number;
-    removed: number;
-    todayCreated: number;
-    comments: number;
-    todayComments: number;
-    contactPending: number;
-    contactApproved: number;
-    chatPending: number;
-    reportPending: number;
-    gender: { male: number; female: number; unknown: number };
-  };
-  moderation: {
-    alertsTotal: number;
-    alertsToday: number;
-    alertsPending: number;
-    alertGroups: number;
-    bySeverity: { normal: number; danger: number; extreme: number; political: number };
-    blockedWords: number;
-    ipBans: number;
-    reportsPending: { drift: number; wish: number; dating: number; total: number };
-  };
-  feedback: { total: number; pending: number; today: number };
-  points: { todayGranted: number; totalGranted: number };
-  login: { today: number; todayFailed: number };
-  devices: { name: string; count: number }[];
-  cities: { name: string; count: number }[];
-  hours: number[];
-  trend: {
-    day: string;
-    label: string;
-    messages: number;
-    users: number;
-    guests: number;
-    drift: number;
-    wish: number;
-    alerts: number;
-    newUsers: number;
-  }[];
+  users: number;
+  registered: number;
+  guests: number;
+  groups: number;
+  messages: number;
 };
 
 // 运营看板：只含聚合数字
@@ -471,7 +306,6 @@ type ConvAlert = {
   content: string;
   severity: 'normal' | 'danger' | 'extreme' | 'political';
   senderName: string;
-  imageUrl: string | null;
   createdAt: string;
 };
 
@@ -539,101 +373,6 @@ type WishStats = {
   total: number;
 };
 
-type DatingItem = {
-  id: string;
-  name: string;
-  avatarUrl: string | null;
-  gender: string;
-  birthMonth: string | null;
-  age: number | null;
-  hometown: string | null;
-  residence: string | null;
-  education: string | null;
-  height: number | null;
-  weight: number | null;
-  occupation: string | null;
-  maritalStatus: string | null;
-  intro: string;
-  criteria: string | null;
-  contactVisibility: string;
-  hasContact?: boolean;
-  photoList: string[];
-  status: 'open' | 'removed';
-  createdAt: string;
-  reportCount: number;
-  hiddenAt: string | null;
-  removedAt: string | null;
-  removedReason: string | null;
-  approvedContacts: number;
-  reportTotal: number;
-  commentTotal: number;
-  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
-  reports: { reporterId: number; reason: string; createdAt: string }[];
-  comments: { authorId: number; content: string; createdAt: string }[];
-};
-
-type DatingStats = {
-  open: number;
-  todayCreated: number;
-  pending: number;
-  removed: number;
-  comments: number;
-  contactRequests: number;
-  total: number;
-};
-
-const DATING_GENDER_LABEL: Record<string, string> = {
-  male: '男',
-  female: '女',
-  unknown: '保密',
-};
-
-type ReportTarget = {
-  kind: 'drift' | 'wish' | 'dating';
-  id: string;
-  title: string | null;
-  text: string;
-  extra: string | null;
-  status: string;
-  createdAt: string;
-  hiddenAt: string | null;
-  removedAt: string | null;
-  removedReason: string | null;
-  reportCount: number;
-  pendingCount: number;
-  handledCount: number;
-  latestAt: string;
-  author: { id: number; name: string; phone: string | null; isGuest: boolean; banned: boolean } | null;
-  reports: {
-    id: string;
-    reason: string;
-    status: string;
-    createdAt: string;
-    handledAt: string | null;
-    reporter: { id: number; name: string; isGuest: boolean; banned: boolean } | null;
-  }[];
-};
-
-type ReportStats = { pending: number; drift: number; wish: number; dating: number };
-
-const REPORT_KIND_LABEL: Record<ReportTarget['kind'], string> = {
-  drift: '漂流瓶',
-  wish: '许愿墙',
-  dating: '相亲区',
-};
-
-const REPORT_KIND_TONE: Record<ReportTarget['kind'], string> = {
-  drift: 'bg-sky-50 text-sky-600',
-  wish: 'bg-amber-50 text-amber-700',
-  dating: 'bg-rose-50 text-rose-600',
-};
-
-const REPORT_STATUS_LABEL: Record<string, string> = {
-  pending: '待处理',
-  removed: '已下架内容',
-  dismissed: '已忽略',
-};
-
 type AgreementVersionRow = {
   version: number;
   title: string;
@@ -683,7 +422,6 @@ type AlertItem = {
   senderName: string;
   content: string;
   severity: 'normal' | 'danger' | 'extreme' | 'political';
-  imageUrl: string | null;
   createdAt: string;
   banned: boolean;
 };
@@ -739,7 +477,7 @@ const BOT_FEATURES: {
   {
     key: 'games',
     label: '成语接龙 / 脑筋急转弯 / 笑话',
-    desc: '群内接龙与猜谜游戏，3 分钟无人接自动结束，说「停止」可提前结束',
+    desc: '群内接龙与猜谜游戏，说「停止」可结束接龙',
     icon: Gamepad2,
   },
   {
@@ -820,13 +558,6 @@ function formatTime(value: string) {
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 
-// 违规证据图：blocked/ 下的图片公开通道是关的，要走后台鉴权接口才能看到
-function evidenceSrc(url: string) {
-  return url.startsWith('/uploads/blocked/')
-    ? `/api/admin/blocked-image/${url.slice('/uploads/'.length)}`
-    : url;
-}
-
 // 最近登录：按距今时间归为几个区间展示
 function formatLoginBucket(value: string) {
   const d = new Date(value);
@@ -846,39 +577,23 @@ export default function AdminPage() {
 
   const [ready, setReady] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [tab, setTab] = useState<AdminTab>('overview');
-  // 手机端抽屉：宽屏时这个状态不起作用
-  const [sideOpen, setSideOpen] = useState(false);
-  // 一级菜单折叠状态，默认全开，找东西不用先点开
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(NAV_GROUPS.map((g) => [g.key, true])),
-  );
+  const [tab, setTab] = useState<
+    | 'users'
+    | 'analytics'
+    | 'messages'
+    | 'feedback'
+    | 'words'
+    | 'drift'
+    | 'wish'
+    | 'agreement'
+    | 'bot'
+  >('users');
 
   // 运营看板：事件聚合 + 留存，按天数切换
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [analyticsDays, setAnalyticsDays] = useState(14);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
-  // 概览页自己的轻量数据：只拉 7 天，单独存一份，不和看板的 14/30 天互相覆盖
-  const [digest, setDigest] = useState<AdminAnalytics | null>(null);
-  // 今日运营四维度快照：人气 / 对话 / 玩法 / 风控，独立接口，比看板更细
-  const [todaySnapshot, setTodaySnapshot] = useState<TodaySnapshot | null>(null);
-  const [loadingToday, setLoadingToday] = useState(false);
-  // 轻提示栈：右下角浮层，不占正文位置，也不把整页顶下去
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const toastSeq = useRef(0);
-  const dismissToast = useCallback(
-    (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id)),
-    [],
-  );
-
-  // 统一确认卡片：危险操作先问一句，样式跟站内一致
-  const [confirmAsk, setConfirmAsk] = useState<{
-    text: string;
-    confirmLabel: string;
-    danger: boolean;
-    onConfirm: () => void | Promise<void>;
-  } | null>(null);
-  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
 
   // 漂流瓶监管：列表 + 统计，默认只看待处理
   const [drift, setDrift] = useState<{ stats: DriftStats; items: DriftItem[]; page: number } | null>(
@@ -899,33 +614,6 @@ export default function AdminPage() {
   const [wishQ, setWishQ] = useState('');
   const [wishPage, setWishPage] = useState(1);
   const [loadingWish, setLoadingWish] = useState(false);
-
-  // 相亲区监管：与上面两个同一套交互，多一列「已同意的联系方式申请」
-  const [dating, setDating] = useState<{
-    stats: DatingStats;
-    items: DatingItem[];
-    page: number;
-  } | null>(null);
-  const [datingStatus, setDatingStatus] = useState<'all' | 'open' | 'removed'>('all');
-  const [datingPending, setDatingPending] = useState(false);
-  const [datingQ, setDatingQ] = useState('');
-  const [datingPage, setDatingPage] = useState(1);
-  const [loadingDating, setLoadingDating] = useState(false);
-
-  // 内容举报处理台：三处举报汇总，可按来源与处理状态筛选
-  const [reports, setReports] = useState<{
-    stats: ReportStats;
-    items: ReportTarget[];
-    total: number;
-    page: number;
-  } | null>(null);
-  const [reportKind, setReportKind] = useState<'all' | 'drift' | 'wish' | 'dating'>('all');
-  const [reportStatus, setReportStatus] = useState<'pending' | 'removed' | 'dismissed' | 'all'>(
-    'pending',
-  );
-  const [reportQ, setReportQ] = useState('');
-  const [reportPage, setReportPage] = useState(1);
-  const [loadingReports, setLoadingReports] = useState(false);
 
   // 协议管理：两份协议各自版本化，保存即追加新版本
   const [agreements, setAgreements] = useState<AgreementDoc[] | null>(null);
@@ -1003,10 +691,11 @@ export default function AdminPage() {
   const [loadingBot, setLoadingBot] = useState(false);
   const [savingBot, setSavingBot] = useState(false);
 
-  function flash(type: ToastKind, text: string) {
-    const id = ++toastSeq.current;
-    // 最多同时挂四条，再多就把最早的挤掉，避免堆满屏幕
-    setToasts((prev) => [...prev.slice(-3), { id, kind: type, text }]);
+  function flash(type: 'success' | 'error', text: string) {
+    setNotice({ type, text });
+    window.setTimeout(() => {
+      setNotice((current) => (current && current.text === text ? null : current));
+    }, 4000);
   }
 
   function handleUnauthorized(res: Response) {
@@ -1114,6 +803,26 @@ export default function AdminPage() {
     loadLogs(1, user.id);
   }
 
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const res = await fetch('/api/admin/me');
+      const data = await res.json().catch(() => ({ admin: false }));
+      if (!active) return;
+      if (!data.admin) {
+        router.replace('/admin/login');
+        return;
+      }
+      setReady(true);
+      loadStats();
+      loadUsers(1, '');
+      loadAlerts();
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
   async function handleLogout() {
     await fetch('/api/admin/login', { method: 'DELETE' });
@@ -1147,39 +856,20 @@ export default function AdminPage() {
     }
   }
 
-  // 危险操作统一走这里的确认卡片，不再用浏览器原生 confirm
-  function askConfirm(
-    text: string,
-    onConfirm: () => void | Promise<void>,
-    opts?: { confirmLabel?: string; danger?: boolean },
-  ) {
-    setConfirmAsk({
-      text,
-      onConfirm,
-      confirmLabel: opts?.confirmLabel ?? '确定',
-      danger: opts?.danger ?? false,
-    });
-  }
-
   async function deleteUser(user: AdminUser) {
-    askConfirm(
-      `确定删除用户「${user.name}」？该操作不可恢复。`,
-      async () => {
-        const res = await fetch(`/api/admin/users?id=${encodeURIComponent(user.id)}`, {
-          method: 'DELETE',
-        });
-        if (handleUnauthorized(res)) return;
-        if (res.ok) {
-          flash('success', '用户已删除');
-          const nextPage = users.length === 1 && userPage > 1 ? userPage - 1 : userPage;
-          await Promise.all([loadUsers(nextPage, userQ), loadStats()]);
-        } else {
-          const data = await res.json().catch(() => ({}));
-          flash('error', data.error ?? '删除失败');
-        }
-      },
-      { confirmLabel: '删除', danger: true },
-    );
+    if (!window.confirm(`确定删除用户「${user.name}」？该操作不可恢复。`)) return;
+    const res = await fetch(`/api/admin/users?id=${encodeURIComponent(user.id)}`, {
+      method: 'DELETE',
+    });
+    if (handleUnauthorized(res)) return;
+    if (res.ok) {
+      flash('success', '用户已删除');
+      const nextPage = users.length === 1 && userPage > 1 ? userPage - 1 : userPage;
+      await Promise.all([loadUsers(nextPage, userQ), loadStats()]);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      flash('error', data.error ?? '删除失败');
+    }
   }
 
   function openResetPassword(user: AdminUser) {
@@ -1412,50 +1102,31 @@ export default function AdminPage() {
     await loadAgreements();
   }
 
-  function switchTab(next: AdminTab) {
+  function switchTab(
+    next:
+      | 'users'
+      | 'analytics'
+      | 'messages'
+      | 'feedback'
+      | 'words'
+      | 'drift'
+      | 'wish'
+      | 'agreement'
+      | 'bot',
+  ) {
     setTab(next);
-    setSideOpen(false);
-    if (next === 'overview') {
-      loadStats();
-      loadAlerts();
-      loadDigest();
-      loadToday();
-      loadReports(1, 'all', 'pending', '');
-    } else if (next === 'users') loadUsers(userPage, userQ);
+    if (next === 'users') loadUsers(userPage, userQ);
     else if (next === 'analytics') loadAnalytics(analyticsDays);
     else if (next === 'feedback') loadFeedback(fbPage, fbStatus);
     else if (next === 'words') loadBlockedWords();
     else if (next === 'drift') loadDrift(1);
     else if (next === 'wish') loadWish(1);
-    else if (next === 'dating') loadDating(1);
-    else if (next === 'reports') loadReports(1);
     else if (next === 'agreement') loadAgreements();
     else if (next === 'bot') loadBot();
     else {
       loadConversations(convPage, msgQ);
       loadAlerts();
     }
-  }
-
-  // 概览用：7 天趋势 + 今日数字，失败就静默留空，不弹提示打扰
-  async function loadDigest() {
-    const res = await fetch('/api/admin/analytics?days=7');
-    if (handleUnauthorized(res)) return;
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) setDigest(data as AdminAnalytics);
-  }
-
-  // 今日运营快照：四个维度的今日 / 昨日 / 近 7 天，失败同样静默
-  async function loadToday() {
-    setLoadingToday(true);
-    const res = await fetch('/api/admin/today');
-    if (handleUnauthorized(res)) {
-      setLoadingToday(false);
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
-    setLoadingToday(false);
-    if (res.ok) setTodaySnapshot(data as TodaySnapshot);
   }
 
   async function loadAnalytics(days = analyticsDays) {
@@ -1601,157 +1272,6 @@ export default function AdminPage() {
     }
     flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
     await Promise.all([loadWish(wishPage), loadStats()]);
-  }
-
-  async function loadDating(
-    page = datingPage,
-    status = datingStatus,
-    pendingOnly = datingPending,
-    q = datingQ,
-  ) {
-    setLoadingDating(true);
-    const params = new URLSearchParams({
-      status,
-      page: String(page),
-      ...(pendingOnly ? { pending: '1' } : {}),
-      ...(q ? { q } : {}),
-    });
-    const res = await fetch(`/api/admin/dating?${params.toString()}`);
-    if (handleUnauthorized(res)) {
-      setLoadingDating(false);
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
-    setLoadingDating(false);
-    if (!res.ok) {
-      flash('error', data.error ?? '加载相亲区失败');
-      return;
-    }
-    setDating({ stats: data.stats, items: data.items ?? [], page: data.page ?? page });
-    setDatingPage(page);
-    setDatingStatus(status);
-    setDatingPending(pendingOnly);
-    setDatingQ(q);
-  }
-
-  async function datingAction(id: string, action: 'remove' | 'restore') {
-    const res = await fetch('/api/admin/dating', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, action }),
-    });
-    if (handleUnauthorized(res)) return;
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      flash('error', data.error ?? '操作失败');
-      return;
-    }
-    flash('success', action === 'remove' ? '已下架，资料与举报记录都保留' : '已恢复展示');
-    await loadDating(datingPage);
-  }
-
-  async function datingBanAuthor(authorId: number, name: string) {
-    const res = await fetch('/api/admin/users', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: authorId, banned: true }),
-    });
-    if (handleUnauthorized(res)) return;
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      flash('error', data.error ?? '封禁失败');
-      return;
-    }
-    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
-    await Promise.all([loadDating(datingPage), loadStats()]);
-  }
-
-  async function loadReports(
-    page = reportPage,
-    kind = reportKind,
-    status = reportStatus,
-    q = reportQ,
-  ) {
-    setLoadingReports(true);
-    const params = new URLSearchParams({
-      type: kind,
-      status,
-      page: String(page),
-      ...(q ? { q } : {}),
-    });
-    const res = await fetch(`/api/admin/reports?${params.toString()}`);
-    if (handleUnauthorized(res)) {
-      setLoadingReports(false);
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
-    setLoadingReports(false);
-    if (!res.ok) {
-      flash('error', data.error ?? '加载举报失败');
-      return;
-    }
-    setReports({ stats: data.stats, items: data.items ?? [], total: data.total ?? 0, page: data.page ?? page });
-    setReportPage(page);
-    setReportKind(kind);
-    setReportStatus(status);
-    setReportQ(q);
-  }
-
-  // 举报处置：remove 下架并结案 / dismiss 忽略并恢复展示 / restore 恢复展示
-  function reportAction(item: ReportTarget, action: 'remove' | 'dismiss' | 'restore') {
-    const label = REPORT_KIND_LABEL[item.kind];
-    const hints: Record<typeof action, string> = {
-      remove: `确定下架这条${label}内容？该内容 ${item.pendingCount} 条待处理举报会一并结案。`,
-      dismiss: `确定忽略这些举报？内容会恢复展示，举报记录保留为「已忽略」。`,
-      restore: `确定恢复展示这条${label}内容？`,
-    };
-    askConfirm(
-      hints[action],
-      () => runReportAction(item, action),
-      {
-        confirmLabel: action === 'remove' ? '下架' : action === 'dismiss' ? '忽略举报' : '恢复展示',
-        danger: action === 'remove',
-      },
-    );
-  }
-
-  async function runReportAction(item: ReportTarget, action: 'remove' | 'dismiss' | 'restore') {
-    const res = await fetch('/api/admin/reports', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: item.kind, id: item.id, action }),
-    });
-    if (handleUnauthorized(res)) return;
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      flash('error', data.error ?? '操作失败');
-      return;
-    }
-    flash(
-      'success',
-      action === 'remove'
-        ? '已下架，举报已结案，原始记录保留'
-        : action === 'dismiss'
-          ? '已忽略举报，内容恢复展示'
-          : '已恢复展示',
-    );
-    await loadReports(reportPage);
-  }
-
-  async function reportBanAuthor(authorId: number, name: string) {
-    const res = await fetch('/api/admin/users', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: authorId, banned: true }),
-    });
-    if (handleUnauthorized(res)) return;
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      flash('error', data.error ?? '封禁失败');
-      return;
-    }
-    flash('success', `已封禁 ${name}，其 IP 一并封禁 3 天`);
-    await Promise.all([loadReports(reportPage), loadStats()]);
   }
 
   async function loadBot() {
@@ -1937,48 +1457,6 @@ export default function AdminPage() {
     }
   }
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const res = await fetch('/api/admin/me');
-      const data = await res.json().catch(() => ({ admin: false }));
-      if (!active) return;
-      if (!data.admin) {
-        router.replace('/admin/login');
-        return;
-      }
-      setReady(true);
-      loadStats();
-      loadUsers(1, '');
-      loadAlerts();
-      loadDigest();
-      loadToday();
-      // 举报角标要在导航上直接可见，进后台就把待处理数拉一次
-      loadReports(1, 'all', 'pending', '');
-    })();
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router]);
-
-  // 换页回到顶部：长表格滚到底再切页时，不该停在上一页的中间
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [tab]);
-
-  // 手机抽屉和确认卡片都支持 Esc 关掉
-  useEffect(() => {
-    if (!sideOpen && !confirmAsk) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return;
-      if (confirmAsk && !confirmBusy) setConfirmAsk(null);
-      else if (sideOpen) setSideOpen(false);
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [sideOpen, confirmAsk, confirmBusy]);
-
   if (!ready) {
     return (
       <div className="night-ui night-shell min-h-screen flex items-center justify-center">
@@ -1993,33 +1471,12 @@ export default function AdminPage() {
   const fbTotalPages = Math.max(1, Math.ceil(fbTotal / PAGE_SIZE));
 
   const statCards = [
-    { label: '用户总数', value: stats?.users.total ?? 0, icon: <Users className="w-5 h-5" />, color: 'bg-indigo-50 text-indigo-600' },
-    { label: '注册用户', value: stats?.users.registered ?? 0, icon: <UserCheck className="w-5 h-5" />, color: 'bg-emerald-50 text-emerald-600' },
-    { label: '游客', value: stats?.users.guests ?? 0, icon: <UserX className="w-5 h-5" />, color: 'bg-amber-50 text-amber-600' },
-    { label: '群聊数', value: stats?.messages.groups ?? 0, icon: <MessagesSquare className="w-5 h-5" />, color: 'bg-purple-50 text-purple-600' },
-    { label: '群消息数', value: stats?.messages.total ?? 0, icon: <MessagesSquare className="w-5 h-5" />, color: 'bg-rose-50 text-rose-600' },
-    { label: '图片消息', value: stats?.messages.images ?? 0, icon: <Eye className="w-5 h-5" />, color: 'bg-sky-50 text-sky-600' },
+    { label: '用户总数', value: stats?.users ?? 0, icon: <Users className="w-5 h-5" />, color: 'bg-indigo-50 text-indigo-600' },
+    { label: '注册用户', value: stats?.registered ?? 0, icon: <UserCheck className="w-5 h-5" />, color: 'bg-emerald-50 text-emerald-600' },
+    { label: '游客', value: stats?.guests ?? 0, icon: <UserX className="w-5 h-5" />, color: 'bg-amber-50 text-amber-600' },
+    { label: '群聊数', value: stats?.groups ?? 0, icon: <MessagesSquare className="w-5 h-5" />, color: 'bg-purple-50 text-purple-600' },
+    { label: '群消息数', value: stats?.messages ?? 0, icon: <MessagesSquare className="w-5 h-5" />, color: 'bg-rose-50 text-rose-600' },
   ];
-
-  // 概览趋势：消息量与新增用户两条线，共用同一纵轴刻度
-  const ecoTrend = stats?.trend ?? [];
-  const ecoTrendMax = Math.max(1, ...ecoTrend.map((s) => Math.max(s.messages, s.newUsers)));
-  // 双折线：横轴等距，纵轴共用同一最大值，避免两条线各自归一化造成错觉
-  const trendPoints = (key: 'messages' | 'newUsers') =>
-    ecoTrend
-      .map((s, i) => {
-        const x = ecoTrend.length > 1 ? (i / (ecoTrend.length - 1)) * 560 : 280;
-        const y = 120 - (s[key] / ecoTrendMax) * 106;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-  const hourMax = Math.max(1, ...(stats?.hours ?? [1]));
-  const regRatio =
-    stats && stats.users.registered + stats.users.guests > 0
-      ? Math.round(
-          (stats.users.registered / (stats.users.registered + stats.users.guests)) * 1000,
-        ) / 10
-      : 0;
 
   // 看板辅助：百分比、漏斗与趋势的归一化高度
   const ana = analytics;
@@ -2027,189 +1484,50 @@ export default function AdminPage() {
   const maxFunnel = Math.max(1, ana?.funnel[0]?.value ?? 1);
   const maxSeries = Math.max(1, ...(ana?.series.map((s) => s.active) ?? [1]));
 
-  // 概览柱状图的满格值：全 0 时按 1 算，避免除零
-  const digestMax = Math.max(1, ...(digest?.series.map((s) => s.active) ?? [1]));
-
-  // 导航角标：有数字才显示，取的是各页自己那份数据的待处理数
-  const navBadges: Partial<Record<AdminTab, number>> = {    reports: reports?.stats.pending ?? 0,
-    drift: drift?.stats.pending ?? 0,
-    wish: wish?.stats.pending ?? 0,
-    dating: dating?.stats.pending ?? 0,
-    feedback: fbPending,
-  };
-
-  // 概览的待办入口：只有真有活儿时才出现，不摆一排 0 占地方
-  const pendingTiles = [
-    { tab: 'reports' as AdminTab, label: '待处理举报', hint: '三区举报汇总', icon: Flag },
-    { tab: 'feedback' as AdminTab, label: '未回反馈', hint: '用户留言与建议', icon: LifeBuoy },
-    { tab: 'drift' as AdminTab, label: '待审漂流瓶', hint: '被举报的瓶子', icon: Waves },
-    { tab: 'wish' as AdminTab, label: '待审许愿', hint: '被举报的愿望', icon: HeartHandshake },
-    { tab: 'dating' as AdminTab, label: '待审资料', hint: '被举报的相亲资料', icon: Heart },
-  ].filter((tile) => (navBadges[tile.tab] ?? 0) > 0);
-
   return (
-    <div className="night-ui night-shell ff-admin">
-      {/* 左侧导航：一级分组可折叠，组内是二级页面 */}
-      <aside className="ff-admin__side" data-open={sideOpen ? 'true' : undefined}>
-        <div className="ff-admin__brand">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icon.svg" alt="" width={34} height={34} />
-          <div className="min-w-0">
-            <p className="ff-admin__brand-name">萤火虫管理后台</p>
-            <p className="ff-admin__brand-sub">FIREFLY · ADMIN</p>
+    <div className="night-ui night-shell min-h-screen">
+      {/* 顶部栏 */}
+      <header className="night-header text-white">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="inline-flex items-center justify-center w-10 h-10 rounded-xl overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/icon.svg" alt="萤火虫" width={40} height={40} className="w-full h-full" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-sm sm:text-lg font-bold leading-tight truncate">萤火虫管理后台</h1>
+              <p className="text-[10px] sm:text-xs text-indigo-300 truncate">用户、群消息与运营数据</p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setSideOpen(false)}
-            className="ff-admin__brand-close"
-            aria-label="收起菜单"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <nav className="ff-admin__nav" aria-label="后台导航">
-          {NAV_GROUPS.map((group) => {
-            // 只有一个子项的组不摆「一级标题 + 一个二级」，直接当一个菜单用，少一层点击
-            if (group.items.length === 1) {
-              const item = group.items[0];
-              const Icon = item.icon;
-              const badge = navBadges[item.tab] ?? 0;
-              const active = tab === item.tab;
-              return (
-                <div key={group.key} className="ff-admin__group">
-                  <button
-                    type="button"
-                    onClick={() => switchTab(item.tab)}
-                    data-active={active ? 'true' : undefined}
-                    aria-current={active ? 'page' : undefined}
-                    className="ff-admin__item ff-admin__item--solo"
-                  >
-                    <Icon strokeWidth={1.8} aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
-                    {badge > 0 && (
-                      <span className="ff-admin__badge">{badge > 99 ? '99+' : badge}</span>
-                    )}
-                  </button>
-                </div>
-              );
-            }
-
-            const open = openGroups[group.key] ?? true;
-            const hasBadge = group.items.some((item) => (navBadges[item.tab] ?? 0) > 0);
-            return (
-              <div key={group.key} className="ff-admin__group">
-                <button
-                  type="button"
-                  onClick={() => setOpenGroups((prev) => ({ ...prev, [group.key]: !open }))}
-                  aria-expanded={open}
-                  data-open={open ? 'true' : undefined}
-                  className="ff-admin__group-btn"
-                >
-                  <span>{group.label}</span>
-                  {!open && hasBadge && <span className="ff-admin__group-hint" aria-hidden="true" />}
-                  <ChevronRight aria-hidden="true" />
-                </button>
-
-                <div className="ff-admin__sub" data-open={open ? 'true' : undefined}>
-                  <div>
-                    <div className="ff-admin__sub-inner">
-                      {group.items.map((item) => {
-                        const Icon = item.icon;
-                        const badge = navBadges[item.tab] ?? 0;
-                        const active = tab === item.tab;
-                        return (
-                          <button
-                            key={item.tab}
-                            type="button"
-                            onClick={() => switchTab(item.tab)}
-                            data-active={active ? 'true' : undefined}
-                            aria-current={active ? 'page' : undefined}
-                            className="ff-admin__item"
-                          >
-                            <Icon strokeWidth={1.8} aria-hidden="true" />
-                            <span className="truncate">{item.label}</span>
-                            {badge > 0 && (
-                              <span className="ff-admin__badge">{badge > 99 ? '99+' : badge}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </nav>
-
-        <div className="ff-admin__side-foot">
-          <ThemeToggle />
-          <button type="button" onClick={handleLogout} className="ff-admin__logout">
-            <LogOut className="w-4 h-4" />
-            退出登录
-          </button>
-        </div>
-      </aside>
-
-      <button
-        type="button"
-        className="ff-admin__scrim"
-        data-open={sideOpen ? 'true' : undefined}
-        aria-label="关闭菜单"
-        onClick={() => setSideOpen(false)}
-      />
-
-      <div className="ff-admin__main">
-        <header className="ff-admin__top">
-          <button
-            type="button"
-            className="ff-admin__menu-btn"
-            onClick={() => setSideOpen(true)}
-            aria-label="打开菜单"
-          >
-            <Menu className="w-[18px] h-[18px]" strokeWidth={1.8} />
-          </button>
-          <div className="ff-admin__titles">
-            <h1 className="ff-admin__title">{PAGE_META[tab].title}</h1>
-            <p className="ff-admin__subtitle">{PAGE_META[tab].subtitle}</p>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <ThemeToggle />
+            <button
+              onClick={handleLogout}
+              className="inline-flex items-center gap-2 px-3 md:px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sm font-medium transition flex-shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">退出登录</span>
+            </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="ff-admin__content">
-          <div className="ff-admin__page" key={tab}>
-            {tab === 'overview' && (
-              <div className="space-y-6">
-                {pendingTiles.length > 0 && (
-                  <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-                    {pendingTiles.map((tile) => {
-                      const Icon = tile.icon;
-                      return (
-                        <button
-                          key={tile.tab}
-                          type="button"
-                          onClick={() => switchTab(tile.tab)}
-                          title={tile.hint}
-                          className="group flex items-center gap-3 rounded-2xl border border-rose-100 bg-white px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-rose-200 hover:shadow-md"
-                        >
-                          <span className="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-500">
-                            <Icon className="w-4 h-4" />
-                          </span>
-                          <span className="min-w-0">
-                            <span className="block text-lg font-bold leading-tight text-gray-900 tabular-nums">
-                              {navBadges[tile.tab]}
-                            </span>
-                            <span className="block truncate text-xs text-gray-500">{tile.label}</span>
-                          </span>
-                          <ChevronRight className="ml-auto w-4 h-4 flex-shrink-0 text-gray-300 transition group-hover:text-rose-400" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+      <main className="max-w-6xl mx-auto px-4 md:px-6 py-4 md:py-6 space-y-6">
+        {/* 提示 */}
+        {notice && (
+          <div
+            className={`px-4 py-3 rounded-xl text-sm border ${
+              notice.type === 'success'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-red-50 text-red-600 border-red-200'
+            }`}
+          >
+            {notice.text}
+          </div>
+        )}
 
-                {/* 统计卡片 */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 md:gap-4">
+        {/* 统计卡片 */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 md:gap-4">
           {statCards.map((card) => (
             <div
               key={card.label}
@@ -2218,446 +1536,10 @@ export default function AdminPage() {
               <div className={`inline-flex items-center justify-center w-9 h-9 rounded-xl ${card.color}`}>
                 {card.icon}
               </div>
-              <div className="mt-3 text-2xl font-bold text-gray-900 tabular-nums">{card.value}</div>
+              <div className="mt-3 text-2xl font-bold text-gray-900">{card.value}</div>
               <div className="text-xs text-gray-500 mt-0.5">{card.label}</div>
             </div>
           ))}
-        </div>
-
-        {/* 今日一览：每条业务线当天的增量，和总量分开看才知道在涨还是在躺 */}
-        <div>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-              <Clock className="w-4 h-4 text-amber-500" />
-              今日一览
-            </h3>
-            <span className="text-[11px] text-gray-400">按本地日切分，每天 0 点归零</span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              {
-                label: '今日新增用户',
-                value: stats?.users.newToday ?? 0,
-                note: `其中注册 ${stats?.users.registeredToday ?? 0}`,
-              },
-              {
-                label: '今日群消息',
-                value: stats?.messages.today ?? 0,
-                note: `发言 ${stats?.messages.speakersToday ?? 0} 人 · 活跃群 ${stats?.messages.activeGroupsToday ?? 0}`,
-              },
-              {
-                label: '今日投放瓶子',
-                value: stats?.drift.todayThrows ?? 0,
-                note: `捞取 ${stats?.drift.todayFishes ?? 0} · 回信 ${stats?.drift.todayReplies ?? 0}`,
-              },
-              {
-                label: '今日许愿',
-                value: stats?.wish.todayWishes ?? 0,
-                note: `回应 ${stats?.wish.todayReplies ?? 0}`,
-              },
-              {
-                label: '今日相亲发布',
-                value: stats?.dating.todayCreated ?? 0,
-                note: `留言 ${stats?.dating.todayComments ?? 0}`,
-              },
-              {
-                label: '今日审核预警',
-                value: stats?.moderation.alertsToday ?? 0,
-                note: `累计待处理 ${stats?.moderation.alertsPending ?? 0}`,
-              },
-            ].map((row) => (
-              <div
-                key={row.label}
-                className="rounded-2xl border border-gray-200 bg-white px-3.5 py-3 shadow-sm"
-              >
-                <div className="text-xl font-bold tabular-nums text-gray-900">{row.value}</div>
-                <div className="text-xs text-gray-500">{row.label}</div>
-                <div className="mt-0.5 truncate text-[11px] text-gray-400">{row.note}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* 内容生态：三个大厅各自的家底与转化 */}
-        <div>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              内容生态
-            </h3>
-            <span className="text-[11px] text-gray-400">池子有多大、转得动不动，一眼看完</span>
-          </div>
-          <div className="grid gap-3 md:grid-cols-3">
-            {[
-              {
-                title: '漂流瓶',
-                Icon: Waves,
-                tone: 'bg-sky-50 text-sky-600',
-                badge: 'text-sky-600',
-                total: stats?.drift.total ?? 0,
-                totalLabel: '累计瓶子',
-                rows: [
-                  ['池中漂着', stats?.drift.pool ?? 0],
-                  ['已被捞走', stats?.drift.fished ?? 0],
-                  [
-                    '捞取率',
-                    stats?.drift.fishRate == null ? '—' : `${stats.drift.fishRate}%`,
-                  ],
-                  ['今日往来消息', stats?.drift.todayThreads ?? 0],
-                  ['待处理举报', stats?.drift.reportPending ?? 0],
-                ],
-              },
-              {
-                title: '许愿墙',
-                Icon: HeartHandshake,
-                tone: 'bg-amber-50 text-amber-600',
-                badge: 'text-amber-600',
-                total: stats?.wish.total ?? 0,
-                totalLabel: '累计许愿',
-                rows: [
-                  ['墙上挂着', stats?.wish.open ?? 0],
-                  ['已实现', stats?.wish.done ?? 0],
-                  [
-                    '实现率',
-                    stats?.wish.doneRate == null ? '—' : `${stats.wish.doneRate}%`,
-                  ],
-                  ['今日愿望 / 回应', `${stats?.wish.todayWishes ?? 0} / ${stats?.wish.todayReplies ?? 0}`],
-                  ['待处理举报', stats?.wish.reportPending ?? 0],
-                ],
-              },
-              {
-                title: '相亲区',
-                Icon: Heart,
-                tone: 'bg-rose-50 text-rose-600',
-                badge: 'text-rose-600',
-                total: stats?.dating.total ?? 0,
-                totalLabel: '累计资料',
-                rows: [
-                  ['展示中', stats?.dating.open ?? 0],
-                  ['男 / 女', `${stats?.dating.gender.male ?? 0} / ${stats?.dating.gender.female ?? 0}`],
-                  ['累计留言', stats?.dating.comments ?? 0],
-                  [
-                    '联系方式待处理',
-                    `${stats?.dating.contactPending ?? 0}（已同意 ${stats?.dating.contactApproved ?? 0}）`,
-                  ],
-                  ['待处理举报', stats?.dating.reportPending ?? 0],
-                ],
-              },
-            ].map((card) => {
-              const Icon = card.Icon;
-              return (
-                <div
-                  key={card.title}
-                  className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl ${card.tone}`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="text-sm font-bold text-gray-900">{card.title}</span>
-                    <span className="ml-auto text-right">
-                      <span className={`block text-lg font-bold leading-none tabular-nums ${card.badge}`}>
-                        {card.total}
-                      </span>
-                      <span className="block text-[10px] text-gray-400">{card.totalLabel}</span>
-                    </span>
-                  </div>
-                  <dl className="mt-3 space-y-1.5">
-                    {card.rows.map(([label, value]) => (
-                      <div key={label} className="flex items-baseline justify-between gap-2">
-                        <dt className="text-[11px] text-gray-500">{label}</dt>
-                        <dd className="text-xs font-semibold tabular-nums text-gray-800">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 用户结构 + 审核与安全：一边看人，一边看风险 */}
-        <div className="grid gap-3 lg:grid-cols-2">
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                <Users className="w-4 h-4 text-indigo-500" />
-                用户结构
-              </h3>
-              <span className="text-[11px] text-gray-400">
-                注册占比 {regRatio}% · 近 7 天新增 {stats?.users.newWeek ?? 0}
-              </span>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[
-                { label: '注册', value: stats?.users.registered ?? 0, tone: 'text-emerald-600' },
-                { label: '游客', value: stats?.users.guests ?? 0, tone: 'text-amber-600' },
-                { label: '机器人', value: stats?.users.bots ?? 0, tone: 'text-sky-600' },
-                { label: '封禁中', value: stats?.users.banned ?? 0, tone: 'text-rose-600' },
-                { label: '今日签到', value: stats?.users.checkinToday ?? 0, tone: 'text-violet-600' },
-                { label: '今日登录', value: stats?.login.today ?? 0, tone: 'text-gray-800' },
-                { label: '登录失败', value: stats?.login.todayFailed ?? 0, tone: 'text-orange-600' },
-                { label: '今日发积分', value: stats?.points.todayGranted ?? 0, tone: 'text-amber-600' },
-              ].map((row) => (
-                <div key={row.label} className="rounded-xl bg-gray-50 px-2.5 py-2">
-                  <div className={`text-base font-bold leading-tight tabular-nums ${row.tone}`}>
-                    {row.value}
-                  </div>
-                  <div className="text-[11px] text-gray-500">{row.label}</div>
-                </div>
-              ))}
-            </div>
-            {/* 性别比例：只在有注册用户时有意义 */}
-            <div className="mt-3">
-              <div className="mb-1 flex items-center justify-between text-[11px] text-gray-400">
-                <span>注册用户性别</span>
-                <span>
-                  男 {stats?.users.gender.male ?? 0} · 女 {stats?.users.gender.female ?? 0} · 未知{' '}
-                  {stats?.users.gender.unknown ?? 0}
-                </span>
-              </div>
-              <div className="flex h-2 overflow-hidden rounded-full bg-gray-100">
-                {(() => {
-                  const m = stats?.users.gender.male ?? 0;
-                  const f = stats?.users.gender.female ?? 0;
-                  const u = stats?.users.gender.unknown ?? 0;
-                  const sum = Math.max(1, m + f + u);
-                  return (
-                    <>
-                      <div className="bg-sky-400" style={{ width: `${(m / sum) * 100}%` }} />
-                      <div className="bg-rose-400" style={{ width: `${(f / sum) * 100}%` }} />
-                      <div className="bg-gray-300" style={{ width: `${(u / sum) * 100}%` }} />
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-400">
-              <span>已注销 {stats?.users.deleted ?? 0}</span>
-              <span>图片消息 {stats?.messages.images ?? 0}</span>
-              <span>私聊消息 {stats?.messages.privateTotal ?? 0}</span>
-              <span>今日私聊 {stats?.messages.privateToday ?? 0}</span>
-              <span>私密群 {stats?.messages.groupsBanned ?? 0}</span>
-            </div>
-            {/* 登录画像：近 30 天的浏览器与城市，给运营判断该适配谁 */}
-            <div className="mt-3 space-y-1.5 border-t border-gray-100 pt-2.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-gray-400">近 30 天设备</span>
-                {(stats?.devices ?? []).length > 0 ? (
-                  (stats?.devices ?? []).map((d) => (
-                    <span
-                      key={d.name}
-                      className="rounded-full bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600"
-                    >
-                      {d.name} <span className="text-gray-400">{d.count}</span>
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-gray-300">暂无登录记录</span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-gray-400">近 30 天地区</span>
-                {(stats?.cities ?? []).length > 0 ? (
-                  (stats?.cities ?? []).map((c) => (
-                    <span
-                      key={c.name}
-                      className="rounded-full bg-gray-50 px-2 py-0.5 text-[11px] text-gray-600"
-                    >
-                      {c.name} <span className="text-gray-400">{c.count}</span>
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-gray-300">暂无地区数据</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                <AlertTriangle className="w-4 h-4 text-rose-500" />
-                审核与安全
-              </h3>
-              <span className="text-[11px] text-gray-400">
-                累计预警 {stats?.moderation.alertsTotal ?? 0} 条 · 涉及 {stats?.moderation.alertGroups ?? 0} 个群
-              </span>
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[
-                { label: '一般', value: stats?.moderation.bySeverity.normal ?? 0, tone: 'text-amber-600' },
-                { label: '危险', value: stats?.moderation.bySeverity.danger ?? 0, tone: 'text-rose-600' },
-                { label: '极度危险', value: stats?.moderation.bySeverity.extreme ?? 0, tone: 'text-red-600' },
-                { label: '涉政敏感', value: stats?.moderation.bySeverity.political ?? 0, tone: 'text-purple-700' },
-              ].map((row) => (
-                <div key={row.label} className="rounded-xl bg-gray-50 px-2.5 py-2">
-                  <div className={`text-base font-bold leading-tight tabular-nums ${row.tone}`}>
-                    {row.value}
-                  </div>
-                  <div className="text-[11px] text-gray-500">{row.label}</div>
-                </div>
-              ))}
-            </div>
-            <dl className="mt-3 space-y-1.5">
-              {[
-                ['三区举报待处理', `${stats?.moderation.reportsPending.total ?? 0} 条`, '（瓶 ' + (stats?.moderation.reportsPending.drift ?? 0) + ' / 愿 ' + (stats?.moderation.reportsPending.wish ?? 0) + ' / 亲 ' + (stats?.moderation.reportsPending.dating ?? 0) + '）'],
-                ['屏蔽词库', `${stats?.moderation.blockedWords ?? 0} 条`, ''],
-                ['生效 IP 封禁', `${stats?.moderation.ipBans ?? 0} 个`, ''],
-                ['未回反馈', `${stats?.feedback.pending ?? 0} 条`, `（今日新增 ${stats?.feedback.today ?? 0}）`],
-              ].map(([label, value, note]) => (
-                <div key={label} className="flex items-baseline justify-between gap-2">
-                  <dt className="text-[11px] text-gray-500">{label}</dt>
-                  <dd className="text-xs font-semibold tabular-nums text-gray-800">
-                    {value}
-                    {note ? <span className="ml-1 font-normal text-gray-400">{note}</span> : null}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </div>
-
-        {/* 近 14 天趋势 + 今日时段分布 */}
-        <div className="grid gap-3 lg:grid-cols-[1.45fr_1fr]">
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                <TrendingUp className="w-4 h-4 text-amber-500" />
-                近 14 天内容趋势
-              </h3>
-              <div className="flex items-center gap-3 text-[11px] text-gray-500">
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 rounded bg-amber-400" />
-                  群消息
-                </span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="h-0.5 w-3 rounded bg-emerald-500" />
-                  新增用户
-                </span>
-              </div>
-            </div>
-            {ecoTrend.length > 1 ? (
-              <>
-                <svg
-                  viewBox="0 0 560 124"
-                  className="mt-3 h-[124px] w-full"
-                  preserveAspectRatio="none"
-                  role="img"
-                  aria-label="近 14 天群消息与新增用户趋势"
-                >
-                  {[0, 30, 60, 90, 120].map((y) => (
-                    <line
-                      key={y}
-                      x1="0"
-                      x2="560"
-                      y1={y}
-                      y2={y}
-                      stroke="currentColor"
-                      className="text-gray-100"
-                      strokeWidth="1"
-                    />
-                  ))}
-                  <polyline
-                    points={trendPoints('messages')}
-                    fill="none"
-                    stroke="#f2c14e"
-                    strokeWidth="2.2"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <polyline
-                    points={trendPoints('newUsers')}
-                    fill="none"
-                    stroke="#2f9e79"
-                    strokeWidth="2.2"
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-                <div className="mt-1 flex justify-between text-[10px] text-gray-400">
-                  {ecoTrend.map((s, i) => (
-                    <span key={s.day} className={i % 2 === 0 ? '' : 'opacity-0'}>
-                      {s.label}
-                    </span>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="mt-6 mb-4 text-xs text-gray-400">还没有足够的数据画出趋势。</p>
-            )}
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[
-                {
-                  label: '14 天消息',
-                  value: ecoTrend.reduce((sum, s) => sum + s.messages, 0),
-                },
-                {
-                  label: '14 天新增用户',
-                  value: ecoTrend.reduce((sum, s) => sum + s.newUsers, 0),
-                },
-                {
-                  label: '14 天瓶子',
-                  value: ecoTrend.reduce((sum, s) => sum + s.drift, 0),
-                },
-                {
-                  label: '14 天许愿',
-                  value: ecoTrend.reduce((sum, s) => sum + s.wish, 0),
-                },
-              ].map((row) => (
-                <div key={row.label} className="rounded-xl bg-gray-50 px-2.5 py-2">
-                  <div className="text-base font-bold leading-tight tabular-nums text-gray-900">
-                    {row.value}
-                  </div>
-                  <div className="text-[11px] text-gray-500">{row.label}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                <Activity className="w-4 h-4 text-emerald-500" />
-                今日活跃时段
-              </h3>
-              <span className="text-[11px] text-gray-400">按群消息时间分布</span>
-            </div>
-            <div className="mt-4 flex h-[112px] items-stretch gap-[2px]">
-              {(stats?.hours ?? Array.from({ length: 24 }, () => 0)).map((v, h) => (
-                <div
-                  key={h}
-                  className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end"
-                  title={`${String(h).padStart(2, '0')}:00 — ${v} 条`}
-                >
-                  <div
-                    className={`w-full rounded-t-[3px] transition ${
-                      v > 0 ? 'bg-gradient-to-t from-emerald-200/70 to-emerald-500/90' : 'bg-gray-100'
-                    }`}
-                    style={{ height: `${Math.max(3, Math.round((v / hourMax) * 100))}%` }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="relative mt-1.5 h-3 text-[10px] text-gray-400">
-              {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
-                <span
-                  key={h}
-                  className="absolute top-0 -translate-x-1/2"
-                  style={{ left: `${(h / 23) * 100}%` }}
-                >
-                  {String(h).padStart(2, '0')}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-[11px] leading-relaxed text-gray-400">
-              柱高按今日最高的一小时归一化。夜里和午休的凹陷是正常作息，如果白天空档明显，说明群里的消息还没接上。
-            </p>
-          </div>
         </div>
 
         {/* 风险言论预警 */}
@@ -2693,7 +1575,7 @@ export default function AdminPage() {
                 </button>
               </div>
             </div>
-            <div className="divide-y divide-gray-100 max-h-96 overflow-y-auto">
+            <div className="divide-y divide-gray-100 max-h-64 overflow-y-auto">
               {alerts.map((alert) => {
                 const meta = SEVERITY_META[alert.severity] ?? SEVERITY_META.normal;
                 return (
@@ -2711,23 +1593,6 @@ export default function AdminPage() {
                         <span className="text-gray-300">{formatTime(alert.createdAt)}</span>
                       </div>
                       <p className="text-sm text-gray-700 mt-1 break-words">{alert.content}</p>
-                      {/* 触发预警的图片：自动拦截的存隔离图，带图的违规消息存原图 */}
-                      {alert.imageUrl && (
-                        <a
-                          href={evidenceSrc(alert.imageUrl)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-2 inline-block"
-                          data-tip="点开看原图"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={evidenceSrc(alert.imageUrl)}
-                            alt="违规图片证据"
-                            className="h-28 w-28 rounded-xl border border-rose-100 object-cover transition hover:opacity-85"
-                          />
-                        </a>
-                      )}
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button
@@ -2754,77 +1619,126 @@ export default function AdminPage() {
           </div>
         )}
 
-                {/* 近 7 天活跃 + 今日数字：概览不能只有几个静态总数，得能看出势头 */}
-                <div className="grid gap-3 lg:grid-cols-[1.55fr_1fr]">
-                  <div className="bg-white border border-gray-200 rounded-2xl px-4 py-4 shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <TrendingUp className="w-4 h-4 text-amber-500" />
-                        <h3 className="text-sm font-bold text-gray-900">近 7 天活跃</h3>
-                      </div>
-                      <span className="text-[11px] text-gray-400">
-                        {digest ? `合计 ${digest.range.active} 人次` : '加载中…'}
-                      </span>
-                    </div>
-
-                    {digest ? (
-                      <div className="mt-4 flex items-end gap-2">
-                        {digest.series.map((s) => (
-                          <div
-                            key={s.day}
-                            className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1.5"
-                          >
-                            <span className="text-[10px] font-medium text-gray-400 tabular-nums">
-                              {s.active || ''}
-                            </span>
-                            <div
-                              title={`${s.label}：活跃 ${s.active} · 速聊 ${s.gateSpeedchat}`}
-                              className="mx-auto w-full max-w-[34px] rounded-t-[5px] bg-gradient-to-t from-amber-200/60 to-amber-400/90 transition group-hover:from-amber-300 group-hover:to-amber-500"
-                              style={{
-                                height: `${Math.max(4, Math.round((s.active / digestMax) * 64))}px`,
-                              }}
-                            />
-                            <span className="truncate text-[10px] text-gray-400">{s.label}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="mt-6 mb-4 text-xs text-gray-400">还没有数据，埋点启用后开始累计。</p>
-                    )}
-                  </div>
-
-                  <div className="bg-white border border-gray-200 rounded-2xl px-4 py-4 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <Activity className="w-4 h-4 text-emerald-500" />
-                      <h3 className="text-sm font-bold text-gray-900">今日</h3>
-                    </div>
-                    <dl className="mt-3 space-y-2.5">
-                      {[
-                        { label: '活跃人数', value: digest?.today.active },
-                        { label: '注册用户活跃', value: digest?.today.registeredActive },
-                        { label: '速聊进入', value: digest?.today.gateSpeedchat },
-                      ].map((row) => (
-                        <div key={row.label} className="flex items-baseline justify-between gap-2">
-                          <dt className="text-xs text-gray-500">{row.label}</dt>
-                          <dd className="text-lg font-bold leading-none text-gray-900 tabular-nums">
-                            {row.value ?? '—'}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <button
-                      type="button"
-                      onClick={() => switchTab('analytics')}
-                      className="mt-3 inline-flex items-center gap-1 text-[11px] text-amber-600 hover:text-amber-700"
-                    >
-                      查看完整看板
-                      <ChevronRight className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-              </div>
+        {/* 标签页 */}
+        <div className="-mx-1 px-1 flex gap-2 overflow-x-auto">
+          <button
+            onClick={() => switchTab('users')}
+            className={`px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'users'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            用户管理
+          </button>
+          <button
+            onClick={() => switchTab('analytics')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'analytics'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            运营看板
+            {analytics && analytics.today.gateSpeedchat > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {analytics.today.gateSpeedchat}
+              </span>
             )}
+          </button>
+          <button
+            onClick={() => switchTab('messages')}
+            className={`px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'messages'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            群消息
+          </button>
+          <button
+            onClick={() => switchTab('feedback')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'feedback'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <LifeBuoy className="w-4 h-4" />
+            反馈举报
+            {fbPending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold">
+                {fbPending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('drift')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'drift'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Waves className="w-4 h-4" />
+            漂流瓶
+            {drift && drift.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {drift.stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('wish')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'wish'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <HeartHandshake className="w-4 h-4" />
+            许愿墙
+            {wish && wish.stats.pending > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold">
+                {wish.stats.pending}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => switchTab('agreement')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'agreement'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <ScrollText className="w-4 h-4" />
+            协议
+          </button>
+          <button
+            onClick={() => switchTab('words')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'words'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Ban className="w-4 h-4" />
+            屏蔽词
+          </button>
+          <button
+            onClick={() => switchTab('bot')}
+            className={`inline-flex items-center gap-2 px-4 md:px-5 py-2.5 rounded-xl text-sm font-medium transition flex-shrink-0 whitespace-nowrap ${
+              tab === 'bot'
+                ? 'bg-amber-400 text-indigo-950 shadow-sm'
+                : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+            }`}
+          >
+            <Bot className="w-4 h-4" />
+            机器人
+          </button>
+        </div>
 
         {/* 运营看板 */}
         {tab === 'analytics' && (
@@ -3076,7 +1990,7 @@ export default function AdminPage() {
                     </div>
                   </div>
                   <div className="flex items-end gap-1 h-32">
-                    {ana.series.map((s) => (
+                    {ana.series.map((s, idx) => (
                       <div
                         key={s.day}
                         className="flex-1 h-full flex items-end justify-center gap-[2px]"
@@ -3612,22 +2526,6 @@ export default function AdminPage() {
                                     {alert.senderName}：
                                   </span>
                                   {alert.content}
-                                  {alert.imageUrl && (
-                                    <a
-                                      href={evidenceSrc(alert.imageUrl)}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="mt-1.5 block w-fit"
-                                      data-tip="点开看原图"
-                                    >
-                                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                                      <img
-                                        src={evidenceSrc(alert.imageUrl)}
-                                        alt="违规图片证据"
-                                        className="h-20 w-20 rounded-lg border border-rose-100 object-cover transition hover:opacity-85"
-                                      />
-                                    </a>
-                                  )}
                                 </div>
                               ))}
                               <div className="text-[11px] text-gray-400">
@@ -4111,321 +3009,6 @@ export default function AdminPage() {
             )}
           </div>
         )}
-        {/* 举报处理：漂流瓶 / 许愿墙 / 相亲区三处举报汇总 */}
-        {tab === 'reports' && (
-          <div className="space-y-4">
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Flag className="w-4 h-4 text-rose-500" />
-                  <h3 className="font-bold text-gray-900">举报处理</h3>
-                  <span className="text-[11px] text-gray-400">
-                    下架即结案，忽略则恢复展示，处理记录永久保留
-                  </span>
-                </div>
-                <button
-                  onClick={() => loadReports(reportPage)}
-                  disabled={loadingReports}
-                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
-                >
-                  {loadingReports ? '刷新中…' : '刷新'}
-                </button>
-              </div>
-
-              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2">
-                {[
-                  ['待处理举报', reports?.stats.pending ?? 0, 'text-rose-600'],
-                  ['漂流瓶', reports?.stats.drift ?? 0, 'text-sky-600'],
-                  ['许愿墙', reports?.stats.wish ?? 0, 'text-amber-600'],
-                  ['相亲区', reports?.stats.dating ?? 0, 'text-rose-500'],
-                ].map(([label, value, tone]) => (
-                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
-                    <div className="text-[11px] text-gray-500">{label}</div>
-                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    ['all', '全部来源', reports?.stats.pending ?? 0],
-                    ['drift', '漂流瓶', reports?.stats.drift ?? 0],
-                    ['wish', '许愿墙', reports?.stats.wish ?? 0],
-                    ['dating', '相亲区', reports?.stats.dating ?? 0],
-                  ] as const
-                ).map(([value, label, count]) => (
-                  <button
-                    key={value}
-                    onClick={() => loadReports(1, value, reportStatus, reportQ)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                      reportKind === value
-                        ? 'bg-amber-400 text-indigo-950'
-                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
-                    }`}
-                  >
-                    {label}
-                    {count > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 text-[10px] ${
-                          reportKind === value
-                            ? 'bg-indigo-950/10 text-indigo-950'
-                            : 'bg-rose-50 text-rose-600'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              <span className="mx-1 h-4 w-px bg-gray-200" />
-
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    ['pending', '待处理'],
-                    ['removed', '已下架'],
-                    ['dismissed', '已忽略'],
-                    ['all', '全部'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    onClick={() => loadReports(1, reportKind, value, reportQ)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                      reportStatus === value
-                        ? 'bg-gray-900 text-white'
-                        : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-300'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="ml-auto flex items-center gap-2">
-                <input
-                  value={reportQ}
-                  onChange={(e) => setReportQ(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') loadReports(1, reportKind, reportStatus, reportQ);
-                  }}
-                  placeholder="搜索内容或昵称"
-                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-44 focus:outline-none focus:border-amber-300"
-                />
-                <button
-                  onClick={() => loadReports(1, reportKind, reportStatus, reportQ)}
-                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
-                >
-                  搜索
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
-              {loadingReports && !reports ? (
-                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
-              ) : !reports?.items.length ? (
-                <div className="p-8 text-center text-sm text-gray-400">
-                  {reportStatus === 'pending' ? '没有待处理的举报' : '没有符合条件的举报'}
-                </div>
-              ) : (
-                reports.items.map((item) => {
-                  const contentState = item.removedAt
-                    ? {
-                        label: `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`,
-                        tone: 'text-gray-500',
-                      }
-                    : item.hiddenAt
-                      ? { label: '举报过多已隐藏', tone: 'text-rose-600' }
-                      : item.kind === 'drift'
-                        ? {
-                            label:
-                              item.status === 'pool'
-                                ? '池中'
-                                : item.status === 'fished'
-                                  ? '已被捞走'
-                                  : '展示中',
-                            tone: 'text-sky-600',
-                          }
-                        : item.kind === 'wish'
-                          ? {
-                              label: item.status === 'done' ? '已实现' : '挂在墙上',
-                              tone: 'text-amber-700',
-                            }
-                          : { label: '展示中', tone: 'text-rose-500' };
-
-                  return (
-                    <div key={`${item.kind}-${item.id}`} className="p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                                REPORT_KIND_TONE[item.kind]
-                              }`}
-                            >
-                              <Flag className="w-3 h-3" />
-                              {REPORT_KIND_LABEL[item.kind]}
-                            </span>
-                            {item.title && (
-                              <span className="text-sm font-semibold text-gray-900">
-                                {item.title}
-                              </span>
-                            )}
-                            {item.pendingCount > 0 && (
-                              <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">
-                                待处理 {item.pendingCount}
-                              </span>
-                            )}
-                            {item.handledCount > 0 && (
-                              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-600">
-                                已处理 {item.handledCount}
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="mt-2 text-sm text-gray-900 break-words whitespace-pre-wrap">
-                            {item.text}
-                          </p>
-                          {item.extra && (
-                            <p className="mt-1 text-[11px] text-gray-500">{item.extra}</p>
-                          )}
-
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                            <span>
-                              作者：{item.author?.name ?? '已注销'}
-                              {item.author ? `（#${item.author.id}）` : ''}
-                              {item.author?.banned && (
-                                <span className="ml-1 text-rose-600">已封禁</span>
-                              )}
-                            </span>
-                            <span>{formatTime(item.createdAt)}</span>
-                            <span className={contentState.tone}>{contentState.label}</span>
-                            <span className="text-rose-600">
-                              累计举报 {item.reportCount}
-                            </span>
-                          </div>
-
-                          <div className="mt-2 space-y-1.5 rounded-xl bg-gray-50 px-3 py-2">
-                            {item.reports.map((r) => (
-                              <div
-                                key={r.id}
-                                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]"
-                              >
-                                <span
-                                  className={`rounded px-1.5 py-0.5 font-medium ${
-                                    r.status === 'pending'
-                                      ? 'bg-amber-50 text-amber-700'
-                                      : r.status === 'removed'
-                                        ? 'bg-rose-50 text-rose-600'
-                                        : 'bg-gray-200 text-gray-500'
-                                  }`}
-                                >
-                                  {REPORT_STATUS_LABEL[r.status] ?? r.status}
-                                </span>
-                                <span className="text-gray-700 break-words">
-                                  {r.reason}
-                                </span>
-                                <span className="text-gray-400">
-                                  {r.reporter?.name ?? '已注销'}
-                                  {r.reporter?.isGuest ? ' · 游客' : ''} ·{' '}
-                                  {formatTime(r.createdAt)}
-                                </span>
-                                {r.handledAt && (
-                                  <span className="text-gray-400">
-                                    · 处理于 {formatTime(r.handledAt)}
-                                  </span>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-
-                          <div className="mt-3 flex flex-wrap items-center gap-2">
-                            {item.pendingCount > 0 && (
-                              <>
-                                {!item.removedAt && (
-                                  <button
-                                    onClick={() => reportAction(item, 'remove')}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
-                                  >
-                                    下架内容
-                                  </button>
-                                )}
-                                <button
-                                  onClick={() => reportAction(item, 'dismiss')}
-                                  className="px-2.5 py-1.5 rounded-lg text-xs border border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50 transition"
-                                >
-                                  忽略举报（不处理）
-                                </button>
-                              </>
-                            )}
-                            {item.removedAt && (
-                              <button
-                                onClick={() => reportAction(item, 'restore')}
-                                className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
-                              >
-                                恢复展示
-                              </button>
-                            )}
-                            {item.author && !item.author.banned && (
-                              <button
-                                onClick={() =>
-                                  reportBanAuthor(item.author!.id, item.author!.name)
-                                }
-                                className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
-                              >
-                                封禁作者
-                              </button>
-                            )}
-                            <span className="ml-auto text-[11px] text-gray-400">
-                              最近举报 {formatTime(item.latestAt)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {reports && reports.total > 0 && (
-              <div className="flex items-center justify-between text-xs text-gray-500">
-                <span>
-                  共 {reports.total} 条内容 · 第 {reports.page} /{' '}
-                  {Math.max(1, Math.ceil(reports.total / PAGE_SIZE))} 页
-                </span>
-                <div className="flex items-center gap-2">
-                  <PageJump
-                    totalPages={Math.max(1, Math.ceil(reports.total / PAGE_SIZE))}
-                    onJump={(p) => loadReports(p, reportKind, reportStatus, reportQ)}
-                  />
-                  <button
-                    onClick={() => loadReports(reports.page - 1)}
-                    disabled={reports.page <= 1 || loadingReports}
-                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
-                  >
-                    上一页
-                  </button>
-                  <button
-                    onClick={() => loadReports(reports.page + 1)}
-                    disabled={
-                      reports.page * PAGE_SIZE >= reports.total || loadingReports
-                    }
-                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
-                  >
-                    下一页
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
         {/* 漂流瓶监管 */}
         {tab === 'drift' && (
           <div className="space-y-4">
@@ -4845,273 +3428,6 @@ export default function AdminPage() {
           </div>
         )}
 
-        {tab === 'dating' && (
-          <div className="space-y-4">
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Heart className="w-4 h-4 text-rose-500" />
-                  <h3 className="font-bold text-gray-900">相亲区监管</h3>
-                  <span className="text-[11px] text-gray-400">
-                    联系方式默认打码，下架不删记录
-                  </span>
-                </div>
-                <button
-                  onClick={() => loadDating(datingPage)}
-                  disabled={loadingDating}
-                  className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
-                >
-                  {loadingDating ? '刷新中…' : '刷新'}
-                </button>
-              </div>
-
-              <div className="mt-3 grid grid-cols-2 md:grid-cols-6 gap-2">
-                {[
-                  ['展示中', dating?.stats.open ?? 0, 'text-rose-600'],
-                  ['今日发布', dating?.stats.todayCreated ?? 0, 'text-sky-600'],
-                  ['留言总数', dating?.stats.comments ?? 0, 'text-emerald-600'],
-                  ['联系方式申请', dating?.stats.contactRequests ?? 0, 'text-violet-600'],
-                  ['待处理', dating?.stats.pending ?? 0, 'text-rose-600'],
-                  ['已下架', dating?.stats.removed ?? 0, 'text-gray-500'],
-                ].map(([label, value, tone]) => (
-                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
-                    <div className="text-[11px] text-gray-500">{label}</div>
-                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-3 flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    ['all', '全部'],
-                    ['open', '展示中'],
-                    ['removed', '已下架'],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    onClick={() => loadDating(1, value, datingPending, datingQ)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                      datingStatus === value
-                        ? 'bg-amber-400 text-indigo-950'
-                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={() => loadDating(1, datingStatus, !datingPending, datingQ)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                  datingPending
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:border-rose-300'
-                }`}
-              >
-                只看待处理
-              </button>
-              <div className="ml-auto flex items-center gap-2">
-                <input
-                  value={datingQ}
-                  onChange={(e) => setDatingQ(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') loadDating(1, datingStatus, datingPending, datingQ);
-                  }}
-                  placeholder="搜索昵称或简介"
-                  className="px-3 py-1.5 rounded-lg border border-gray-200 text-xs w-44 focus:outline-none focus:border-amber-300"
-                />
-                <button
-                  onClick={() => loadDating(1, datingStatus, datingPending, datingQ)}
-                  className="px-3 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
-                >
-                  搜索
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm divide-y divide-gray-100">
-              {loadingDating && !dating ? (
-                <div className="p-8 text-center text-sm text-gray-400">加载中…</div>
-              ) : !dating?.items.length ? (
-                <div className="p-8 text-center text-sm text-gray-400">
-                  {datingPending ? '没有待处理的资料' : '没有符合条件的资料'}
-                </div>
-              ) : (
-                dating.items.map((item) => (
-                  <div key={item.id} className="p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {/* 头像缩略图：审核时先看人像，老资料回落到第一张照片 */}
-                          <span
-                            className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full text-[12px] font-semibold"
-                            style={{ background: 'var(--panel-2)', color: 'var(--mist-2)' }}
-                          >
-                            {item.avatarUrl || item.photoList[0] ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={item.avatarUrl || item.photoList[0]}
-                                alt=""
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              (item.name || '?').slice(0, 1)
-                            )}
-                          </span>
-                          <span className="text-sm font-semibold text-gray-900">{item.name}</span>
-                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
-                            {DATING_GENDER_LABEL[item.gender] ?? '保密'}
-                            {item.age ? ` · ${item.age}岁` : ''}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-gray-500">
-                          {[
-                            item.birthMonth?.replace('-', '.'),
-                            item.hometown,
-                            item.residence,
-                            item.education,
-                            item.height ? `${item.height}cm` : '',
-                            item.weight ? `${item.weight}kg` : '',
-                            item.occupation,
-                            item.maritalStatus,
-                            `联系方式：${
-                              item.contactVisibility === 'public'
-                                ? '公开'
-                                : item.contactVisibility === 'request'
-                                  ? '申请可见'
-                                  : '保密'
-                            }`,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
-                        <p className="mt-1.5 text-sm text-gray-900 break-words whitespace-pre-wrap">
-                          {item.intro}
-                        </p>
-                        {item.criteria && (
-                          <p className="mt-1 text-[12px] text-gray-600 break-words whitespace-pre-wrap">
-                            择偶标准：{item.criteria}
-                          </p>
-                        )}
-                        {item.photoList.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {item.photoList.map((ph) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                key={ph}
-                                src={ph}
-                                alt=""
-                                className="h-14 w-14 rounded-lg object-cover"
-                              />
-                            ))}
-                          </div>
-                        )}
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500">
-                          <span>
-                            作者：{item.author?.name ?? '已注销'}
-                            {item.author ? `（#${item.author.id}）` : ''}
-                            {item.author?.banned && (
-                              <span className="ml-1 text-rose-600">已封禁</span>
-                            )}
-                          </span>
-                          <span>{new Date(item.createdAt).toLocaleString('zh-CN')}</span>
-                          <span
-                            className={
-                              item.removedAt
-                                ? 'text-gray-500'
-                                : item.hiddenAt
-                                  ? 'text-rose-600'
-                                  : 'text-rose-500'
-                            }
-                          >
-                            {item.removedAt
-                              ? `已下架${item.removedReason ? ` · ${item.removedReason}` : ''}`
-                              : item.hiddenAt
-                                ? '举报过多已隐藏'
-                                : '展示中'}
-                          </span>
-                          <span>{item.commentTotal} 条留言</span>
-                          <span>同意联系方式 {item.approvedContacts}</span>
-                          {item.reportCount > 0 && (
-                            <span className="text-rose-600">举报 {item.reportCount}</span>
-                          )}
-                        </div>
-                        {item.comments.length > 0 && (
-                          <div className="mt-2 space-y-1 border-l-2 border-rose-300 pl-2 text-[12px] text-gray-600">
-                            {item.comments.map((c, i) => (
-                              <div key={i} className="break-words">
-                                留言：{c.content}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {item.reports.length > 0 && (
-                          <div className="mt-1 text-[11px] text-rose-500">
-                            举报理由：{item.reports.map((r) => r.reason).join('、')}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        {item.removedAt ? (
-                          <button
-                            onClick={() => datingAction(item.id, 'restore')}
-                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
-                          >
-                            恢复
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => datingAction(item.id, 'remove')}
-                            className="px-2.5 py-1.5 rounded-lg text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 transition"
-                          >
-                            下架
-                          </button>
-                        )}
-                        {item.author && !item.author.banned && (
-                          <button
-                            onClick={() => datingBanAuthor(item.author!.id, item.author!.name)}
-                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-900 text-white hover:bg-gray-800 transition"
-                          >
-                            封禁作者
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {dating && dating.stats.total > 20 && (
-              <div className="flex items-center justify-between text-xs text-gray-500">
-                <span>
-                  共 {dating.stats.total} 条 · 第 {dating.page} 页
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => loadDating(Math.max(1, datingPage - 1))}
-                    disabled={datingPage <= 1 || loadingDating}
-                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
-                  >
-                    上一页
-                  </button>
-                  <button
-                    onClick={() => loadDating(datingPage + 1)}
-                    disabled={datingPage * 20 >= dating.stats.total || loadingDating}
-                    className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
-                  >
-                    下一页
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
         {/* 机器人设置 */}
         {tab === 'agreement' && (
           <div className="space-y-4">
@@ -5518,72 +3834,6 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-        {/* 统一确认卡片 */}
-        {confirmAsk && (
-          <div
-            className="modal-backdrop-in fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-4"
-            onClick={() => {
-              if (!confirmBusy) setConfirmAsk(null);
-            }}
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-              aria-label="操作确认"
-              className="modal-card-in bg-white border border-gray-200 rounded-2xl shadow-xl w-full max-w-sm p-6"
-            >
-              <div className="flex items-start gap-3">
-                <div
-                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                    confirmAsk.danger ? 'bg-rose-50' : 'bg-amber-50'
-                  }`}
-                >
-                  <AlertTriangle
-                    className={`w-5 h-5 ${confirmAsk.danger ? 'text-rose-500' : 'text-amber-600'}`}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-bold text-gray-900">请确认</h3>
-                  <p className="text-sm text-gray-500 mt-1 break-words leading-relaxed">
-                    {confirmAsk.text}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-5 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmAsk(null)}
-                  disabled={confirmBusy}
-                  className="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 text-sm font-medium hover:bg-gray-200 disabled:opacity-50 transition"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (confirmBusy) return;
-                    setConfirmBusy(true);
-                    try {
-                      await confirmAsk.onConfirm();
-                      setConfirmAsk(null);
-                    } finally {
-                      setConfirmBusy(false);
-                    }
-                  }}
-                  disabled={confirmBusy}
-                  className={`flex-1 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50 transition ${
-                    confirmAsk.danger
-                      ? 'bg-red-500 hover:bg-red-600'
-                      : 'bg-amber-500 hover:bg-amber-600'
-                  }`}
-                >
-                  {confirmBusy ? '处理中…' : confirmAsk.confirmLabel}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
         {/* 重置密码弹窗 */}
         {resetUser && (
           <div
@@ -5686,11 +3936,7 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-          </div>
-        </main>
-      </div>
-
-      <SystemToast items={toasts} onDismiss={dismissToast} />
+      </main>
     </div>
   );
 }

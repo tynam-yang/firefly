@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { driftUser, driftRejected, markThreadSeen } from '@/lib/drift';
+import { driftUser, driftRejected } from '@/lib/drift';
 
-// 作者打开「我丢的」时，把对方消息标记为已读，入口红点随之消失
+// 作者打开「我丢的」时，把回信标记为已读，入口红点随之消失
 export async function POST() {
   const guard = await driftUser();
   if (driftRejected(guard)) {
@@ -17,7 +17,6 @@ export async function POST() {
     },
     data: { replySeenAt: new Date() },
   });
-  await markThreadSeen(guard.user.id, 'author');
 
   return NextResponse.json({ ok: true, marked: result.count });
 }

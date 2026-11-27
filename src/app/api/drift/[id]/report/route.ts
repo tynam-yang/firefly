@@ -37,10 +37,9 @@ export async function POST(
   }
 
   const body = await req.json().catch(() => null);
-  // 前端会把「类型 · 补充说明」拼成一句，留 120 字够长，别把后半句截掉
   const reason =
     typeof body?.reason === 'string' && body.reason.trim()
-      ? body.reason.trim().slice(0, 120)
+      ? body.reason.trim().slice(0, 60)
       : '内容不当';
 
   try {

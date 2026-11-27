@@ -139,22 +139,14 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (action === 'remove') {
-    const now = new Date();
-    // 下架即结案：这只瓶子上还没处理的举报一并标记为「已下架内容」
-    await prisma.$transaction([
-      prisma.driftBottle.update({
-        where: { id },
-        data: {
-          status: 'removed',
-          removedAt: now,
-          removedReason: reason || '后台判定违规',
-        },
-      }),
-      prisma.driftBottleReport.updateMany({
-        where: { bottleId: id, status: 'pending' },
-        data: { status: 'removed', handledAt: now },
-      }),
-    ]);
+    await prisma.driftBottle.update({
+      where: { id },
+      data: {
+        status: 'removed',
+        removedAt: new Date(),
+        removedReason: reason || '后台判定违规',
+      },
+    });
     return NextResponse.json({ ok: true });
   }
 
@@ -168,8 +160,6 @@ export async function PATCH(req: NextRequest) {
       hiddenAt: null,
       removedAt: null,
       removedReason: null,
-      // 已结案的举报不再计入待处理
-      reportCount: 0,
       ...(expired
         ? { expiresAt: new Date(Date.now() + 7 * 24 * 3600_000) }
         : {}),

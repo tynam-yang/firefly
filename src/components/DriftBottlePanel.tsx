@@ -256,13 +256,15 @@ export default function DriftBottlePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 打开「我丢的」时清红点：数字在点击那一刻已经本地归零，这里只负责让服务端记账，
-  // 否则下次刷新还会弹回来。「带 unread 直接打开」这条路径靠下面的派生值兜住。
+  // 打开「我丢的」时清红点：数字本地立刻归零，服务端也要记成已读，
+  // 否则下次刷新还会弹回来。点图标那条路径已经在 onClick 里清过了，
+  // 这里的判断负责「带 unread 直接打开」的情况。
   useEffect(() => {
     mineOpenRef.current = sheet === 'mine';
     if (sheet !== 'mine') return;
     onUnseenChange?.(0);
     if (!data || data.guest || !data.unseenReplies) return;
+    setData((prev) => (prev ? { ...prev, unseenReplies: 0 } : prev));
     void fetch('/api/drift/seen', { method: 'POST' }).catch(() => {});
   }, [sheet, data, onUnseenChange]);
 
@@ -373,8 +375,6 @@ export default function DriftBottlePanel({
   const rules = data?.rules ?? { minLength: 1, maxLength: 200, dailyThrows: 5, dailyFishes: 5 };
   const remainingThrows = Math.max(0, rules.dailyThrows - (data?.today?.thrown ?? 0));
   const remainingFishes = Math.max(0, rules.dailyFishes - (data?.today?.fished ?? 0));
-  // 「我丢的」弹窗开着时入口按 0 显示：数据偶尔慢一步回来，不该让数字闪回来
-  const mineUnseen = sheet === 'mine' ? 0 : data?.unseenReplies ?? 0;
 
   const header = (
     <PanelHallHeader
@@ -401,8 +401,8 @@ export default function DriftBottlePanel({
               {
                 key: 'mine',
                 icon: Send,
-                tip: mineUnseen ? `${mineUnseen} 封回信还没看` : '我丢出去的瓶子',
-                badge: mineUnseen,
+                tip: data?.unseenReplies ? `${data.unseenReplies} 封回信还没看` : '我丢出去的瓶子',
+                badge: data?.unseenReplies || 0,
                 onClick: () => {
                   setNotice(null);
                   setSheet('mine');

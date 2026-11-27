@@ -2,7 +2,7 @@ import path from 'path';
 
 // 上传图片统一按「用途 → 会话 → 时间」分目录存放，避免单目录堆积海量文件。
 // 磁盘路径与对外 URL 共用同一套相对目录，读取路由 /uploads/[...path] 直接按段解析。
-export type UploadContext = 'avatar' | 'chat' | 'feedback' | 'dating' | 'blocked';
+export type UploadContext = 'avatar' | 'chat' | 'feedback' | 'dating';
 
 // 时间分桶：按年月。聊天大群内容多时，进一步分散到月份目录。
 function monthBucket(d = new Date()): string {
@@ -28,9 +28,6 @@ export function uploadRelDir(context: UploadContext, conversationId?: string): s
       return `feedback/${month}`;
     case 'dating':
       return `dating/${month}`;
-    // 自动拦截的图片留证：不进群、不给作者，只给后台复核，所以单独隔离一档
-    case 'blocked':
-      return `blocked/${month}`;
     case 'avatar':
     default:
       return 'avatars';

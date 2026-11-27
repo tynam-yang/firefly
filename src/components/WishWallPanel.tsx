@@ -137,6 +137,7 @@ function timeAgo(iso: string | null): string {
   return `${Math.floor(hour / 24)} 天前`;
 }
 
+/** 「我许的」状态文案：一句话说清它现在在哪 */
 /**
  * 「我许的」上的几个状态小标。上下架与实现与否是两条独立的线，
  * 所以这里只摆事实（已实现 / 已下架 / 已隐藏 / 已过期），不再说「挂在墙上」。
@@ -511,66 +512,65 @@ export default function WishWallPanel({
         </p>
       ) : (
         <div className="ff-wall__notes grid grid-cols-1 items-start gap-x-4 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-          {wall.map((w) => {
-            const editing = replyTo === w.id;
-            return (
-              <article
-                key={w.id}
-                className="ff-note"
-                data-cat={w.category}
-                data-mine={w.isMine ? 'true' : undefined}
-                data-editing={editing ? 'true' : undefined}
+          {wall.map((w) => (
+            <article
+              key={w.id}
+              className="ff-note"
+              data-cat={w.category}
+              data-mine={w.isMine ? 'true' : undefined}
+              data-editing={replyTo === w.id ? 'true' : undefined}
+            >
+              <span aria-hidden className="ff-note__pin" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="ff-note__tag">{categoryLabel(rules, w.category)}</span>
+                  {/* 自己那几张靠右上角的折角认（纯视觉），读屏靠这句 */}
+                  {w.isMine && <span className="sr-only">你自己的愿望</span>}
+                  {/* 已实现的愿望继续留在墙上，打个标，别人照样能补一句 */}
+                  {w.doneAt && <span className="ff-note__done">已实现</span>}
+                </span>
+                <span className="ff-note__stamp">
+                  {w.replyCount > 0 ? `${w.replyCount} 人回应` : '还没人搭把手'} ·{' '}
+                  {timeAgo(w.createdAt)}
+                </span>
+              </div>
+
+              {/* 点正文就等于「我来帮」：比先找按钮再点少一步 */}
+              <button
+                type="button"
+                onClick={() => {
+                  // 自己的愿望不能回应（服务端会拒），别打开一个发不出去的输入框
+                  if (replyTo === w.id || w.isMine) return;
+                  setReplyTo(w.id);
+                  setReplyText('');
+                }}
+                className="text-left"
               >
-                <span aria-hidden className="ff-note__pin" />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="ff-note__tag">{categoryLabel(rules, w.category)}</span>
-                    {/* 自己那几张靠右上角的折角认（纯视觉），读屏靠这句 */}
-                    {w.isMine && <span className="sr-only">你自己的愿望</span>}
-                    {/* 已实现的愿望继续留在墙上，打个标，别人照样能补一句 */}
-                    {w.doneAt && <span className="ff-note__done">已实现</span>}
-                  </span>
-                  <span className="ff-note__stamp">
-                    {w.replyCount > 0 ? `${w.replyCount} 人回应` : '还没人搭把手'} ·{' '}
-                    {timeAgo(w.createdAt)}
-                  </span>
+                <span className="ff-note__text block whitespace-pre-wrap break-words">
+                  {w.content}
+                </span>
+              </button>
+
+              {/* 别人写的回应都摆出来，看到「有人在帮」才愿意开口 */}
+              {w.replies.length > 0 && (
+                <div className="ff-note__replies">
+                  {w.replies.map((r) => (
+                    <p key={r.id} className="ff-note__reply break-words">
+                      {r.content}
+                    </p>
+                  ))}
+                  {w.replyCount > w.replies.length && (
+                    <p className="ff-note__more">
+                      还有 {w.replyCount - w.replies.length} 条回应
+                    </p>
+                  )}
                 </div>
+              )}
 
-                {/* 点正文就等于「我来帮」：比先找按钮再点少一步 */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    // 自己的愿望不能回应（服务端会拒），别打开一个发不出去的输入框
-                    if (editing || w.isMine) return;
-                    setReplyTo(w.id);
-                    setReplyText('');
-                  }}
-                  className="text-left"
-                >
-                  <span className="ff-note__text block whitespace-pre-wrap break-words">
-                    {w.content}
-                  </span>
-                </button>
-
-                {/* 别人写的回应都摆出来，看到「有人在帮」才愿意开口 */}
-                {w.replies.length > 0 && (
-                  <div className="ff-note__replies">
-                    {w.replies.map((r) => (
-                      <p key={r.id} className="ff-note__reply break-words">
-                        {r.content}
-                      </p>
-                    ))}
-                    {w.replyCount > w.replies.length && (
-                      <p className="ff-note__more">
-                        还有 {w.replyCount - w.replies.length} 条回应
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* 输入框浮在便贴上层：绝对定位，不参与网格排版，
-                    展开时不会把这一行其它便贴一起撑高 */}
-                {editing && (
+              {replyTo === w.id ? (
+                <>
+                  {/* 输入框浮在便贴上层：绝对定位，不参与网格排版，
+                      展开时不会把这一行其它便贴一起撑高 */}
                   <div className="ff-note__editor">
                     <textarea
                       value={replyText}
@@ -613,39 +613,37 @@ export default function WishWallPanel({
                       </div>
                     </div>
                   </div>
-                )}
-
-                {/* 举报只在 hover 时从左下角浮出来；展开输入框后整条底栏让位给输入框 */}
-                {/* 自己那张不摆任何操作：大厅只负责看和帮别人，
-                    上下架统一在「我许的」里做。别人的才给举报和「我来帮」 */}
-                {!editing && !w.isMine && (
-                  <div className="ff-note__foot">
-                    <button
-                      type="button"
-                      onClick={() => setReportId(w.id)}
-                      disabled={busy}
-                      className="ff-note__report"
-                      aria-label="举报这个愿望"
-                    >
-                      <Flag className="h-3 w-3" />
-                      举报
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyTo(w.id);
-                        setReplyText('');
-                      }}
-                      className="ff-note__act"
-                    >
-                      <HeartHandshake className="h-3 w-3" />
-                      {w.repliedByMe ? '再帮一句' : '我来帮'}
-                    </button>
-                  </div>
-                )}
-              </article>
-            );
-          })}
+                </>
+              ) : !w.isMine ? (
+                // 自己那张不摆任何操作：大厅只负责看和帮别人，
+                // 上下架统一在「我许的」里做
+                <div className="ff-note__foot">
+                  {/* 举报只在 hover 时从左下角浮出来 */}
+                  <button
+                    type="button"
+                    onClick={() => setReportId(w.id)}
+                    disabled={busy}
+                    className="ff-note__report"
+                    aria-label="举报这个愿望"
+                  >
+                    <Flag className="h-3 w-3" />
+                    举报
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyTo(w.id);
+                      setReplyText('');
+                    }}
+                    className="ff-note__act"
+                  >
+                    <HeartHandshake className="h-3 w-3" />
+                    {w.repliedByMe ? '再帮一句' : '我来帮'}
+                  </button>
+                </div>
+              ) : null}
+            </article>
+          ))}
         </div>
       )}
 

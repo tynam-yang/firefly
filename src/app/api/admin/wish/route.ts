@@ -121,23 +121,15 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (action === 'remove') {
-    const now = new Date();
-    // 下架即结案：这个愿望上还没处理的举报一并标记为「已下架内容」
-    await prisma.$transaction([
-      prisma.wish.update({
-        where: { id },
-        data: {
-          status: 'removed',
-          removedAt: now,
-          removedReason: reason || '后台判定违规',
-          unseenReplies: 0,
-        },
-      }),
-      prisma.wishReport.updateMany({
-        where: { wishId: id, status: 'pending' },
-        data: { status: 'removed', handledAt: now },
-      }),
-    ]);
+    await prisma.wish.update({
+      where: { id },
+      data: {
+        status: 'removed',
+        removedAt: new Date(),
+        removedReason: reason || '后台判定违规',
+        unseenReplies: 0,
+      },
+    });
     return NextResponse.json({ ok: true });
   }
 
@@ -151,7 +143,6 @@ export async function PATCH(req: NextRequest) {
       hiddenAt: null,
       removedAt: null,
       removedReason: null,
-      reportCount: 0,
       ...(expired ? { expiresAt: new Date(Date.now() + 14 * 24 * 3600_000) } : {}),
     },
   });

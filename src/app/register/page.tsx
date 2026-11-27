@@ -280,7 +280,7 @@ export default function RegisterPage() {
                 <Check className="h-3 w-3" strokeWidth={3} />
               </span>
               <span className="min-w-0">
-                <span className="auth-check__title">我已阅读并同意以下两份协议</span>
+                <span className="auth-check__title">我已阅读并同意</span>
                 <span className="auth-check__desc" id="reg-agree-desc">
                   {AGREEMENT_LINKS.map((item, index) => (
                     <span key={item.kind}>
@@ -296,7 +296,6 @@ export default function RegisterPage() {
                       </a>
                     </span>
                   ))}
-                  ，点击可在新窗口阅读。
                 </span>
               </span>
             </label>

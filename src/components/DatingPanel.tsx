@@ -6,9 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Camera,
   Check,
-  ChevronRight,
   Eye,
   Flag,
   Heart,
@@ -18,6 +16,7 @@ import {
   Lock,
   MessageSquare,
   Pencil,
+  Phone,
   Plus,
   Send,
   Trash2,
@@ -38,7 +37,6 @@ type ContactVisibility = 'public' | 'request' | 'secret';
 type DatingCard = {
   id: string;
   name: string;
-  avatarUrl: string | null;
   gender: string;
   birthMonth: string | null;
   age: number | null;
@@ -61,7 +59,6 @@ type DatingCard = {
 type DatingDetail = {
   id: string;
   name: string;
-  avatarUrl: string | null;
   gender: string;
   birthMonth: string | null;
   age: number | null;
@@ -94,7 +91,6 @@ type DatingDetail = {
 type MyProfile = {
   id: string;
   name: string;
-  avatarUrl: string | null;
   gender: string;
   birthMonth: string | null;
   age: number | null;
@@ -133,8 +129,6 @@ type RequestRow = {
 type MyData = {
   profiles: MyProfile[];
   requests: { contact: RequestRow[]; chat: RequestRow[] };
-  // 未读申请数（比上次打开列表更新的那些），用于入口角标
-  pendingCount?: number;
 };
 
 function timeAgo(iso: string | null): string {
@@ -325,41 +319,30 @@ function RegionField({
       <label className="mb-1 block text-[12px] text-gray-500">
         {label} <span className="text-rose-500">*</span>
       </label>
-      {/* 固定三层：省 / 市 / 区县。上一级没选时下面两级先占住位置，只是点不动，
-          免得选省之后整块从两列变三列、右边字段跟着跳。
-          窄屏一行放不下三个（「黑龙江省」这类会被省略），省占整行、市和区县并排。 */}
-      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-        <div className="col-span-2 sm:col-span-1">
-          <FfSelect
-            value={province}
-            onChange={(v) => {
-              // 直辖市只有同名一个「市」，选完省直接把市带出来，省一步点击
-              const only = regions?.find((r) => r.name === v)?.cities ?? [];
-              const autoCity = only.length === 1 && only[0].name === v ? only[0].name : '';
-              onChange(join(v, autoCity, ''));
-            }}
-            options={(regions ?? []).map((r) => r.name)}
-            placeholder={regions ? '省 / 直辖市' : '加载中…'}
-            ariaLabel={`${label}：省`}
-            disabled={!regions}
-          />
-        </div>
+      <div className={`grid gap-1.5 ${areas.length ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <FfSelect
+          value={province}
+          onChange={(v) => onChange(join(v, '', ''))}
+          options={(regions ?? []).map((r) => r.name)}
+          placeholder={regions ? '省 / 直辖市' : '加载中…'}
+          ariaLabel={`${label}：省`}
+        />
         <FfSelect
           value={city}
           onChange={(v) => onChange(join(province, v, ''))}
           options={cities.map((c) => c.name)}
           placeholder={province ? '市' : '先选省'}
           ariaLabel={`${label}：市`}
-          disabled={!province}
         />
-        <FfSelect
-          value={area}
-          onChange={(v) => onChange(join(province, city, v))}
-          options={areas}
-          placeholder={city ? '区 / 县' : '先选市'}
-          ariaLabel={`${label}：区县`}
-          disabled={!city || areas.length === 0}
-        />
+        {areas.length > 0 && (
+          <FfSelect
+            value={area}
+            onChange={(v) => onChange(join(province, city, v))}
+            options={areas}
+            placeholder="区 / 县"
+            ariaLabel={`${label}：区县`}
+          />
+        )}
       </div>
       {/* 老数据（比如只写了「湖北」）拆不出三级，把原文摆出来，别让人以为丢了 */}
       {value && !parts && (
@@ -393,8 +376,6 @@ export default function DatingPanel({
     initialTab === 'hall' ? null : initialTab,
   );
   const [list, setList] = useState<DatingCard[] | null>(null);
-  // 「收到的申请」是否正开着：开着的时候角标恒为 0，避免慢一步的响应把数字点回来
-  const requestsOpenRef = useRef(false);
   const [my, setMy] = useState<MyData | null>(null);
   const [loading, setLoading] = useState(true);
   // 游客 / 封禁 / 下班：接口回 guest 标记，大厅整块换成注册提示
@@ -416,9 +397,6 @@ export default function DatingPanel({
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [photos, setPhotos] = useState<string[]>([]);
-  // 头像：必填，单独一张，大厅卡片与详情页都用它
-  const [avatarUrl, setAvatarUrl] = useState('');
-  const [avatarUploading, setAvatarUploading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -434,7 +412,6 @@ export default function DatingPanel({
   const [reported, setReported] = useState(false);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const avatarRef = useRef<HTMLInputElement | null>(null);
 
   // 顶部轻提示：2.6 秒后自动消失，与漂流瓶、许愿墙保持同一套提示语言
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -499,10 +476,9 @@ export default function DatingPanel({
         return;
       }
       setMy(json);
-      // 角标用服务端算的「未读」数（打开列表后就归零），不是待处理总数。
-      // 列表正开着时，即使这次响应比上报慢，也别把数字重新点亮。
-      const pending = requestsOpenRef.current ? 0 : Number(json?.pendingCount ?? 0);
-      onPendingChange?.(Number.isFinite(pending) ? pending : 0);
+      const pending =
+        (json?.requests?.contact?.length ?? 0) + (json?.requests?.chat?.length ?? 0);
+      onPendingChange?.(pending);
     } catch {
       flash('读取失败，请稍后再试', true);
     }
@@ -529,8 +505,9 @@ export default function DatingPanel({
         }
         if (mine?.profiles) {
           setMy(mine);
-          const pending = Number(mine?.pendingCount ?? 0);
-          onPendingChange?.(Number.isFinite(pending) ? pending : 0);
+          onPendingChange?.(
+            (mine?.requests?.contact?.length ?? 0) + (mine?.requests?.chat?.length ?? 0),
+          );
         }
       })
       .catch(() => {})
@@ -568,7 +545,6 @@ export default function DatingPanel({
     setEditing('new');
     setForm(EMPTY_FORM);
     setPhotos([]);
-    setAvatarUrl('');
     setFormError(null);
     setNotice(null);
     void prefillName();
@@ -616,7 +592,6 @@ export default function DatingPanel({
       email: p.contacts?.email ?? '',
     });
     setPhotos(p.photos ?? []);
-    setAvatarUrl(p.avatarUrl ?? '');
     setFormError(null);
     setNotice(null);
   }
@@ -644,27 +619,6 @@ export default function DatingPanel({
     }
   }
 
-  // 头像单独上传：和照片同一个接口，发布前必须有一张
-  async function uploadAvatar(file: File) {
-    setAvatarUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('context', 'dating');
-      const res = await fetch('/api/upload', { method: 'POST', body: fd });
-      const json = await res.json();
-      if (!res.ok) {
-        flash(json?.error ?? '上传失败', true);
-        return;
-      }
-      setAvatarUrl(json.url);
-    } catch {
-      flash('上传失败', true);
-    } finally {
-      setAvatarUploading(false);
-    }
-  }
-
   async function submitForm() {
     if (busy) return;
     setFormError(null);
@@ -678,7 +632,6 @@ export default function DatingPanel({
     const name = form.name.trim();
     if (!name) return void fail('请填写昵称');
     if (name.length > 16) return void fail('昵称最多 16 个字');
-    if (!avatarUrl) return void fail('请上传一张头像');
     if (!form.gender) return void fail('请选择性别');
 
     const birthMonth =
@@ -703,7 +656,6 @@ export default function DatingPanel({
     try {
       const payload = {
         name,
-        avatarUrl,
         gender: form.gender,
         birthMonth,
         hometown: form.hometown.trim(),
@@ -887,24 +839,9 @@ export default function DatingPanel({
     return '申请已提交，等待主人同意';
   }, [myRequest]);
 
-  // 打开「收到的申请」就算看过：进入时把两处角标清掉，并把时间记到服务端，
-  // 刷新后也不会再冒出来。申请本身不动，列表里还在，同意 / 拒绝照旧。
-  function openRequests() {
-    setNotice(null);
-    // 点开这一刻数字就归零；本地先清，服务端由下面的 effect 记账
-    setMy((prev) => (prev ? { ...prev, pendingCount: 0 } : prev));
-    setSheet('requests');
-  }
-
-  useEffect(() => {
-    requestsOpenRef.current = sheet === 'requests';
-    if (sheet !== 'requests') return;
-    onPendingChange?.(0);
-    void fetch('/api/dating/requests/seen', { method: 'POST' }).catch(() => {});
-  }, [sheet, onPendingChange]);
-
   // ——— 渲染 ———
-  const pendingCount = my?.pendingCount ?? 0;
+  const pendingCount =
+    (my?.requests?.contact?.length ?? 0) + (my?.requests?.chat?.length ?? 0);
 
   const header = (
     <PanelHallHeader
@@ -941,9 +878,12 @@ export default function DatingPanel({
               {
                 key: 'requests',
                 icon: Inbox,
-                tip: pendingCount > 0 ? `${pendingCount} 个新申请` : '收到的申请',
+                tip: pendingCount > 0 ? `${pendingCount} 个申请待处理` : '收到的申请',
                 badge: pendingCount,
-                onClick: openRequests,
+                onClick: () => {
+                  setNotice(null);
+                  setSheet('requests');
+                },
               },
             ]
       }
@@ -981,41 +921,29 @@ export default function DatingPanel({
         </div>
       ) : (
         <>
-          {/* 只留一个 TONIGHT 的小标：总数「今夜有 N 份资料」会随进出人变动，多一层数字反而像统计面板 */}
-          <header className="ff-meet-head">
-            <span className="ff-meet-head__bar" aria-hidden="true" />
-            <p className="ff-meet-head__eyebrow">TONIGHT</p>
-          </header>
+          <p className="ff-meet-count px-1">
+            {list?.length ? `今夜有 ${list.length} 份资料` : '大厅还空着'}
+          </p>
           {!list?.length ? (
             <p className="ff-meet-empty py-12 text-center">大厅还空着，来做第一个吧。</p>
           ) : (
             // 宽屏排两列：卡片高度本来就一致，一列铺满会让中间空出一条长廊
-            <div className="ff-meet-grid grid grid-cols-1 gap-3 lg:grid-cols-2">
-              {list.map((p, i) => (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              {list.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => openDetail(p.id)}
-                  data-accent={i % 4}
                   className="ff-meet-card motion-reduce:transition-none motion-reduce:active:scale-100"
                 >
-                  <span className="ff-meet-card__no" aria-hidden="true">
-                    {String(i + 1).padStart(2, '0')}
-                  </span>
-                  {/* 头像优先用上传的那张，老资料回落到第一张照片，再没有就用名字首字兜底 */}
-                  <span className="ff-meet-card__avatar">
-                    <span className="ff-dating-avatar flex h-full w-full items-center justify-center overflow-hidden rounded-full text-[17px] font-semibold">
-                      {p.avatarUrl || p.photos[0] ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={p.avatarUrl || p.photos[0]}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        (p.name || '?').slice(0, 1)
-                      )}
-                    </span>
+                  {/* 有照片就用第一张，没有就用名字首字兜底，避免左半边空一块 */}
+                  <span className="ff-dating-avatar flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden rounded-2xl text-[17px] font-semibold">
+                    {p.photos[0] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.photos[0]} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      (p.name || '?').slice(0, 1)
+                    )}
                   </span>
 
                   <div className="min-w-0 flex-1">
@@ -1050,10 +978,6 @@ export default function DatingPanel({
                       </span>
                       {p.photos.length > 1 && <span>{p.photos.length} 张照片</span>}
                       <span className="ml-auto flex-shrink-0">{timeAgo(p.createdAt)}</span>
-                      <ChevronRight
-                        className="ff-meet-card__go h-3.5 w-3.5 flex-shrink-0"
-                        aria-hidden="true"
-                      />
                     </div>
                   </div>
                 </button>
@@ -1096,18 +1020,6 @@ export default function DatingPanel({
           my.profiles.map((p) => (
             <div key={p.id} className="rounded-xl border border-gray-100 bg-white p-3">
               <div className="flex items-center gap-2">
-                <span className="ff-dating-avatar flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full text-[12px] font-semibold">
-                  {p.avatarUrl || p.photos[0] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.avatarUrl || p.photos[0]}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    (p.name || '?').slice(0, 1)
-                  )}
-                </span>
                 <span className="truncate text-sm font-medium text-gray-900">{p.name}</span>
                 <span className="flex-shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
                   {genderLabel(p.gender)}
@@ -1248,246 +1160,224 @@ export default function DatingPanel({
       </div>
     </Modal>
   );
-  // 详情弹层：通栏封面 + 大字号抬头 +（宽屏）双栏正文，按「看一个人」排而不是「填一张表」
+  // 详情弹层
   const detailSheet = detail && (
     <Modal
-      bare
-      title={`${detail.name} 的资料`}
-      size="2xl"
-      onClose={() => {
-        setDetail(null);
-      }}
+      title={detail.name}
+      subtitle={
+        detailLoading
+          ? '正在加载…'
+          : [genderLabel(detail.gender), detail.age ? `${detail.age}岁` : '']
+              .filter(Boolean)
+              .join(' · ')
+      }
+      size="lg"
+      icon={<Heart className="h-[18px] w-[18px]" strokeWidth={1.7} />}
+      onClose={() => setDetail(null)}
     >
         {detailLoading ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-ash">
+          <div className="flex items-center justify-center gap-2 py-10 text-sm text-ash">
             <Loader2 className="h-4 w-4 animate-spin" />
             正在加载…
           </div>
         ) : (
-          <div className="ff-profile">
-            {/* 封面：模糊人像 + 玫金渐变，底部收进面板色，和正文无缝；纯装饰 */}
-            <div className="ff-profile-cover">
-              {(detail.avatarUrl || detail.photos[0]) && (
-                <span
-                  className="ff-profile-cover__photo"
-                  style={{ backgroundImage: `url(${detail.avatarUrl || detail.photos[0]})` }}
-                  aria-hidden="true"
-                />
-              )}
-              <span className="ff-profile-cover__label" aria-hidden="true">
-                {detail.isOwner ? '我的资料' : '同频 · 资料'}
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-gray-100 px-2 py-0.5 text-[11px] text-gray-600">
+                {genderLabel(detail.gender)}
+                {detail.age ? ` · ${detail.age}岁` : ''}
               </span>
+              {detail.residence && (
+                <span className="rounded bg-rose-50 px-2 py-0.5 text-[11px] text-rose-500">
+                  {detail.residence}
+                </span>
+              )}
+              <span className="ml-auto text-[11px] text-gray-400">{timeAgo(detail.createdAt)}</span>
             </div>
 
-            <div className="ff-profile-body">
-              {/* 抬头：头像压在封面下沿，名字给足字号 */}
-              <header className="ff-profile-id">
-                <span className="ff-profile-id__avatar">
-                  {detail.avatarUrl || detail.photos[0] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={detail.avatarUrl || detail.photos[0]} alt="" />
-                  ) : (
-                    (detail.name || '?').slice(0, 1)
-                  )}
-                </span>
+            {detail.photos.length > 0 && (
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {detail.photos.map((ph) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={ph} src={ph} alt="" className="aspect-square w-full rounded-lg object-cover" />
+                ))}
+              </div>
+            )}
 
-                <div className="ff-profile-id__text">
-                  <h2 className="ff-profile-id__name">{detail.name}</h2>
-                  <p className="ff-profile-id__line">
-                    {[
-                      genderLabel(detail.gender),
-                      detail.age ? `${detail.age} 岁` : '',
-                      detail.height ? `${detail.height}cm` : '',
-                      detail.education,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || '资料待补充'}
-                  </p>
-                  <div className="ff-profile-id__chips">
-                    {detail.occupation && <span>{detail.occupation}</span>}
-                    {detail.residence && <span>{detail.residence}</span>}
-                    {detail.maritalStatus && <span>{detail.maritalStatus}</span>}
-                    <span className="ff-profile-id__time">{timeAgo(detail.createdAt)}</span>
+            {/* 资料表：必填项一定有值，选填项空着就显示「保密」 */}
+            <div className="mt-3 rounded-xl border border-gray-100 bg-white p-3">
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[12px]">
+                {detailRows(detail).map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-[11px] text-gray-400">{label}</dt>
+                    <dd className={`mt-0.5 break-words ${value ? 'text-gray-700' : 'text-gray-400'}`}>
+                      {value || '保密'}
+                    </dd>
                   </div>
-                </div>
-              </header>
+                ))}
+              </dl>
+            </div>
 
-              {/* 宽屏双栏：左边硬指标，右边大段文字，读起来不拖沓 */}
-              <div className="ff-profile-grid">
-                <div className="ff-profile-col">
-                  <section className="ff-profile-sec ff-profile-sec--first">
-                    <h4 className="ff-profile-sec__title">基本资料</h4>
-                    <dl className="ff-profile-facts">
-                      {detailRows(detail).map(([label, value]) => (
-                        <div key={label} className="ff-profile-facts__item">
-                          <dt>{label}</dt>
-                          <dd data-empty={value ? undefined : 'true'}>{value || '保密'}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
+            <div className="mt-3 rounded-xl border border-gray-100 bg-white p-3">
+              <p className="text-[11px] text-gray-400">自我描述</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-700">
+                {detail.intro}
+              </p>
+            </div>
 
-                  {detail.photos.length > 0 && (
-                    <section className="ff-profile-sec">
-                      <h4 className="ff-profile-sec__title">生活照</h4>
-                      <div className="ff-profile-shots">
-                        {detail.photos.map((ph) => (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img key={ph} src={ph} alt="" />
-                        ))}
-                      </div>
-                    </section>
+            <div className="mt-2 rounded-xl border border-gray-100 bg-white p-3">
+              <p className="text-[11px] text-gray-400">择偶标准</p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-gray-700">
+                {detail.criteria || '保密'}
+              </p>
+            </div>
+
+            {/* 联系方式：按可见性决定给不给、要不要申请 */}
+            <div className="mt-4 rounded-xl border border-gray-100 bg-white p-3">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-gray-700">
+                <Phone className="h-3.5 w-3.5" />
+                联系方式
+                <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-normal text-gray-500">
+                  {detail.contactVisibility === 'public' ? (
+                    <Eye className="h-2.5 w-2.5" />
+                  ) : detail.contactVisibility === 'request' ? (
+                    <Check className="h-2.5 w-2.5" />
+                  ) : (
+                    <Lock className="h-2.5 w-2.5" />
                   )}
-                </div>
-
-                <div className="ff-profile-col">
-                  <section className="ff-profile-sec ff-profile-sec--first">
-                    <h4 className="ff-profile-sec__title">自我描述</h4>
-                    <p className="ff-profile-text">{detail.intro}</p>
-                  </section>
-
-                  <section className="ff-profile-sec">
-                    <h4 className="ff-profile-sec__title">择偶标准</h4>
-                    <p className="ff-profile-text" data-empty={detail.criteria ? undefined : 'true'}>
-                      {detail.criteria || '保密'}
-                    </p>
-                  </section>
-                </div>
+                  {visibilityLabel(detail.contactVisibility)}
+                </span>
               </div>
 
-              {/* 联系方式：按可见性决定给不给、要不要申请 */}
-              <section className="ff-profile-sec">
-                <h4 className="ff-profile-sec__title">
-                  联系方式
-                  <span className="ff-profile-sec__tag">
-                    {detail.contactVisibility === 'public' ? (
-                      <Eye className="h-2.5 w-2.5" />
-                    ) : detail.contactVisibility === 'request' ? (
-                      <Check className="h-2.5 w-2.5" />
-                    ) : (
-                      <Lock className="h-2.5 w-2.5" />
-                    )}
-                    {visibilityLabel(detail.contactVisibility)}
-                  </span>
-                </h4>
-
-                {detail.contact ? (
-                  <div className="ff-profile-contact">
-                    {detail.contact.wechat && <p>微信：{detail.contact.wechat}</p>}
-                    {detail.contact.qq && <p>QQ：{detail.contact.qq}</p>}
-                    {detail.contact.phone && <p>电话：{detail.contact.phone}</p>}
-                    {detail.contact.email && <p>邮箱：{detail.contact.email}</p>}
-                    {detail.isOwner && (
-                      <p className="ff-profile-contact__hint">只有你自己看得到，可见性可在编辑里改</p>
-                    )}
-                  </div>
-                ) : !detail.hasContact ? (
-                  <p className="ff-profile-hint">
-                    {detail.isOwner ? '你还没有填写联系方式（可在编辑里补充）' : '对方没有填写联系方式。'}
-                  </p>
-                ) : detail.contactVisibility === 'secret' ? (
-                  <p className="ff-profile-hint">对方把联系方式设为保密了，暂时看不到。</p>
-                ) : detail.isOwner ? (
-                  <p className="ff-profile-hint">
-                    设置了「申请可见」，有人申请后可在「收到的申请」里同意。
-                  </p>
-                ) : (
-                  <>
-                    <p className="ff-profile-hint ff-profile-hint--row">
-                      对方设置了「申请可见」，申请并通过后才能看到
-                      <VisibilityHint text={VISIBILITY_HINT.request} />
+              {detail.contact ? (
+                <div className="mt-2 space-y-1 text-[13px] text-gray-600">
+                  {detail.contact.wechat && <p>微信：{detail.contact.wechat}</p>}
+                  {detail.contact.qq && <p>QQ：{detail.contact.qq}</p>}
+                  {detail.contact.phone && <p>电话：{detail.contact.phone}</p>}
+                  {detail.contact.email && <p>邮箱：{detail.contact.email}</p>}
+                  {detail.isOwner && (
+                    <p className="pt-1 text-[11px] text-gray-400">
+                      只有你自己看得到，可见性可在编辑里改
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => applyContact(detail.id)}
-                      disabled={busy || myRequest?.contact === 'pending'}
-                      className="ff-profile-btn ff-profile-btn--primary"
-                    >
-                      <Eye className="h-4 w-4" />
-                      {myRequest?.contact === 'pending'
-                        ? '申请已提交'
-                        : myRequest?.contact === 'approved'
-                          ? '查看联系方式'
-                          : myRequest?.contact === 'rejected'
-                            ? '重新申请'
-                            : '申请查看联系方式'}
-                    </button>
-                    {contactRequestLabel && <p className="ff-profile-hint">{contactRequestLabel}</p>}
-                  </>
-                )}
-
-                {/* 在线聊天申请 */}
-                {!detail.isOwner && (
-                  <button
-                    type="button"
-                    onClick={() => applyChat(detail.id)}
-                    disabled={busy || myRequest?.chat === 'pending'}
-                    className="ff-profile-btn ff-profile-btn--ghost"
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                    {myRequest?.chat === 'pending'
-                      ? '聊天申请已提交'
-                      : myRequest?.chat === 'approved'
-                        ? '聊天已建立'
-                        : '申请在线聊天'}
-                  </button>
-                )}
-              </section>
-
-              {/* 留言区 */}
-              <section className="ff-profile-sec">
-                <h4 className="ff-profile-sec__title">留言 · {detail.commentCount}</h4>
-                <div className="ff-profile-comments">
-                  {!detail.comments.length && <p className="ff-profile-hint">还没有留言，来说一句吧。</p>}
-                  {detail.comments.map((c) => (
-                    <div key={c.id} className="ff-profile-comment">
-                      <p>{c.content}</p>
-                      <span>{timeAgo(c.createdAt)}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="ff-profile-compose">
-                  <input
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        submitComment();
-                      }
-                    }}
-                    placeholder="写下你的留言…"
-                  />
-                  <button
-                    type="button"
-                    onClick={submitComment}
-                    disabled={commenting || !commentText.trim()}
-                    aria-label="发送留言"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                </div>
-              </section>
-
-              {/* 举报：放在弹窗最末尾，字小、颜色淡，看到不当内容时再往下找 */}
-              {!detail.isOwner && (
-                <div className="ff-profile-report">
-                  {reported ? (
-                    <p className="ff-profile-report__note">已举报，管理员会尽快处理</p>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setReportOpen(true)}
-                      className="ff-profile-report__btn"
-                    >
-                      <Flag className="h-3 w-3" strokeWidth={1.7} />
-                      举报这份资料
-                    </button>
                   )}
                 </div>
+              ) : !detail.hasContact ? (
+                <p className="mt-2 text-[12px] text-gray-400">
+                  {detail.isOwner ? '你还没有填写联系方式（可在编辑里补充）' : '对方没有填写联系方式。'}
+                </p>
+              ) : detail.contactVisibility === 'secret' ? (
+                <p className="mt-2 text-[12px] text-gray-400">
+                  对方把联系方式设为保密了，暂时看不到。
+                </p>
+              ) : detail.isOwner ? (
+                <p className="mt-2 text-[12px] text-gray-400">
+                  设置了「申请可见」，有人申请后可在「收到的申请」里同意。
+                </p>
+              ) : (
+                <>
+                  <p className="mt-2 flex items-center gap-1 text-[12px] text-gray-400">
+                    对方设置了「申请可见」，申请并通过后才能看到
+                    <VisibilityHint text={VISIBILITY_HINT.request} />
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => applyContact(detail.id)}
+                    disabled={busy || myRequest?.contact === 'pending'}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-3 py-1.5 text-[12px] text-white hover:bg-rose-600 disabled:opacity-50"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {myRequest?.contact === 'pending'
+                      ? '申请已提交'
+                      : myRequest?.contact === 'approved'
+                        ? '查看联系方式'
+                        : myRequest?.contact === 'rejected'
+                          ? '重新申请'
+                          : '申请查看联系方式'}
+                  </button>
+                  {contactRequestLabel && (
+                    <p className="mt-1.5 text-[11px] text-gray-400">{contactRequestLabel}</p>
+                  )}
+                </>
               )}
             </div>
-          </div>
+
+            {/* 在线聊天申请 */}
+            {!detail.isOwner && (
+              <button
+                type="button"
+                onClick={() => applyChat(detail.id)}
+                disabled={busy || myRequest?.chat === 'pending'}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[12px] text-gray-600 hover:border-emerald-300 disabled:opacity-50"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                {myRequest?.chat === 'pending'
+                  ? '聊天申请已提交'
+                  : myRequest?.chat === 'approved'
+                    ? '聊天已建立'
+                    : '申请在线聊天'}
+              </button>
+            )}
+
+            {/* 留言区 */}
+            <div className="mt-5">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-gray-700">
+                <MessageSquare className="h-3.5 w-3.5" />
+                留言（{detail.commentCount}）
+              </div>
+              <div className="mt-2 space-y-2">
+                {!detail.comments.length && (
+                  <p className="text-[12px] text-gray-400">还没有留言，来说一句吧。</p>
+                )}
+                {detail.comments.map((c) => (
+                  <div key={c.id} className="rounded-lg bg-gray-100 px-3 py-2">
+                    <p className="break-words text-[13px] leading-relaxed text-gray-700">{c.content}</p>
+                    <p className="mt-0.5 text-[10px] text-gray-400">{timeAgo(c.createdAt)}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      submitComment();
+                    }
+                  }}
+                  placeholder="写下你的留言…"
+                  className="flex-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-rose-300"
+                />
+                <button
+                  type="button"
+                  onClick={submitComment}
+                  disabled={commenting || !commentText.trim()}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-40"
+                  aria-label="发送留言"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* 举报：资料对大厅所有人可见，看到不当内容可以直接报给管理员 */}
+            {!detail.isOwner && (
+              <div className="mt-5 border-t border-gray-100 pt-3">
+                {reported ? (
+                  <p className="text-[11px] text-gray-400">已举报，管理员会尽快处理。</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setReportOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] text-gray-400 transition hover:text-rose-500"
+                  >
+                    <Flag className="h-3 w-3" />
+                    举报这份资料
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         )}
     </Modal>
   );
@@ -1510,62 +1400,6 @@ export default function DatingPanel({
           {/* 基本资料：两列排开，必填项标红点 */}
           <section className="rounded-xl border border-gray-100 bg-white p-3">
             <h3 className="mb-2 text-[12px] font-medium text-gray-700">基本资料</h3>
-
-            {/* 头像：单独一张，必填；用圆形预览，和大厅卡片里的展示一致 */}
-            <div className="mb-3 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => avatarRef.current?.click()}
-                disabled={avatarUploading}
-                aria-label={avatarUrl ? '更换头像' : '上传头像'}
-                className="flex h-16 w-16 flex-shrink-0 items-center justify-center overflow-hidden rounded-full border border-dashed border-gray-300 bg-gray-50 text-gray-400 transition hover:border-rose-300 hover:text-rose-500 disabled:opacity-60"
-              >
-                {avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={avatarUrl} alt="头像" className="h-full w-full object-cover" />
-                ) : avatarUploading ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <Camera className="h-5 w-5" />
-                )}
-              </button>
-
-              <div className="min-w-0">
-                <p className="text-[12px] text-gray-500">
-                  头像 <span className="text-rose-500">*</span>
-                </p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
-                  {avatarUploading
-                    ? '上传中…'
-                    : avatarUrl
-                      ? '点一下可以换一张'
-                      : '上传一张正面照，大厅与详情页都会展示'}
-                </p>
-              </div>
-
-              {avatarUrl && !avatarUploading && (
-                <button
-                  type="button"
-                  onClick={() => setAvatarUrl('')}
-                  className="ml-auto flex-shrink-0 text-[11px] text-gray-400 hover:text-rose-500"
-                >
-                  移除
-                </button>
-              )}
-
-              <input
-                ref={avatarRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) uploadAvatar(file);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-[12px] text-gray-500">
@@ -1888,20 +1722,6 @@ export default function DatingPanel({
       data-variant={variant}
       className="ff-meet relative flex h-full min-h-0 flex-1 flex-col bg-gray-50"
     >
-      {/* 夜景背景：两团呼吸的灯晕 + 远处林线，纯装饰，不接事件 */}
-      <div className="ff-meet__sky" aria-hidden="true">
-        <span className="ff-meet__glow ff-meet__glow--a" />
-        <span className="ff-meet__glow ff-meet__glow--b" />
-        <svg
-          className="ff-meet__ridge"
-          viewBox="0 0 1440 260"
-          preserveAspectRatio="none"
-          focusable="false"
-        >
-          <path d="M0 172 C120 146 208 138 318 156 C420 172 468 122 578 112 C688 102 718 148 828 152 C938 156 978 116 1088 110 C1198 104 1248 144 1358 148 C1392 149 1416 154 1440 158 L1440 260 L0 260 Z" />
-          <path d="M0 212 C110 198 190 180 300 192 C410 204 450 170 560 172 C670 174 720 202 830 204 C940 206 990 176 1100 174 C1210 172 1260 198 1370 200 C1396 200 1420 202 1440 204 L1440 260 L0 260 Z" />
-        </svg>
-      </div>
       {header}
       {/* 大厅背景挂在根节点上（不随内容滚动），内容这一层抬起来压住它 */}
       <div className="relative z-10 min-h-0 flex-1 overflow-y-auto">{body}</div>

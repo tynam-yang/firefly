@@ -91,7 +91,6 @@ export async function POST(req: NextRequest) {
     data: {
       authorId: user.id,
       name: input.name,
-      avatarUrl: input.avatarUrl,
       gender: input.gender,
       birthMonth: input.birthMonth,
       hometown: input.hometown,

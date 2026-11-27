@@ -155,16 +155,6 @@ export function sanitizePhotos(input: unknown): string[] {
   return out;
 }
 
-/** 头像：必须是站内上传的图片地址（与照片同一套校验），空值返回空串 */
-export function sanitizeAvatarUrl(input: unknown): string {
-  if (typeof input !== 'string') return '';
-  const value = input.trim();
-  if (!value.startsWith('/uploads/')) return '';
-  if (/[\u0000-\u001f\\]/.test(value) || value.includes('..') || value.includes('//')) return '';
-  if (value.length > 300) return '';
-  return value;
-}
-
 /** 联系方式打码：大厅只展示隐匿形态 */
 export function maskContact(value: string | undefined | null): string {
   if (!value) return '';
@@ -238,7 +228,6 @@ export function isContactVisibility(value: unknown): value is ContactVisibility 
 
 export type DatingProfileInput = {
   name: string;
-  avatarUrl: string;
   gender: DatingGender;
   birthMonth: string;
   hometown: string;
@@ -266,10 +255,6 @@ export function readDatingProfile(
   body: Record<string, unknown>,
 ): { ok: true; data: DatingProfileInput } | { ok: false; error: string } {  const name = sanitizeField(body.name, DATING.nameMax);
   if (name.length < DATING.nameMin) return { ok: false, error: '请填写昵称（1–16 个字）' };
-
-  // 头像是必填项：大厅和详情页都用它做封面，没有头像的卡片很难认人
-  const avatarUrl = sanitizeAvatarUrl(body.avatarUrl);
-  if (!avatarUrl) return { ok: false, error: '请上传一张头像' };
 
   if (!isDatingGender(body.gender)) return { ok: false, error: '请选择性别' };
 
@@ -333,7 +318,6 @@ export function readDatingProfile(
     ok: true,
     data: {
       name,
-      avatarUrl,
       gender: body.gender,
       birthMonth,
       hometown,
@@ -375,39 +359,22 @@ export async function countTodayReports(userId: number): Promise<number> {
 }
 
 /** 是否有未处理的申请（查看联系方式 / 在线聊天），用于入口红点 */
-/** 未读申请数（入口角标）：只数「上次打开收到的申请之后」来的申请。
-    打开列表就算看过，数字清零，但申请仍在列表里等处理。 */
 export async function pendingRequestCount(userId: number): Promise<number> {
-  const profiles = await prisma.datingProfile.findMany({
+  const myProfileIds = await prisma.datingProfile.findMany({
     where: { authorId: userId, status: 'open' },
-    select: { id: true, requestsSeenAt: true },
+    select: { id: true },
   });
-  if (!profiles.length) return 0;
-
-  const counts = await Promise.all(
-    profiles.map(async (p) => {
-      // 从没打开过列表的资料：所有待处理申请都算未读
-      const since = p.requestsSeenAt ?? new Date(0);
-      const [contact, chat] = await Promise.all([
-        prisma.datingContactRequest.count({
-          where: { profileId: p.id, status: 'pending', createdAt: { gt: since } },
-        }),
-        prisma.datingChatRequest.count({
-          where: { profileId: p.id, status: 'pending', createdAt: { gt: since } },
-        }),
-      ]);
-      return contact + chat;
+  const ids = myProfileIds.map((p) => p.id);
+  if (!ids.length) return 0;
+  const [contact, chat] = await Promise.all([
+    prisma.datingContactRequest.count({
+      where: { profileId: { in: ids }, status: 'pending' },
     }),
-  );
-  return counts.reduce((sum, n) => sum + n, 0);
-}
-
-/** 打开「收到的申请」时调用：把自己的资料都标成已看过申请 */
-export async function markMyRequestsSeen(userId: number): Promise<void> {
-  await prisma.datingProfile.updateMany({
-    where: { authorId: userId },
-    data: { requestsSeenAt: new Date() },
-  });
+    prisma.datingChatRequest.count({
+      where: { profileId: { in: ids }, status: 'pending' },
+    }),
+  ]);
+  return contact + chat;
 }
 
 /** 大厅列表：展示中的资料，不含联系方式，排除拉黑关系与封禁/注销作者 */
@@ -447,7 +414,6 @@ export async function datingList(userId: number) {
   return profiles.map((p) => ({
     id: p.id,
     name: p.name,
-    avatarUrl: p.avatarUrl,
     gender: p.gender,
     birthMonth: p.birthMonth,
     age: ageFromBirthMonth(p.birthMonth),
@@ -525,7 +491,6 @@ export async function datingDetail(profileId: string, viewerId: number) {
   return {
     id: p.id,
     name: p.name,
-    avatarUrl: p.avatarUrl,
     gender: p.gender,
     birthMonth: p.birthMonth,
     age: ageFromBirthMonth(p.birthMonth),
@@ -580,7 +545,6 @@ export async function myDatingProfiles(userId: number) {
   return profiles.map((p) => ({
     id: p.id,
     name: p.name,
-    avatarUrl: p.avatarUrl,
     gender: p.gender,
     birthMonth: p.birthMonth,
     age: ageFromBirthMonth(p.birthMonth),

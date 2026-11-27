@@ -14,8 +14,6 @@ type Props = {
   options: string[];
   placeholder?: string;
   ariaLabel: string;
-  // 省 / 市 / 区县联动：上一级没选时，下一级先占位、不让点
-  disabled?: boolean;
 };
 
 const GAP = 6;
@@ -29,7 +27,6 @@ export default function FfSelect({
   options,
   placeholder = '请选择',
   ariaLabel,
-  disabled = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; width: number; above: boolean } | null>(
@@ -49,7 +46,6 @@ export default function FfSelect({
 
   // 打开时按触发按钮的位置算面板坐标：下面放不下就翻到上面
   const openPanel = useCallback(() => {
-    if (disabled) return;
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
@@ -60,7 +56,7 @@ export default function FfSelect({
     setPos({ left: rect.left, top, width: rect.width, above });
     setCursor(Math.max(0, options.indexOf(value)));
     setOpen(true);
-  }, [options, value, disabled]);
+  }, [options, value]);
 
   // 面板挂载后把焦点交给它，方向键才有地方落
   useEffect(() => {
@@ -186,11 +182,10 @@ export default function FfSelect({
       : null;
 
   return (
-    <div className="ff-select" data-open={open} data-disabled={disabled}>
+    <div className="ff-select" data-open={open}>
       <button
         ref={triggerRef}
         type="button"
-        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
