@@ -47,6 +47,7 @@ import WishWallPanel from '@/components/WishWallPanel';
 import DatingPanel from '@/components/DatingPanel';
 import TacitPanel from '@/components/TacitPanel';
 import SettingsPanel from '@/components/SettingsPanel';
+import ImageViewer from '@/components/ImageViewer';
 import ThemeToggle from '@/components/ThemeToggle';
 import GlobalTooltip from '@/components/GlobalTooltip';
 import type { MessageWithSender } from './types';
@@ -630,6 +631,8 @@ export default function ChatPage() {
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   // 设置弹窗：随机密聊 / 漂流瓶 / 许愿墙三个入口开关
   const [showSettings, setShowSettings] = useState(false);
+  // 图片预览：点消息里的图就地放大，不再跳新标签页
+  const [viewerImage, setViewerImage] = useState<string | null>(null);
   // 入口开关偏好：默认全开，登录后从 /api/auth/me 的 uiPrefs 读回
   const [prefs, setPrefs] = useState<UiPrefs>(DEFAULT_UI_PREFS);
   // 功能总开关：管理员在后台关掉后，入口与设置里的开关一起收起
@@ -850,6 +853,24 @@ export default function ChatPage() {
     });
   }
 
+  // 拉一次工作状态：初始化、到点切换、以及每分钟兜底都用它
+  async function refreshWorkStatus() {
+    try {
+      const res = await fetch('/api/work-status');
+      if (!res.ok) return;
+      const ws = await res.json();
+      setDisabled(!ws.isWorking);
+      setDisabledText(ws.text);
+      // 「不关闭」和「没有开放时段」时没有下一次切换，按 null 存
+      setNextChangeAt(ws.nextChangeAt ?? null);
+      if (ws.workStart) setWorkStart(ws.workStart);
+      if (ws.workEnd) setWorkEnd(ws.workEnd);
+      if (ws.features) setFeatures(parseFeatureFlags(ws.features));
+    } catch {
+      // 网络抖动就等下一次，不打扰用户
+    }
+  }
+
   // 初始化
   useEffect(() => {
     try {
@@ -861,16 +882,7 @@ export default function ChatPage() {
     async function init() {
       // 移动端首屏停留在会话列表（侧栏默认展开），选择会话后再进入聊天
       // 检查工作状态
-      const workRes = await fetch('/api/work-status');
-      if (workRes.ok) {
-        const ws = await workRes.json();
-        setDisabled(!ws.isWorking);
-        setDisabledText(ws.text);
-        setNextChangeAt(ws.nextChangeAt ?? null);
-        if (ws.workStart) setWorkStart(ws.workStart);
-        if (ws.workEnd) setWorkEnd(ws.workEnd);
-        if (ws.features) setFeatures(parseFeatureFlags(ws.features));
-      }
+      await refreshWorkStatus();
 
       // 获取用户
       const userRes = await fetch('/api/auth/me');
@@ -918,20 +930,17 @@ export default function ChatPage() {
   // 到达切换时间后重新拉取工作状态
   useEffect(() => {
     if (!nextChangeAt || new Date(nextChangeAt).getTime() > nowMs) return;
-    fetch('/api/work-status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((ws) => {
-        if (!ws) return;
-        setDisabled(!ws.isWorking);
-        setDisabledText(ws.text);
-        setNextChangeAt(ws.nextChangeAt ?? null);
-        // 跨班次 / 服务端改过 WORK_* 后，文案里的时间也要跟着更新
-        if (ws.workStart) setWorkStart(ws.workStart);
-        if (ws.workEnd) setWorkEnd(ws.workEnd);
-        if (ws.features) setFeatures(parseFeatureFlags(ws.features));
-      })
-      .catch(() => {});
+    void refreshWorkStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nowMs, nextChangeAt]);
+
+  // 兜底：每分钟对齐一次。「不关闭」没有切换时间，管理员改成限时之后，
+  // 已经打开的页面也能在一分钟内跟上，不用手动刷新
+  useEffect(() => {
+    const timer = setInterval(() => void refreshWorkStatus(), 60_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 待审批的入群申请：首次加载由 SSE 推送后续变更
   useEffect(() => {
@@ -3195,9 +3204,9 @@ export default function ChatPage() {
                     >
                       {msg.imageUrl && (
                         <div
-                          onClick={() => window.open(msg.imageUrl!, '_blank')}
+                          onClick={() => setViewerImage(msg.imageUrl!)}
                           className="rounded-lg overflow-hidden border border-gray-100 bg-gray-100 cursor-zoom-in transition hover:opacity-95"
-                          data-tip="查看大图"
+                          data-tip="点击放大"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
@@ -3555,7 +3564,7 @@ export default function ChatPage() {
                     sending ||
                     (!!pendingImage && !pendingImage.url)
                   }
-                  className="press w-8 h-8 flex items-center justify-center rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 text-indigo-950 shadow-sm hover:shadow-md hover:shadow-amber-400/30 disabled:opacity-30 disabled:shadow-none transition"
+                  className="press w-8 h-8 flex items-center justify-center rounded-lg bg-[var(--yellow)] text-[var(--on-yellow)] hover:bg-[var(--yellow-hover)] disabled:opacity-30 transition"
                   aria-label="发送"
                 >
                   <Send className="w-4 h-4" />
@@ -3662,6 +3671,10 @@ export default function ChatPage() {
       )}
 
       {/* 设置：入口开关（随机密聊 / 漂流瓶 / 许愿墙） */}
+      {viewerImage && (
+        <ImageViewer src={viewerImage} onClose={() => setViewerImage(null)} />
+      )}
+
       {showSettings && (
         <SettingsPanel
           prefs={prefs}

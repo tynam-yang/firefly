@@ -14,10 +14,12 @@ export async function POST(req: NextRequest) {
   if (ipBlocked) return ipBlocked;
 
   // 非上班时间不开放登录（含周末与法定节假日），与聊天页「下班归林」保持一致
-  if (!isWorkingHours()) {
-    const { workStart, workEnd } = getWorkHourLabels();
+  if (!(await isWorkingHours())) {
+    const { workStart, workEnd, alwaysOpen } = await getWorkHourLabels();
     return NextResponse.json(
-      { error: `现在是非上班时间，${workStart}-${workEnd} 才能登录，先好好休息吧～` },
+      { error: alwaysOpen
+          ? '现在暂时不能登录，先好好休息吧～'
+          : `现在是非上班时间，${workStart}-${workEnd} 才能登录，先好好休息吧～` },
       { status: 403 },
     );
   }

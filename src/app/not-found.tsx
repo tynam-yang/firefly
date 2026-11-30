@@ -8,7 +8,7 @@ export default function NotFound() {
       <p className="text-indigo-200 mb-8">页面走丢了，或者它已经下班打烊</p>
       <Link
         href="/"
-        className="px-6 py-3 rounded-full bg-gradient-to-r from-yellow-300 to-amber-400 text-indigo-950 font-semibold hover:shadow-lg hover:shadow-amber-400/30 transition-all"
+        className="px-6 py-3 rounded-full bg-[var(--yellow)] text-[var(--on-yellow)] font-semibold hover:bg-[var(--yellow-hover)] transition"
       >
         回到首页
       </Link>

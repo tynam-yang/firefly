@@ -81,9 +81,9 @@ export const CHECK_IN_BADGES: CheckInBadge[] = [
 
 // 断签后连续天数应显示为 0（存量的 checkInStreak 只在下次签到时才重置）
 // 休息日（周末 / 法定节假日）不算断签：只要上一个工作日签到了，连续天数就保留
-function displayStreak(streak: number, lastCheckInAt: Date | null) {
+async function displayStreak(streak: number, lastCheckInAt: Date | null): Promise<number> {
   if (!lastCheckInAt) return 0;
-  const grace = previousWorkDay(startOfToday());
+  const grace = await previousWorkDay(startOfToday());
   return lastCheckInAt >= grace ? streak : 0;
 }
 
@@ -131,7 +131,7 @@ export async function checkIn(userId: number): Promise<CheckInResult> {
       ok: false,
       reason: 'done',
       points: user.points,
-      streak: displayStreak(user.checkInStreak, user.lastCheckInAt),
+      streak: await displayStreak(user.checkInStreak, user.lastCheckInAt),
       total: user.checkInTotal,
       exp: user.exp,
       expGain: 0,
@@ -142,7 +142,7 @@ export async function checkIn(userId: number): Promise<CheckInResult> {
 
   // 上一个工作日签过 → 连续；周末 / 节假日不算断签，断的才从 1 重新开始
   const last = user.lastCheckInAt;
-  const prevWorkDay = previousWorkDay(startOfToday());
+  const prevWorkDay = await previousWorkDay(startOfToday());
   const streak = last && last >= prevWorkDay ? user.checkInStreak + 1 : 1;
   const total = user.checkInTotal + 1;
   const bonus = streak % STREAK_BONUS_CYCLE === 0 ? STREAK_BONUS_POINTS : 0;
@@ -198,7 +198,7 @@ export async function getCheckInProfile(userId: number) {
     select: { checkInStreak: true, checkInTotal: true, lastCheckInAt: true },
   });
   const stats: CheckInStats = {
-    streak: displayStreak(u?.checkInStreak ?? 0, u?.lastCheckInAt ?? null),
+    streak: await displayStreak(u?.checkInStreak ?? 0, u?.lastCheckInAt ?? null),
     total: u?.checkInTotal ?? 0,
   };
   return {

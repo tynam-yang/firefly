@@ -402,7 +402,7 @@ async function runBanterStep(
   if (!settings.enabled || !settings.ambientEnabled || settings.ambientCount <= 0) return;
 
   // 到点时已经下班了就不再说话
-  if (!isWorkingHours()) return;
+  if (!(await isWorkingHours())) return;
 
   const now = new Date();
   const last = await prisma.message.findFirst({
@@ -442,7 +442,7 @@ function scheduleNudge(conversationId: string, personas: AmbientPersona[], attem
 async function runNudge(conversationId: string, personas: AmbientPersona[], attempt: number) {
   const settings = await getBotSettings();
   if (!settings.enabled || !settings.ambientEnabled) return;
-  if (!isWorkingHours()) return;
+  if (!(await isWorkingHours())) return;
 
   const now = new Date();
   const last = await prisma.message.findFirst({
@@ -498,7 +498,7 @@ export async function runAmbientTick(now: Date = new Date()): Promise<AmbientTic
   if (count <= 0) return { scanned: 0, sent: 0, reason: 'count-zero' };
 
   // 下班后不再发言：上班时间由 work-hours 统一判断（含周末与节假日）
-  if (!isWorkingHours()) {
+  if (!(await isWorkingHours())) {
     return { scanned: 0, sent: 0, reason: 'off-hours' };
   }
 

@@ -36,7 +36,7 @@ export async function POST() {
       { status: 403 },
     );
   }
-  if (!isWorkingHours()) {
+  if (!(await isWorkingHours())) {
     return NextResponse.json({ error: '下班了，景天也打烊了 🌿' }, { status: 403 });
   }
 

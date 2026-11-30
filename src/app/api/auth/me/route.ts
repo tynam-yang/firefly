@@ -21,7 +21,7 @@ export async function PATCH(req: NextRequest) {
   if (!role || !['employee', 'client', 'colleague'].includes(role)) {
     return NextResponse.json({ error: '无效角色' }, { status: 400 });
   }
-  if (!isWorkingHours()) {
+  if (!(await isWorkingHours())) {
     return NextResponse.json({ error: '下班了，工具已禁用' }, { status: 403 });
   }
 

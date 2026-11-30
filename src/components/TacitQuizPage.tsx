@@ -239,11 +239,13 @@ export function TacitQuizBody({
   return (
     <div
       className={
-        embedded ? 'night-ui text-mist' : 'night-ui night-shell min-h-dvh text-mist'
+        embedded
+          ? 'night-ui ff-quiz text-mist'
+          : 'night-ui night-shell ff-quiz min-h-dvh text-mist'
       }
     >
       {!embedded && (
-      <header className="sticky top-0 z-30 border-b border-[var(--hair)] bg-[var(--night-900)]/85 backdrop-blur">
+      <header className="ff-quiz__top sticky top-0 z-30 border-b border-[var(--hair)] bg-[var(--night-900)]/85 backdrop-blur">
         <div className="mx-auto flex h-14 w-full max-w-2xl items-center gap-3 px-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/icon.svg" alt="" width={26} height={26} />
@@ -269,6 +271,18 @@ export function TacitQuizBody({
             : 'mx-auto w-full max-w-2xl px-4 pb-20 pt-6 md:pt-10'
         }
       >
+        {/* 内嵌在聊天页时，答题 / 等待 / 结果任何一步都要能回大厅：
+            否则生成问卷之后整个人就卡在这套题里，找不到出口。 */}
+        {embedded && onExit && stage !== 'loading' && (
+          <button
+            type="button"
+            onClick={onExit}
+            className="mb-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs text-ash transition hover:text-mist"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            返回默契测验大厅
+          </button>
+        )}
         {stage === 'loading' && (
           <div className="flex flex-col items-center justify-center gap-3 py-24 text-sm text-ash">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -347,7 +361,7 @@ export function TacitQuizBody({
           <div className="space-y-4">
             <CategoryHero quiz={quiz} meta={meta} />
 
-            <section className="rounded-3xl border border-gray-200 bg-white p-5 shadow-sm md:p-6">
+            <section className="ff-quiz-card rounded-3xl border border-gray-200 bg-white p-5 shadow-sm md:p-6">
               <div className="flex items-center justify-between text-[11.5px] text-gray-400">
                 <span>
                   第 {index + 1} / {quiz.questions.length} 题
@@ -356,16 +370,29 @@ export function TacitQuizBody({
                   {quiz.role === 'creator' ? '按你最真实的想法选' : '按你自己的真实想法选'}
                 </span>
               </div>
-              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${tone.bar}`}
-                  style={{ width: `${(answeredCount / quiz.questions.length) * 100}%` }}
-                />
+              {/* 进度做成一段一段：答过一段就点亮一段，比一根长条更像在走格子 */}
+              <div className="mt-2.5 flex items-center gap-1">
+                {quiz.questions.map((q, i) => (
+                  <span
+                    key={q.id}
+                    className={`h-1.5 flex-1 rounded-full transition-colors ${
+                      answers[i] >= 0
+                        ? 'bg-violet-400'
+                        : i === index
+                          ? 'bg-violet-400/40'
+                          : 'bg-gray-200'
+                    }`}
+                  />
+                ))}
               </div>
 
               <h2 className="mt-5 text-lg font-semibold leading-relaxed text-gray-900 md:text-xl">
                 {question.text}
               </h2>
+              {/* 一道虚线加一个点：两个人各答一遍，答案在中间碰头 */}
+              <div className="ff-quiz-pair" aria-hidden="true">
+                <span />
+              </div>
 
               <div className="mt-4 space-y-2">
                 {question.options.map((option, i) => {
@@ -444,7 +471,7 @@ export function TacitQuizBody({
         {stage === 'waiting' && quiz && (
           <div className="space-y-4">
             <CategoryHero quiz={quiz} meta={meta} />
-            <section className="rounded-3xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+            <section className="ff-quiz-card rounded-3xl border border-gray-200 bg-white p-6 text-center shadow-sm">
               <div className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl ${tone.soft} border`}>
                 <Loader2 className={`h-6 w-6 animate-spin ${tone.text}`} />
               </div>
@@ -481,28 +508,36 @@ export function TacitQuizBody({
         {stage === 'result' && quiz?.result && (
           <div className="space-y-4">
             <section
-              className={`overflow-hidden rounded-3xl bg-gradient-to-br ${tone.grad} p-6 text-white shadow-lg`}
+              className={`ff-quiz-card overflow-hidden rounded-3xl bg-gradient-to-br ${tone.grad} p-5 text-white shadow-lg md:p-6`}
             >
+              {/* 压一层夜色：类别色别整块糊在脸上，和底下的夜空接得上 */}
+              <span aria-hidden className="ff-quiz-result__veil" />
               <div className="flex items-center gap-2 text-xs text-white/80">
                 <Puzzle className="h-4 w-4" />
                 {meta.label}默契测验 · {meta.emoji}
               </div>
-              <div className="mt-4 flex items-end gap-1.5">
-                <span className="text-6xl font-bold leading-none tabular-nums">
-                  {quiz.result.percent}
-                </span>
-                <span className="pb-1 text-lg font-medium">%</span>
-                <span className="ml-2 pb-1.5 text-xs text-white/80">
-                  {quiz.result.total} 题中一致 {quiz.result.score} 题
-                </span>
+              <div className="mt-4 flex flex-col items-start gap-5 sm:flex-row sm:items-center">
+                {/* 一圈进度环：黄的那段就是「答到一块儿」的比例 */}
+                <div
+                  className="ff-quiz-ring"
+                  style={{ '--pct': quiz.result.percent } as React.CSSProperties}
+                >
+                  <span>
+                    <span className="ff-quiz-ring__value">{quiz.result.percent}</span>
+                    <span className="ff-quiz-ring__unit">%</span>
+                  </span>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-base font-semibold">{quiz.result.verdict.title}</p>
+                  <p className="mt-1.5 text-[13px] leading-relaxed text-white/85">
+                    {quiz.result.verdict.text}
+                  </p>
+                  <p className="mt-3 text-[11.5px] text-white/75">
+                    {quiz.result.total} 题中一致 {quiz.result.score} 题 ·{' '}
+                    {quiz.result.creatorName} × {quiz.result.partnerName}
+                  </p>
+                </div>
               </div>
-              <p className="mt-3 text-base font-semibold">{quiz.result.verdict.title}</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-white/85">
-                {quiz.result.verdict.text}
-              </p>
-              <p className="mt-4 text-[11.5px] text-white/75">
-                {quiz.result.creatorName} × {quiz.result.partnerName}
-              </p>
             </section>
 
             <section className="rounded-3xl border border-gray-200 bg-white p-4 shadow-sm md:p-5">
@@ -596,20 +631,21 @@ function CategoryHero({
   quiz: QuizPayload;
   meta: ReturnType<typeof tacitCategoryMeta>;
 }) {
-  const tone = TACIT_TONE[meta.tone];
   return (
-    <section className="flex items-center gap-3 rounded-3xl border border-gray-200 bg-white px-4 py-3.5 shadow-sm">
-      <span
-        className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl border text-xl ${tone.chip}`}
-      >
+    <section className="ff-quiz-hero">
+      <span className="ff-quiz-hero__emoji" aria-hidden="true">
         {meta.emoji}
       </span>
       <div className="min-w-0">
-        <h1 className="truncate text-sm font-bold text-gray-900">{meta.label}默契测验</h1>
-        <p className="mt-0.5 truncate text-[11.5px] text-gray-400">
-          {quiz.role === 'creator' ? `我出的卷${quiz.partnerName ? ` · ${quiz.partnerName} 已参加` : ''}` : `由 ${quiz.creatorName} 发起`}
+        <p className="ff-quiz-hero__kicker">TACIT · {meta.label}</p>
+        <h1 className="mt-0.5 truncate text-sm font-bold text-mist">{meta.label}默契测验</h1>
+        <p className="mt-0.5 truncate text-[11px] text-ash">
+          {quiz.role === 'creator'
+            ? `我出的卷${quiz.partnerName ? ` · ${quiz.partnerName} 已参加` : ''}`
+            : `由 ${quiz.creatorName} 发起`}
         </p>
       </div>
+      <span className="ff-quiz-hero__count">{quiz.questions.length} 题</span>
     </section>
   );
 }

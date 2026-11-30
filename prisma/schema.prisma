@@ -399,13 +399,19 @@ model BlockedWord {
   createdAt DateTime @default(now())
 }
 
-// 系统配置（上班时间等）
+// 系统配置：平台开放时间（上下班），单行。
+// schedule 存 JSON（不关闭 / 固定时间 / 每周 / 每天）；没有行或字段为空时，
+// 按 .env 的 WORK_START_HOUR / WORK_END_HOUR / WORK_DAYS 初始化。
+// 管理员在后台保存过之后一律以库里为准，改 .env 不再影响线上。
 model SystemConfig {
   id        String   @id @default("work-hours")
+  schedule  String   @default("")
+  updatedAt DateTime @updatedAt
+  // 以下三个是早期按整点配置的旧字段，已由 schedule 取代；
+  // 保留是为了不重建表，代码里不再读取。
   workStart Int      @default(9)
   workEnd   Int      @default(18)
   workDays  String   @default("1,2,3,4,5")
-  updatedAt DateTime @updatedAt
 }
 
 // 功能总开关：单行配置，默认全开。关掉后聊天页入口、个人设置里的开关

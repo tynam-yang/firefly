@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '账号已被封禁' }, { status: 403 });
   }
 
-  if (!isWorkingHours()) {
+  if (!(await isWorkingHours())) {
     return NextResponse.json({ error: '下班了' }, { status: 403 });
   }
 

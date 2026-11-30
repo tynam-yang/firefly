@@ -66,6 +66,7 @@ import {
   Eye,
   PencilLine,
   ExternalLink,
+  CalendarClock,
 } from 'lucide-react';
 import { maskPhone } from '@/lib/utils';
 import FfSelect from '@/components/FfSelect';
@@ -83,6 +84,7 @@ import { TACIT_CATEGORIES } from '@/lib/tacit-meta';
 import ThemeToggle from '@/components/ThemeToggle';
 import SystemToast, { type ToastItem, type ToastKind } from '@/components/SystemToast';
 import TodayBoard, { type TodaySnapshot } from '@/components/admin/TodayBoard';
+import ScheduleSettings from '@/components/admin/ScheduleSettings';
 
 const PAGE_SIZE = 20;
 
@@ -125,6 +127,7 @@ type AdminTab =
   | 'analytics'
   | 'bot'
   | 'ambient'
+  | 'schedule'
   | 'agreement';
 
 type NavItem = { tab: AdminTab; label: string; icon: LucideIcon };
@@ -169,6 +172,7 @@ const NAV_GROUPS: NavGroup[] = [
     key: 'system',
     label: '系统设置',
     items: [
+      { tab: 'schedule', label: '开放时间', icon: CalendarClock },
       { tab: 'words', label: '屏蔽词', icon: Ban },
       { tab: 'agreement', label: '协议管理', icon: ScrollText },
     ],
@@ -190,6 +194,7 @@ const PAGE_META: Record<AdminTab, { title: string; subtitle: string }> = {
   analytics: { title: '运营看板', subtitle: '活跃、漏斗与留存' },
   bot: { title: '景天小助手', subtitle: '自动回复、群内提示与每日提醒' },
   ambient: { title: '群聊陪聊', subtitle: '冷场时由几个人设把话接下去' },
+  schedule: { title: '开放时间', subtitle: '平台什么时候开放、什么时候休息' },
   agreement: { title: '协议管理', subtitle: '隐私政策与服务条款的版本' },
 };
 
@@ -408,6 +413,15 @@ type Stats = {
     chatPending: number;
     reportPending: number;
     gender: { male: number; female: number; unknown: number };
+  };
+  tacit: {
+    total: number;
+    waiting: number;
+    done: number;
+    today: number;
+    todayDone: number;
+    participants: number;
+    doneRate: number | null;
   };
   moderation: {
     alertsTotal: number;
@@ -3032,7 +3046,7 @@ export default function AdminPage() {
             </h3>
             <span className="text-[11px] text-gray-400">按本地日切分，每天 0 点归零</span>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {[
               {
                 label: '今日新增用户',
@@ -3058,6 +3072,11 @@ export default function AdminPage() {
                 label: '今日同频发布',
                 value: stats?.dating.todayCreated ?? 0,
                 note: `留言 ${stats?.dating.todayComments ?? 0}`,
+              },
+              {
+                label: '今日默契测验',
+                value: stats?.tacit.today ?? 0,
+                note: `出结果 ${stats?.tacit.todayDone ?? 0} · 等作答 ${stats?.tacit.waiting ?? 0}`,
               },
               {
                 label: '今日审核预警',
@@ -3086,7 +3105,7 @@ export default function AdminPage() {
             </h3>
             <span className="text-[11px] text-gray-400">池子有多大、转得动不动，一眼看完</span>
           </div>
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {[
               {
                 title: '漂流瓶',
@@ -3140,6 +3159,24 @@ export default function AdminPage() {
                     `${stats?.dating.contactPending ?? 0}（已同意 ${stats?.dating.contactApproved ?? 0}）`,
                   ],
                   ['待处理举报', stats?.dating.reportPending ?? 0],
+                ],
+              },
+              {
+                title: '默契测验',
+                Icon: Puzzle,
+                tone: 'bg-violet-50 text-violet-600',
+                badge: 'text-violet-600',
+                total: stats?.tacit.total ?? 0,
+                totalLabel: '累计问卷',
+                rows: [
+                  ['已出结果', stats?.tacit.done ?? 0],
+                  ['等对方作答', stats?.tacit.waiting ?? 0],
+                  [
+                    '出结果率',
+                    stats?.tacit.doneRate == null ? '—' : `${stats.tacit.doneRate}%`,
+                  ],
+                  ['参与人数', stats?.tacit.participants ?? 0],
+                  ['今日新增 / 出结果', `${stats?.tacit.today ?? 0} / ${stats?.tacit.todayDone ?? 0}`],
                 ],
               },
             ].map((card) => {
@@ -5988,6 +6025,8 @@ export default function AdminPage() {
         )}
 
         {/* 机器人设置 */}
+        {tab === 'schedule' && <ScheduleSettings flash={flash} />}
+
         {tab === 'agreement' && (
           <div className="space-y-4">
             {/* 两份协议总览：点卡片切换编辑对象 */}

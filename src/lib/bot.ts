@@ -430,9 +430,15 @@ function durationText(ms: number) {
 }
 
 // 报时 + 下班/上班倒计时
-function workStatusReply(at: string) {
+async function workStatusReply(at: string) {
   const now = new Date();
-  const { isWorking, nextChangeAt, nextChangeLabel } = getWorkSchedule();
+  const { isWorking, nextChangeAt, nextChangeLabel } = await getWorkSchedule();
+  // 不关闭、或规则里没有任何开放时段时没有切换时间，别在这里解引用空值
+  if (!nextChangeAt) {
+    return isWorking
+      ? `${at}现在是 ${clockText(now)}，平台全天开放，景天一直在线 🌿`
+      : `${at}现在是 ${clockText(now)}，当前不在开放时段 🌿`;
+  }
   const remain = durationText(nextChangeAt.getTime() - now.getTime());
 
   if (isWorking) {
@@ -490,7 +496,7 @@ async function weatherReply(at: string, text: string, ip?: string): Promise<stri
 }
 
 // 日历 / 节日 / 放假 / 周末 回复
-function calendarReply(at: string, text: string): string {
+async function calendarReply(at: string, text: string): Promise<string> {
   const now = new Date();
   const todayStr = now.toLocaleDateString('zh-CN', {
     year: 'numeric',
@@ -506,7 +512,7 @@ function calendarReply(at: string, text: string): string {
     return `${at}今天是 ${todayStr}。`;
   }
   const lines: string[] = [
-    `今天是 ${todayStr}${isWorkDay(now) ? '（工作日）' : '（休息日）'}`,
+    `今天是 ${todayStr}${(await isWorkDay(now)) ? '（工作日）' : '（休息日）'}`,
   ];
   const todays = holidayOn(now);
   if (todays) lines.push(`🎉 今天是${todays}！`);
@@ -1024,7 +1030,7 @@ export async function buildBotReply(
   // 报时 + 下班倒计时
   if (/(几点|时间|报时|下班|倒计时|上班时间)/.test(t)) {
     if (!settings.timeReport) return null;
-    return workStatusReply(at);
+    return await workStatusReply(at);
   }
 
   // ——— 天气查询 ———
@@ -1036,7 +1042,7 @@ export async function buildBotReply(
   // ——— 日历 / 节日 / 放假 / 周末 ———
   if (CALENDAR_RE.test(t)) {
     if (!settings.calendar) return null;
-    return calendarReply(at, text);
+    return await calendarReply(at, text);
   }
 
   // ——— 今日运势 / 抽签 ———
@@ -1343,7 +1349,7 @@ export async function ensureWelcomeMessage(
 ) {
   if (conversationId !== PUBLIC_GROUP_ID) return;
   // 非上班日 / 下班后不主动打招呼：群里没人，欢迎语只会变成隔夜噪音
-  if (!isWorkingHours()) return;
+  if (!(await isWorkingHours())) return;
   try {
     const settings = await getBotSettings();
     if (!settings.enabled || !settings.welcome) return;
@@ -1416,7 +1422,7 @@ export async function ensureDailyBotMessage(conversationId: string) {
   if (conversationId !== PUBLIC_GROUP_ID) return;
 
   // 非上班日 / 下班后不主动发消息：机器人只在提灯时间报到，归林后保持安静
-  if (!isWorkingHours()) return;
+  if (!(await isWorkingHours())) return;
 
   const settings = await getBotSettings();
   if (!settings.enabled || !settings.dailyHint) return;

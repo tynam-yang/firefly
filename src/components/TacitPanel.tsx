@@ -118,7 +118,7 @@ export default function TacitPanel({ onClose }: { onClose?: () => void }) {
   // 已有进行中的问卷：整个面板切成答题区，左侧菜单栏保持不动
   if (activeToken) {
     return (
-      <div className="flex h-full min-h-0 flex-1 flex-col bg-gray-50">
+      <div className="ff-quiz flex h-full min-h-0 flex-1 flex-col">
         <PanelHallHeader
           onBack={onClose}
           icon={Puzzle}
@@ -135,7 +135,7 @@ export default function TacitPanel({ onClose }: { onClose?: () => void }) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col bg-gray-50">
+    <div className="ff-quiz flex h-full min-h-0 flex-1 flex-col">
       {header}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading ? (

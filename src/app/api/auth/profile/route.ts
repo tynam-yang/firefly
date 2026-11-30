@@ -13,7 +13,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: '游客不支持修改资料，请先注册或登录' }, { status: 403 });
   }
 
-  if (!isWorkingHours()) {
+  if (!(await isWorkingHours())) {
     return NextResponse.json({ error: '下班了，工具已禁用' }, { status: 403 });
   }
 

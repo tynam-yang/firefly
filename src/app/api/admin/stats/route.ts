@@ -94,6 +94,14 @@ export async function GET() {
     datingReportPending,
     datingGenderGroups,
 
+    // —— 默契测验 ——
+    tacitTotal,
+    tacitWaiting,
+    tacitDone,
+    tacitToday,
+    tacitTodayDone,
+    tacitParticipants,
+
     // —— 审核与安全 ——
     alertTotal,
     alertToday,
@@ -178,6 +186,16 @@ export async function GET() {
       where: { status: 'open' },
       _count: { _all: true },
     }),
+
+    prisma.tacitQuiz.count(),
+    // 出卷人已交卷、对方还没来的，才是真的「卡在等人」
+    prisma.tacitQuiz.count({
+      where: { creatorDoneAt: { not: null }, completedAt: null },
+    }),
+    prisma.tacitQuiz.count({ where: { completedAt: { not: null } } }),
+    prisma.tacitQuiz.count({ where: { createdAt: { gte: todayStart } } }),
+    prisma.tacitQuiz.count({ where: { completedAt: { gte: todayStart } } }),
+    prisma.tacitQuiz.count({ where: { partnerId: { not: null } } }),
 
     prisma.moderationAlert.count(),
     prisma.moderationAlert.count({ where: { createdAt: { gte: todayStart } } }),
@@ -388,6 +406,16 @@ export async function GET() {
       chatPending: datingChatPending,
       reportPending: datingReportPending,
       gender: datingGender,
+    },
+    // 默契测验：只统计卷子层面，题目与答案内容不进后台
+    tacit: {
+      total: tacitTotal,
+      waiting: tacitWaiting,
+      done: tacitDone,
+      today: tacitToday,
+      todayDone: tacitTodayDone,
+      participants: tacitParticipants,
+      doneRate: ratio(tacitDone, tacitTotal),
     },
     moderation: {
       alertsTotal: alertTotal,

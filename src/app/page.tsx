@@ -41,6 +41,8 @@ export default function HomePage() {
   const [checking, setChecking] = useState(true);
   // 上下班时间来自 /api/work-status（服务端读 WORK_* env），不再写死在文案里
   const [hours, setHours] = useState<{ start: string; end: string } | null>(null);
+  // 「不关闭」模式下没有上下班时间，首页文案换成「随时可用」
+  const [alwaysOpen, setAlwaysOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -54,7 +56,9 @@ export default function HomePage() {
         .catch(() => null),
     ]).then(([u, ws]) => {
       if (!active) return;
-      if (ws?.workStart && ws?.workEnd) {
+      if (ws?.alwaysOpen) {
+        setAlwaysOpen(true);
+      } else if (ws?.workStart && ws?.workEnd) {
         setHours({ start: ws.workStart, end: ws.workEnd });
       }
       if (u && !u.isGuest) {
@@ -95,17 +99,12 @@ export default function HomePage() {
   // 去掉小时的前导零：08:00 → 8:00，贴合原有「8:30 开聊」的语感；
   // 拿不到工时（接口失败）时退回兜底文案，不显示错误时间
   const trimHour = (t: string) => t.replace(/^0(\d):/, '$1:');
-  const features =
-    hours === null
-      ? FEATURES
-      : FEATURES.map((f) =>
-          f.title === '仅上班可用'
-            ? {
-                ...f,
-                desc: `${trimHour(hours.start)} 开聊，${trimHour(hours.end)} 打烊`,
-              }
-            : f,
-        );
+  const features = FEATURES.map((f) => {
+    if (f.title !== '仅上班可用') return f;
+    if (alwaysOpen) return { ...f, title: '随时可用', desc: '全天开放，随时开聊' };
+    if (hours === null) return f;
+    return { ...f, desc: `${trimHour(hours.start)} 开聊，${trimHour(hours.end)} 打烊` };
+  });
 
   return (
     <div className="night-shell min-h-screen relative overflow-hidden flex flex-col">

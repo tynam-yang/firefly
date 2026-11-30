@@ -22,6 +22,10 @@
   /* 光 */
   --flame: #f2c14e;
   --flame-soft: #f7d98b;
+  /* 面：按钮/开关/己方气泡只用这一支黄，纯色不描边，避免米黄→土黄的渐变发脏 */
+  --yellow: #ffcc00;
+  --yellow-hover: #ffd633;
+  --on-yellow: #241a03;
   --moss: #7fe3a1;
   --danger: #f08b8b;
 
@@ -77,6 +81,10 @@ html[data-theme='light'] {
 
   --flame: #8a5f0a;
   --flame-soft: #6d4a06;
+  /* 浅色下同一支黄，白底上也够亮；文字压深墨，不靠描边找边界 */
+  --yellow: #ffcc00;
+  --yellow-hover: #ffd84d;
+  --on-yellow: #241a03;
   --moss: #1f7a45;
   --danger: #b3352f;
 
@@ -1153,19 +1161,19 @@ html[data-theme='light'] .auth-input:hover {
   width: 100%;
   padding: 0.8rem 1.25rem;
   border-radius: 12px;
-  border: 1px solid rgba(242, 193, 78, 0.5);
-  background: linear-gradient(135deg, #f7d98b 0%, #f2c14e 52%, #dfa93b 100%);
-  color: #191207;
+  /* 纯色黄、不描边：米黄→土黄的渐变叠一圈黄线，是最显「脏」的地方 */
+  border: 0;
+  background: var(--yellow);
+  color: var(--on-yellow);
   font-weight: 600;
   font-size: 0.9375rem;
   letter-spacing: 0.04em;
   cursor: pointer;
-  transition: box-shadow 200ms ease, filter 200ms ease, opacity 200ms ease;
+  transition: background-color 180ms ease, opacity 200ms ease;
 }
 
 .btn-flame:hover:not(:disabled) {
-  filter: brightness(1.04);
-  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.4), 0 12px 30px -12px rgba(242, 193, 78, 0.55);
+  background: var(--yellow-hover);
 }
 
 .btn-flame:disabled {
@@ -1180,18 +1188,21 @@ html[data-theme='light'] .auth-input:hover {
   gap: 0.4rem;
   padding: 0.6rem 1rem;
   border-radius: 10px;
-  border: 1px solid var(--hair-strong);
-  background: rgba(255, 255, 255, 0.02);
+  border: 0;
+  background: rgba(226, 240, 229, 0.07);
   color: var(--mist-2);
   font-size: 0.875rem;
   cursor: pointer;
-  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+
+html[data-theme='light'] .btn-ghost {
+  background: rgba(24, 43, 33, 0.06);
 }
 
 .btn-ghost:hover {
   color: var(--mist);
-  border-color: rgba(242, 193, 78, 0.4);
-  background: rgba(242, 193, 78, 0.06);
+  background: rgba(226, 240, 229, 0.12);
 }
 
 /* 允许在需要的地方覆盖为自适应宽度 */
@@ -1725,9 +1736,10 @@ html[data-theme='light'] .auth-input:hover {
 /* 聊天气泡：自己发的保持墨字金底 */
 :root:not([data-theme='light']) .night-ui .msg-bubble.bg-firefly,
 :root:not([data-theme='light']) .night-ui .msg-bubble.bg-amber-400 {
-  background-image: linear-gradient(135deg, #f7d98b, #efbe4b);
-  color: #1a1407;
-  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.22), 0 10px 24px -14px rgba(242, 193, 78, 0.55);
+  background-color: var(--yellow);
+  background-image: none;
+  color: var(--on-yellow);
+  box-shadow: none;
 }
 :root:not([data-theme='light']) .night-ui .msg-bubble .text-blue-700 {
   color: #5c4000;
@@ -2021,10 +2033,10 @@ html[data-theme='light'] .auth-ok {
 /* 自己发出的气泡：浅色下换成蜜色底 + 深墨字 */
 html[data-theme='light'] .msg-bubble.bg-firefly,
 html[data-theme='light'] .msg-bubble.bg-amber-400 {
-  background-color: #f6cd6f;
-  background-image: linear-gradient(135deg, #fbe3a5, #f2c357);
-  color: #241a06;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 10px 22px -16px rgba(138, 95, 10, 0.55);
+  background-color: var(--yellow);
+  background-image: none;
+  color: var(--on-yellow);
+  box-shadow: none;
 }
 
 html[data-theme='light'] .msg-bubble .text-blue-700 {
@@ -2412,41 +2424,38 @@ textarea.ff-field { resize: none; line-height: 1.6; }
   transition-duration: 110ms;
 }
 .ff-btn--primary {
-  /* 干净的单色黄：不再用米黄→土黄的渐变，渐变在深底和灰按钮旁边会显脏 */
-  background: #f5c33b;
-  color: #231a04;
+  /* 一块纯黄就够：不描边、不铺渐变、不叠黄光——描边和渐变叠在一起就会发脏 */
+  background: var(--yellow);
+  color: var(--on-yellow);
   font-weight: 600;
-  border-color: #e3ad1c;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  border-color: transparent;
+  box-shadow: none;
 }
 .ff-btn--primary:hover:not(:disabled) {
-  background: #ffd35c;
-  border-color: #e3ad1c;
+  background: var(--yellow-hover);
+  border-color: transparent;
   filter: none;
-  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.14);
+  box-shadow: none;
 }
-/* 浅色主题：白底上把黄再压低一点点饱和度，文字保持深墨色，边界靠描边站住 */
 html[data-theme='light'] .ff-btn--primary {
-  background: #f6c53a;
-  color: #241a03;
-  border-color: #d9a415;
-  box-shadow: 0 1px 2px rgba(120, 84, 0, 0.16);
+  background: var(--yellow);
+  color: var(--on-yellow);
+  border-color: transparent;
+  box-shadow: none;
 }
 html[data-theme='light'] .ff-btn--primary:hover:not(:disabled) {
-  background: #ffd15a;
-  filter: none;
-  border-color: #c99612;
-  box-shadow: 0 6px 16px -12px rgba(120, 84, 0, 0.4), 0 1px 2px rgba(120, 84, 0, 0.14);
+  background: var(--yellow-hover);
+  border-color: transparent;
 }
 .ff-btn--ghost {
   background: transparent;
   color: var(--mist-2);
-  border-color: var(--hair-strong);
+  border-color: transparent;
 }
 .ff-btn--ghost:hover:not(:disabled) {
   color: var(--mist);
-  border-color: rgba(242, 193, 78, 0.45);
-  background: rgba(242, 193, 78, 0.06);
+  border-color: transparent;
+  background: rgba(226, 240, 229, 0.08);
 }
 .ff-btn--danger {
   background: rgba(240, 139, 139, 0.12);
@@ -2461,7 +2470,7 @@ html[data-theme='light'] .ff-btn--primary:hover:not(:disabled) {
    用双类名压过浅色主题那组渐变，免得亮色下又变回黄的。 */
 .ff-btn.ff-btn--primary:disabled {
   background: var(--panel-2);
-  border-color: var(--hair-strong);
+  border-color: transparent;
   color: var(--ash);
   box-shadow: none;
   opacity: 1;
@@ -2517,21 +2526,23 @@ html[data-theme='light'] .ff-btn--primary:hover:not(:disabled) {
 .ff-btn--quiet {
   padding: 0.58rem 0.92rem;
   border-radius: 11px;
-  background: transparent;
-  /* 描边要看得见：默认 hair-strong(0.16) 在暗底上几乎隐形，这里单独提亮 */
-  border-color: rgba(226, 240, 229, 0.28);
+  /* 不要再描边：靠一层淡底说明「这是个按钮」，边界交给底色 */
+  background: rgba(226, 240, 229, 0.07);
+  border-color: transparent;
   color: var(--mist-2);
 }
 html[data-theme='light'] .ff-btn--quiet {
-  border-color: rgba(24, 43, 33, 0.22);
+  background: rgba(24, 43, 33, 0.06);
+  border-color: transparent;
 }
 .ff-btn--quiet:hover:not(:disabled) {
   color: var(--mist);
-  background: var(--panel-2);
-  border-color: rgba(226, 240, 229, 0.38);
+  background: rgba(226, 240, 229, 0.12);
+  border-color: transparent;
 }
 html[data-theme='light'] .ff-btn--quiet:hover:not(:disabled) {
-  border-color: rgba(24, 43, 33, 0.32);
+  background: rgba(24, 43, 33, 0.1);
+  border-color: transparent;
 }
 /* 主操作：略收窄的内边距 + 轻微上浮，比等宽大按钮更克制 */
 .ff-btn--cta {
@@ -3564,10 +3575,11 @@ html[data-theme='light'] .ff-meet-chip--mine {
   width: 44px;
   height: 25px;
   border-radius: 99px;
-  border: 1px solid rgba(226, 240, 229, 0.16);
-  background: rgba(255, 255, 255, 0.07);
+  /* 开关不要外圈描边：开态就是一块纯黄，关态是一块淡底 */
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.09);
   cursor: pointer;
-  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
 }
 .ff-switch::after {
   content: '';
@@ -3582,14 +3594,13 @@ html[data-theme='light'] .ff-meet-chip--mine {
   transition: transform 200ms var(--ff-ease-out), background-color 180ms ease, box-shadow 180ms ease;
 }
 .ff-switch[data-on='true'] {
-  background: rgba(242, 193, 78, 0.92);
-  border-color: rgba(242, 193, 78, 0.95);
+  background: var(--yellow);
   box-shadow: none;
 }
 .ff-switch[data-on='true']::after {
   transform: translateX(19px);
-  background: #fffdf6;
-  box-shadow: 0 1px 3px rgba(72, 50, 6, 0.32);
+  background: #ffffff;
+  box-shadow: none;
 }
 .ff-switch:focus-visible {
   outline: 2px solid rgba(242, 193, 78, 0.7);
@@ -3598,16 +3609,15 @@ html[data-theme='light'] .ff-meet-chip--mine {
 
 /* 浅色主题：轨道要靠"灰底 + 白滑块"拉开层次，开态用更深的琥珀托住白滑块 */
 html[data-theme='light'] .ff-switch {
-  border-color: rgba(24, 43, 33, 0.14);
-  background: rgba(24, 43, 33, 0.09);
+  border-color: transparent;
+  background: rgba(24, 43, 33, 0.12);
 }
 html[data-theme='light'] .ff-switch::after {
   background: #ffffff;
   box-shadow: 0 1px 2px rgba(24, 43, 33, 0.24);
 }
 html[data-theme='light'] .ff-switch[data-on='true'] {
-  background: #cf9718;
-  border-color: #bd8812;
+  background: var(--yellow);
   box-shadow: none;
 }
 html[data-theme='light'] .ff-switch[data-on='true']::after {
@@ -4129,7 +4139,7 @@ html:has(.agreement-page) {
   .ff-hall-action:hover {
     color: var(--mist);
     background: var(--panel-2);
-    border-color: var(--hair-strong);
+    border-color: transparent;
   }
 }
 /* 按下要有回应：0.97 的收缩，比任何颜色变化都直接 */
@@ -4146,7 +4156,7 @@ html:has(.agreement-page) {
   .ff-hall-action[data-accent='true']:hover {
     color: var(--flame-soft);
     background: var(--panel-2);
-    border-color: rgba(242, 193, 78, 0.42);
+    border-color: transparent;
   }
 }
 .ff-hall-action:disabled {
@@ -4895,6 +4905,22 @@ html[data-theme='light'] .ff-admin__top {
 .ff-admin__content table { border-collapse: collapse; }
 .ff-admin__content ::selection { background: rgba(242, 193, 78, 0.32); }
 
+/* 原生时间选择器的图标默认是深色，深色主题下几乎看不见，这里翻成浅色 */
+.ff-admin__content input[type='time']::-webkit-calendar-picker-indicator {
+  filter: invert(1) opacity(0.55);
+  cursor: pointer;
+}
+html[data-theme='light'] .ff-admin__content input[type='time']::-webkit-calendar-picker-indicator {
+  filter: opacity(0.55);
+}
+/* 未设置时「时:分」占位也要看得清 */
+.ff-admin__content input[type='time'] {
+  color-scheme: dark;
+}
+html[data-theme='light'] .ff-admin__content input[type='time'] {
+  color-scheme: light;
+}
+
 /* 图表 hover 提示：fixed 跟着指针，不受卡片/滚动区裁剪。
    深色主题下比卡片（--panel）略亮一点才浮得起来，浅色主题下用近黑对比白卡。 */
 .ff-charttip {
@@ -4916,6 +4942,363 @@ html[data-theme='light'] .ff-charttip {
   border-color: rgba(255, 255, 255, 0.12);
   color: #ffffff;
   box-shadow: 0 14px 30px rgba(17, 24, 39, 0.24);
+}
+
+/* ——— 默契测验：两条轨迹相遇的夜空 ———
+   大厅和答题页共用一套底：深靛夜空 + 左右两团相对的光 + 一层星点。
+   星点用小笔刷的散点叠出来，大小和疏密都错开，不再走整齐的网格；
+   越往下越稀，顶端亮一点，像抬头看见的那片天，而不是铺了一张点阵壁纸。
+   卡片不跟着大厅用墨绿面板，改成偏紫的深色面，和夜空同一个色系。 */
+.ff-quiz {
+  position: relative;
+  isolation: isolate;
+  --star-bright: rgba(255, 255, 255, 0.92);
+  --star-mid: rgba(221, 214, 255, 0.6);
+  --star-faint: rgba(196, 181, 253, 0.32);
+  --star-band-a: rgba(167, 139, 250, 0.1);
+  --star-band-b: rgba(244, 114, 182, 0.05);
+  background:
+    radial-gradient(120% 78% at 10% -10%, rgba(150, 105, 255, 0.42), rgba(139, 92, 246, 0) 60%),
+    radial-gradient(108% 66% at 90% -6%, rgba(244, 114, 182, 0.26), rgba(244, 114, 182, 0) 58%),
+    radial-gradient(90% 56% at 50% 104%, rgba(99, 102, 241, 0.22), rgba(99, 102, 241, 0) 62%),
+    linear-gradient(180deg, #171230 0%, #100d20 42%, #090713 100%);
+}
+html[data-theme='light'] .ff-quiz {
+  --star-bright: rgba(108, 82, 172, 0.3);
+  --star-mid: rgba(124, 92, 196, 0.18);
+  --star-faint: rgba(124, 92, 196, 0.09);
+  --star-band-a: rgba(167, 139, 250, 0.03);
+  --star-band-b: rgba(244, 114, 182, 0.02);
+  background:
+    radial-gradient(100% 68% at 8% -10%, #f4ebff 0%, rgba(244, 235, 255, 0) 62%),
+    radial-gradient(100% 66% at 92% -6%, #ffe9f2 0%, rgba(255, 233, 242, 0) 58%),
+    linear-gradient(180deg, #fdfbff 0%, #f7f4fd 52%, #f1edfa 100%);
+}
+.ff-quiz::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    /* 亮星：颗数少，稍微大一点，带一圈柔边 */
+    radial-gradient(2.4px 2.4px at 420px 150px, var(--star-bright) 0%, transparent 100%),
+    radial-gradient(2.2px 2.2px at 210px 90px, var(--star-bright) 0%, transparent 100%),
+    radial-gradient(2.2px 2.2px at 118px 74px, var(--star-bright) 0%, transparent 100%),
+    radial-gradient(2px 2px at 62px 306px, var(--star-bright) 0%, transparent 100%),
+    radial-gradient(1.9px 1.9px at 300px 296px, var(--star-bright) 0%, transparent 100%),
+    radial-gradient(1.8px 1.8px at 150px 330px, var(--star-bright) 0%, transparent 100%),
+    /* 中层：常规亮度，负责铺满 */
+    radial-gradient(1.5px 1.5px at 52px 152px, var(--star-mid) 0%, transparent 100%),
+    radial-gradient(1.5px 1.5px at 130px 196px, var(--star-mid) 0%, transparent 100%),
+    radial-gradient(1.4px 1.4px at 190px 58px, var(--star-mid) 0%, transparent 100%),
+    radial-gradient(1.3px 1.3px at 96px 112px, var(--star-mid) 0%, transparent 100%),
+    /* 底噪：细碎小点，把空隙填得像天，而不是像背景图 */
+    radial-gradient(1.05px 1.05px at 28px 96px, var(--star-faint) 0%, transparent 100%),
+    radial-gradient(1.05px 1.05px at 74px 22px, var(--star-faint) 0%, transparent 100%),
+    radial-gradient(1px 1px at 108px 34px, var(--star-faint) 0%, transparent 100%),
+    radial-gradient(1px 1px at 66px 140px, var(--star-faint) 0%, transparent 100%),
+    radial-gradient(1px 1px at 34px 70px, var(--star-faint) 0%, transparent 100%),
+    /* 一条很淡的斜带，像银河的边 */
+    linear-gradient(148deg, transparent 26%, var(--star-band-a) 45%, var(--star-band-b) 53%, transparent 72%);
+  background-repeat: repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, repeat, no-repeat;
+  background-size:
+    520px 480px,
+    360px 300px,
+    380px 360px,
+    340px 400px,
+    430px 420px,
+    450px 390px,
+    220px 240px,
+    200px 270px,
+    250px 210px,
+    280px 230px,
+    130px 150px,
+    120px 130px,
+    140px 120px,
+    110px 160px,
+    160px 140px,
+    100% 100%;
+  /* 每层错开起点，别让重复的格子重合出规律来 */
+  background-position:
+    0 0,
+    23px 41px,
+    71px 13px,
+    45px 67px,
+    11px 29px,
+    83px 7px,
+    31px 53px,
+    59px 19px,
+    7px 37px,
+    47px 11px,
+    3px 31px,
+    67px 9px,
+    19px 73px,
+    41px 17px,
+    87px 43px,
+    0 0;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.92) 42%, rgba(0, 0, 0, 0.66) 76%, rgba(0, 0, 0, 0.5) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.92) 42%, rgba(0, 0, 0, 0.66) 76%, rgba(0, 0, 0, 0.5) 100%);
+}
+/* 卡片面跟着夜空走：只作用于默契测验内部，不影响大厅其它页面 */
+:root:not([data-theme='light']) .night-ui.ff-quiz .bg-white {
+  background-color: #141226;
+}
+:root:not([data-theme='light']) .night-ui.ff-quiz .bg-gray-50 {
+  background-color: rgba(167, 139, 250, 0.08);
+}
+:root:not([data-theme='light']) .night-ui.ff-quiz .border-gray-200 {
+  border-color: rgba(167, 139, 250, 0.18);
+}
+:root:not([data-theme='light']) .night-ui.ff-quiz .border-gray-100 {
+  border-color: rgba(167, 139, 250, 0.12);
+}
+html[data-theme='light'] .ff-quiz .border-gray-200 {
+  border-color: rgba(97, 74, 160, 0.14);
+}
+html[data-theme='light'] .ff-quiz .border-gray-100 {
+  border-color: rgba(97, 74, 160, 0.1);
+}
+/* 独立页顶栏：压成半透明深靛，跟底下的夜空连起来 */
+:root:not([data-theme='light']) .night-ui .ff-quiz > header.ff-quiz__top {
+  background: rgba(9, 8, 17, 0.94);
+  backdrop-filter: none;
+  border-bottom-color: rgba(167, 139, 250, 0.16);
+}
+html[data-theme='light'] .ff-quiz > header.ff-quiz__top {
+  background: rgba(255, 255, 255, 0.82);
+  border-bottom-color: rgba(97, 74, 160, 0.12);
+}
+
+/* 测验头卡：左侧徽章 + 题目数，右侧留一条虚线，像星图上的连线 */
+.ff-quiz-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow: hidden;
+  padding: 14px 16px;
+  border-radius: 20px;
+  border: 1px solid rgba(167, 139, 250, 0.22);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(167, 139, 250, 0.22), rgba(167, 139, 250, 0) 62%),
+    rgba(20, 18, 38, 0.72);
+}
+html[data-theme='light'] .ff-quiz-hero {
+  border-color: rgba(97, 74, 160, 0.14);
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(167, 139, 250, 0.2), rgba(167, 139, 250, 0) 62%),
+    rgba(255, 255, 255, 0.86);
+}
+.ff-quiz-hero::after {
+  content: '';
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 96px;
+  height: 1px;
+  background-image: linear-gradient(90deg, rgba(196, 181, 253, 0.55) 0 6px, transparent 6px 12px);
+  background-size: 12px 1px;
+  opacity: 0.7;
+}
+.ff-quiz-hero__emoji {
+  display: flex;
+  height: 46px;
+  width: 46px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 15px;
+  background: rgba(167, 139, 250, 0.16);
+  font-size: 22px;
+  line-height: 1;
+}
+.ff-quiz-hero__kicker {
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(196, 181, 253, 0.85);
+}
+html[data-theme='light'] .ff-quiz-hero__kicker { color: #7c5cc4; }
+.ff-quiz-hero__count {
+  margin-left: auto;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(226, 220, 255, 0.9);
+  background: rgba(167, 139, 250, 0.16);
+}
+html[data-theme='light'] .ff-quiz-hero__count {
+  color: #5b4890;
+  background: rgba(124, 92, 196, 0.1);
+}
+
+/* 题干卡 */
+.ff-quiz-card {
+  position: relative;
+  overflow: hidden;
+}
+/* 题干与选项之间的一条虚线：中间一个点，像两条轨迹在中间对齐 */
+.ff-quiz-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 15px;
+  color: rgba(167, 139, 250, 0.5);
+}
+html[data-theme='light'] .ff-quiz-pair { color: rgba(124, 92, 196, 0.42); }
+.ff-quiz-pair::before,
+.ff-quiz-pair::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background-image: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 9px);
+}
+.ff-quiz-pair span {
+  width: 4px;
+  height: 4px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* 结果卡：类别渐变上盖一层暗紫，和夜空过渡，不让整块高饱和色跳出来 */
+.ff-quiz-result__veil {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: linear-gradient(158deg, rgba(12, 9, 24, 0.18), rgba(10, 8, 20, 0.52));
+  pointer-events: none;
+}
+.ff-quiz-card > :not(.ff-quiz-result__veil) {
+  position: relative;
+  z-index: 1;
+}
+
+/* 结果：一圈进度环，黄代表一致的部分 */
+.ff-quiz-ring {
+  --pct: 0;
+  position: relative;
+  display: grid;
+  width: 132px;
+  height: 132px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--yellow) calc(var(--pct) * 1%),
+    rgba(255, 255, 255, 0.16) 0
+  );
+}
+.ff-quiz-ring::before {
+  content: '';
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: rgba(18, 15, 34, 0.92);
+}
+html[data-theme='light'] .ff-quiz-ring::before {
+  background: rgba(255, 255, 255, 0.95);
+}
+.ff-quiz-ring__value,
+.ff-quiz-ring__unit {
+  /* 环里面的字跟着主题走：深色底用白字，浅色底用深墨，别跟着卡片的白字走 */
+  color: #f6f3ff;
+}
+.ff-quiz-ring__value {
+  position: relative;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme='light'] .ff-quiz-ring__value,
+html[data-theme='light'] .ff-quiz-ring__unit {
+  color: #241a03;
+}
+.ff-quiz-ring__unit {
+  position: relative;
+  margin-left: 1px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 图片预览：整屏压暗，图片居中；按钮浮在顶部，缩放和平移都作用在 img 上。
+   背景深到近乎纯黑，图片边缘才不会被底色搅浑。 */
+.ff-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  background: rgba(6, 9, 8, 0.94);
+  backdrop-filter: blur(6px);
+  animation: ff-viewer-in 160ms var(--ff-ease-out) both;
+}
+@keyframes ff-viewer-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.ff-viewer__bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 12px 14px;
+  color: rgba(255, 255, 255, 0.86);
+}
+.ff-viewer__bar button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  transition: background-color 150ms ease;
+}
+.ff-viewer__bar button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
+.ff-viewer__bar button:disabled { opacity: 0.35; cursor: not-allowed; }
+.ff-viewer__zoom {
+  margin-right: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ff-viewer__gap { width: 8px; }
+.ff-viewer__stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  touch-action: none;
+}
+.ff-viewer__stage[data-zoomed='true'] { cursor: grab; }
+.ff-viewer__stage.is-dragging { cursor: grabbing; }
+.ff-viewer__img {
+  max-width: 92vw;
+  max-height: calc(100vh - 150px);
+  object-fit: contain;
+  user-select: none;
+  will-change: transform;
+}
+.ff-viewer__hint {
+  flex: 0 0 auto;
+  padding: 10px 0 18px;
+  text-align: center;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+.ff-viewer__error {
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
 }
 
 .ff-admin__scrim { display: none; }
