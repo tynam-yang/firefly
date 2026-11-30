@@ -1,4 +1,4 @@
-// 界面偏好：目前只有三个「轻功能入口」开关（随机密聊 / 漂流瓶 / 许愿墙）。
+// 界面偏好：目前是「轻功能入口」开关（随机密聊 / 漂流瓶 / 许愿墙 / 同频 / 默契测验）。
 //
 // 存在 User.uiPrefs 的 JSON 里，跟着账号走，换设备也一致；字段为空、JSON 坏掉、
 // 或者老账号没有这个字段时，一律按「全部开启」处理 —— 宁可多显示一个入口，
@@ -9,9 +9,10 @@ export type UiPrefs = {
   drift: boolean;
   wish: boolean;
   dating: boolean;
+  tacit: boolean;
 };
 
-export const UI_PREF_KEYS = ['speedChat', 'drift', 'wish', 'dating'] as const;
+export const UI_PREF_KEYS = ['speedChat', 'drift', 'wish', 'dating', 'tacit'] as const;
 export type UiPrefKey = (typeof UI_PREF_KEYS)[number];
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
@@ -19,6 +20,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   drift: true,
   wish: true,
   dating: true,
+  tacit: true,
 };
 
 export function parseUiPrefs(raw?: string | null): UiPrefs {
@@ -31,6 +33,7 @@ export function parseUiPrefs(raw?: string | null): UiPrefs {
       drift: data.drift !== false,
       wish: data.wish !== false,
       dating: data.dating !== false,
+      tacit: data.tacit !== false,
     };
   } catch {
     return { ...DEFAULT_UI_PREFS };

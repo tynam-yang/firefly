@@ -12,7 +12,7 @@ export default function GuestGate({
   title,
   description,
   href,
-  actionLabel = '去注册',
+  actionLabel = '登录',
 }: {
   icon: LucideIcon;
   title: string;
@@ -22,7 +22,7 @@ export default function GuestGate({
   actionLabel?: string;
 }) {
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
+    <div className="relative flex min-h-full flex-1 flex-col items-center justify-center px-6 py-12 text-center">
       {/* 图标块按许愿墙那套走，只是从 48px 放大到 72px，圆角跟着变大 */}
       <div className="flex h-[72px] w-[72px] items-center justify-center rounded-[22px] bg-amber-50 ring-1 ring-amber-100/80">
         <Icon className="h-8 w-8 text-amber-600" strokeWidth={1.6} />

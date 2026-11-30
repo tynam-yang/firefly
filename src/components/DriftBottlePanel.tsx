@@ -512,7 +512,7 @@ export default function DriftBottlePanel({
                     ? '漂流瓶暂时关闭了，过阵子再来看看。'
                     : data.reason === 'closed'
                       ? '下班了，漂流瓶也一起打烊了。'
-                      : '注册后就能投瓶、捞瓶、收陌生人的回信。'
+                      : '登录后就能投瓶、捞瓶、收陌生人的回信。'
               }
               description={
                 data.reason === 'banned'
@@ -521,14 +521,14 @@ export default function DriftBottlePanel({
                     ? '已投入的瓶子都还在，重新开启后可以继续捞。'
                     : data.reason === 'closed'
                       ? undefined
-                      : '游客身份是一次性的，出了问题无从追溯，所以漂流瓶只对注册用户开放。'
+                      : '游客身份是一次性的，出了问题无从追溯，所以漂流瓶只对登录用户开放。'
               }
               href={
                 data.reason === 'banned' ||
                 data.reason === 'disabled' ||
                 data.reason === 'closed'
                   ? undefined
-                  : '/register?from=bottle'
+                  : '/login?next=/chat'
               }
             />
           </div>

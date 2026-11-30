@@ -37,6 +37,7 @@ import {
   HeartHandshake,
   Heart,
   Settings2,
+  Puzzle,
 } from 'lucide-react';
 import UserAvatar, { isImageAvatar } from '@/components/UserAvatar';
 import Modal from '@/components/Modal';
@@ -44,6 +45,7 @@ import NightScreen from '@/components/NightScreen';
 import DriftBottlePanel from '@/components/DriftBottlePanel';
 import WishWallPanel from '@/components/WishWallPanel';
 import DatingPanel from '@/components/DatingPanel';
+import TacitPanel from '@/components/TacitPanel';
 import SettingsPanel from '@/components/SettingsPanel';
 import ThemeToggle from '@/components/ThemeToggle';
 import GlobalTooltip from '@/components/GlobalTooltip';
@@ -605,9 +607,11 @@ export default function ChatPage() {
   // 相亲区：面板开关 + 待处理的申请数
   const [showDating, setShowDating] = useState(false);
   const [datingUnseen, setDatingUnseen] = useState(0);
-  // 三个大厅面板会占满右侧区域、把聊天区整体卸载。
+  // 默契测验：面板开关（答题与结果在独立页面 /tacit/[token]）
+  const [showTacit, setShowTacit] = useState(false);
+  // 功能面板会占满右侧区域、把聊天区整体卸载。
   // 返回聊天时消息容器是重新挂载的（scrollTop 归零），需要重新贴底，否则会停在最早一页。
-  const chatViewVisible = !showDrift && !showWish && !showDating;
+  const chatViewVisible = !showDrift && !showWish && !showDating && !showTacit;
   // 黑名单管理弹窗
   const [showBlacklistModal, setShowBlacklistModal] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -1927,6 +1931,7 @@ export default function ChatPage() {
       if (key === 'drift') setShowDrift(false);
       if (key === 'wish') setShowWish(false);
       if (key === 'dating') setShowDating(false);
+      if (key === 'tacit') setShowTacit(false);
     }
 
     try {
@@ -1996,10 +2001,11 @@ export default function ChatPage() {
 
   // 点击会话：未加入的公开群先自动加入
   async function openConversation(c: ConversationItem) {
-    // 漂流瓶 / 许愿墙 / 相亲区占用整个右侧区域，切换会话时先退出这些面板
+    // 漂流瓶 / 许愿墙 / 相亲区 / 默契测验占用整个右侧区域，切换会话时先退出这些面板
     setShowDrift(false);
     setShowWish(false);
     setShowDating(false);
+    setShowTacit(false);
     if (c.type === 'group' && c.joined === false) {
       if (joiningRef.current.has(c.id)) return;
       joiningRef.current.add(c.id);
@@ -2548,12 +2554,13 @@ export default function ChatPage() {
           ))}
         </div>
 
-        {/* 漂流瓶 / 许愿墙 / 相亲区入口：常驻在会话列表下方，像几条「特殊会话」。
+        {/* 漂流瓶 / 许愿墙 / 相亲区 / 默契测验入口：常驻在会话列表下方，像几条「特殊会话」。
             不排进会话列表、不跟着列表滚动，位置稳定才不会被消息顶走。
             被用户在「设置」里关掉时整块收起，全部关掉就不占位置。 */}
         {((prefs.drift && features.drift) ||
           (prefs.wish && features.wish) ||
-          (prefs.dating && features.dating)) && (
+          (prefs.dating && features.dating) ||
+          (prefs.tacit && features.tacit)) && (
           <div className="mt-1 space-y-1.5 border-t border-gray-100 px-3 pb-2 pt-2.5">
             {prefs.drift && features.drift && (
               <button
@@ -2566,6 +2573,7 @@ export default function ChatPage() {
                     setShowDrift(true);
                     setShowWish(false);
                     setShowDating(false);
+                    setShowTacit(false);
                     closeDrawerOnMobile();
                   }
                   refreshDriftBadge();
@@ -2588,7 +2596,7 @@ export default function ChatPage() {
                   </div>
                 </div>
                 {user.isGuest && (
-                  <span className="flex-shrink-0 text-[10px] text-ash">需注册</span>
+                  <span className="flex-shrink-0 text-[10px] text-ash">需登录</span>
                 )}
               </button>
             )}
@@ -2603,6 +2611,7 @@ export default function ChatPage() {
                     setShowWish(true);
                     setShowDrift(false);
                     setShowDating(false);
+                    setShowTacit(false);
                     closeDrawerOnMobile();
                   }
                   refreshWishBadge();
@@ -2625,7 +2634,7 @@ export default function ChatPage() {
                   </div>
                 </div>
                 {user.isGuest && (
-                  <span className="flex-shrink-0 text-[10px] text-ash">需注册</span>
+                  <span className="flex-shrink-0 text-[10px] text-ash">需登录</span>
                 )}
               </button>
             )}
@@ -2640,6 +2649,7 @@ export default function ChatPage() {
                     setShowDating(true);
                     setShowDrift(false);
                     setShowWish(false);
+                    setShowTacit(false);
                     closeDrawerOnMobile();
                   }
                   refreshDatingBadge();
@@ -2662,7 +2672,38 @@ export default function ChatPage() {
                   </div>
                 </div>
                 {user.isGuest && (
-                  <span className="flex-shrink-0 text-[10px] text-ash">需注册</span>
+                  <span className="flex-shrink-0 text-[10px] text-ash">需登录</span>
+                )}
+              </button>
+            )}
+            {prefs.tacit && features.tacit && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (showTacit) {
+                    setShowTacit(false);
+                  } else {
+                    setShowTacit(true);
+                    setShowDrift(false);
+                    setShowWish(false);
+                    setShowDating(false);
+                    closeDrawerOnMobile();
+                  }
+                }}
+                aria-haspopup="dialog"
+                data-active={showTacit}
+                className="ff-side-entry ff-side-entry--violet flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left"
+              >
+                <div className="ff-side-entry__icon flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg">
+                  <Puzzle className="h-[15px] w-[15px]" strokeWidth={1.8} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="ff-side-entry__title truncate text-sm">默契测验</span>
+                  </div>
+                </div>
+                {user.isGuest && (
+                  <span className="flex-shrink-0 text-[10px] text-ash">需登录</span>
                 )}
               </button>
             )}
@@ -2817,6 +2858,13 @@ export default function ChatPage() {
               refreshDatingBadge();
             }}
             onPendingChange={setDatingUnseen}
+          />
+        )}
+        {showTacit && (
+          <TacitPanel
+            onClose={() => {
+              setShowTacit(false);
+            }}
           />
         )}
 

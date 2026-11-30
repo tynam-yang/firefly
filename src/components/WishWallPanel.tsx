@@ -695,7 +695,7 @@ export default function WishWallPanel({
                 ? '许愿墙暂时关闭了，过阵子再来看看。'
                 : data.reason === 'closed'
                   ? '下班了，许愿墙也一起打烊了。'
-                  : '注册后就能留下自己的小愿望，也能帮别人一个忙。'
+                  : '登录后就能留下自己的小愿望，也能帮别人一个忙。'
           }
           description={
             data.reason === 'banned'
@@ -704,12 +704,12 @@ export default function WishWallPanel({
                 ? '已经许下的愿望都还在，重新开启后可以继续回应。'
                 : data.reason === 'closed'
                   ? undefined
-                  : '游客身份是一次性的，出了问题无从追溯，所以许愿墙只对注册用户开放。'
+                  : '游客身份是一次性的，出了问题无从追溯，所以许愿墙只对登录用户开放。'
           }
           href={
             data.reason === 'banned' || data.reason === 'disabled' || data.reason === 'closed'
               ? undefined
-              : '/register?from=wish'
+              : '/login?next=/chat'
           }
         />
       ) : (

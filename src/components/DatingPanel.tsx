@@ -56,6 +56,7 @@ type DatingCard = {
   createdAt: string;
   contactVisibility: ContactVisibility;
   hasContact: boolean;
+  isMine?: boolean;
 };
 
 type DatingDetail = {
@@ -965,7 +966,7 @@ export default function DatingPanel({
               ? '同频暂时关闭了，过阵子再来看看。'
               : gate.reason === 'closed'
                 ? '下班了，这里也一起打烊了。'
-                : '注册后就能发布资料、给心仪的人留言。'
+                : '登录后就能发布资料、给心仪的人留言。'
         }
         description={
           gate.reason === 'banned'
@@ -974,9 +975,9 @@ export default function DatingPanel({
               ? '已发布的资料都还在，重新开启后会继续展示。'
               : gate.reason === 'closed'
                 ? undefined
-                : '游客身份是一次性的，出了问题无从追溯，所以这里只对注册用户开放。'
+                : '游客身份是一次性的，出了问题无从追溯，所以这里只对登录用户开放。'
         }
-        href={gate.reason === 'guest' ? '/register?from=dating' : undefined}
+        href={gate.reason === 'guest' ? '/login?next=/chat' : undefined}
       />
     </div>
   ) : (
@@ -1032,7 +1033,9 @@ export default function DatingPanel({
                         {genderLabel(p.gender)}
                         {p.age ? ` · ${p.age}岁` : ''}
                       </span>
-                      {p.contactVisibility === 'public' ? (
+                      {p.isMine ? (
+                        <span className="ff-meet-chip ff-meet-chip--mine">我的</span>
+                      ) : p.contactVisibility === 'public' ? (
                         <span className="ff-meet-chip ff-meet-chip--mint">公开</span>
                       ) : p.contactVisibility === 'request' ? (
                         <span className="ff-meet-chip ff-meet-chip--rose">申请可见</span>

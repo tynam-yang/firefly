@@ -415,6 +415,19 @@ model FeatureConfig {
   drift     Boolean  @default(true) // 漂流瓶
   wish      Boolean  @default(true) // 许愿墙
   dating    Boolean  @default(true) // 同频
+  tacit     Boolean  @default(true) // 默契测验
+  updatedAt DateTime @updatedAt
+}
+
+// 默契测验设置：总开关在 FeatureConfig，这里放题量与分类开关
+model TacitConfig {
+  id        String   @id @default("tacit")
+  questions Int      @default(8) // 每卷抽几道题
+  friend    Boolean  @default(true)
+  brother   Boolean  @default(true)
+  sister    Boolean  @default(true)
+  couple    Boolean  @default(true)
+  net       Boolean  @default(true)
   updatedAt DateTime @updatedAt
 }
 
@@ -607,6 +620,30 @@ model DatingReport {
   @@unique([profileId, reporterId])
   @@index([profileId])
   @@index([status])
+  @@index([createdAt])
+}
+
+// 默契度测验：一人出卷、两人各自作答，按答案一致数评分。
+// 题目在创建时从分类题库抽出后快照进 questions，之后调整题库不影响已发出的问卷。
+// 不建外键：和漂流瓶一样，账号注销后记录仍要完整，便于追溯。
+model TacitQuiz {
+  id             String    @id @default(cuid())
+  token          String    @unique // 分享链接里的随机串
+  category       String // friend 朋友 / brother 兄弟 / sister 姐妹 / couple 情侣 / net 网友
+  creatorId      Int
+  creatorName    String // 出卷人昵称快照，避免改名后历史记录对不上
+  questions      String // JSON [{ id, text, options: string[] }]
+  creatorAnswers String? // JSON number[]，未作答为空
+  creatorDoneAt  DateTime?
+  partnerId      Int?
+  partnerName    String?
+  partnerAnswers String? // JSON number[]
+  partnerDoneAt  DateTime?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime? // 两人都交卷的时间
+
+  @@index([creatorId, createdAt])
+  @@index([partnerId, createdAt])
   @@index([createdAt])
 }
 

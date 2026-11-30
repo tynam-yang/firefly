@@ -410,21 +410,23 @@ export async function markMyRequestsSeen(userId: number): Promise<void> {
   });
 }
 
-/** 大厅列表：展示中的资料，不含联系方式，排除拉黑关系与封禁/注销作者 */
+/**
+ * 大厅列表：展示中的资料，不含联系方式，排除拉黑关系与封禁/注销作者。
+ * 自己的资料也一并返回（带 isMine 标记）：发布后回到大厅能立刻看到自己那份，
+ * 否则用户会以为「发了但没上墙」。自己的卡片在详情里走「我的资料」分支。
+ */
 export async function datingList(userId: number) {
   const rows = await prisma.$queryRawUnsafe<{ id: string }[]>(
     `SELECT p.id FROM "DatingProfile" p
       WHERE p.status = 'open'
         AND p.hiddenAt IS NULL
         AND p.removedAt IS NULL
-        AND p.authorId <> ?
         AND p.authorId NOT IN (SELECT "blockedId" FROM "UserBlock" WHERE "blockerId" = ?)
         AND p.authorId NOT IN (SELECT "blockerId" FROM "UserBlock" WHERE "blockedId" = ?)
         AND NOT EXISTS (
           SELECT 1 FROM "User" u WHERE u.id = p.authorId AND (u.banned = 1 OR u."deletedAt" IS NOT NULL)
         )
       ORDER BY p.createdAt DESC LIMIT ${DATING.listLimit}`,
-    userId,
     userId,
     userId,
   );
@@ -444,7 +446,15 @@ export async function datingList(userId: number) {
   const commentCount = new Map<string, number>();
   for (const c of comments) commentCount.set(c.profileId, (commentCount.get(c.profileId) ?? 0) + 1);
 
-  return profiles.map((p) => ({
+  // findMany 的 in 查询不保证顺序，按上面 SQL 的 createdAt DESC 重新排一遍，
+  // 否则新发布的资料会被挤到列表末尾，看起来像「没展示」。
+  const byId = new Map(profiles.map((p) => [p.id, p]));
+  const ordered = ids.flatMap((id) => {
+    const p = byId.get(id);
+    return p ? [p] : [];
+  });
+
+  return ordered.map((p) => ({
     id: p.id,
     name: p.name,
     avatarUrl: p.avatarUrl,
@@ -466,6 +476,8 @@ export async function datingList(userId: number) {
     // 大厅不下发联系方式，只给可见性标记（公开 / 申请可见 / 保密）
     contactVisibility: effectiveVisibility(p.contactVisibility, p.wechat, p.qq, p.phone, p.email),
     hasContact: Boolean(p.wechat || p.qq || p.phone || p.email),
+    // 自己发布的那份：卡片上标「我的」，点开走「我的资料」
+    isMine: p.authorId === userId,
   }));
 }
 

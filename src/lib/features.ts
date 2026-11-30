@@ -1,4 +1,4 @@
-// 功能总开关：漂流瓶 / 许愿墙 / 同频（服务端读写）。
+// 功能总开关：漂流瓶 / 许愿墙 / 同频 / 默契测验（服务端读写）。
 //
 // 管理员在后台对应页面直接开关，一次生效三处：聊天页的侧栏入口、
 // 个人头像菜单里的设置开关、以及功能自身的接口。默认全开 —— 表里没有行、
@@ -25,7 +25,7 @@ export async function getFeatureFlags(): Promise<FeatureFlags> {
   try {
     const row = await prisma.featureConfig.findUnique({ where: { id: 'features' } });
     if (!row) return { ...DEFAULT_FEATURE_FLAGS };
-    return { drift: row.drift, wish: row.wish, dating: row.dating };
+    return { drift: row.drift, wish: row.wish, dating: row.dating, tacit: row.tacit };
   } catch {
     return { ...DEFAULT_FEATURE_FLAGS };
   }
@@ -50,5 +50,5 @@ export async function updateFeatureFlags(patch: Partial<FeatureFlags>): Promise<
     update: data,
   });
 
-  return { drift: row.drift, wish: row.wish, dating: row.dating };
+  return { drift: row.drift, wish: row.wish, dating: row.dating, tacit: row.tacit };
 }

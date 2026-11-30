@@ -1498,6 +1498,59 @@ html[data-theme='light'] .auth-input:hover {
 :root:not([data-theme='light']) .night-ui .border-slate-200 {
   border-color: var(--hair-strong);
 }
+
+/* 默契测验用到的分类色：天空蓝 / 粉 / 紫。
+   浅色底不做暗色映射的话，在深色页面上会亮成一块，先把底、字、边框一起补上 */
+:root:not([data-theme='light']) .night-ui .bg-sky-50 {
+  background-color: rgba(56, 189, 248, 0.1);
+}
+:root:not([data-theme='light']) .night-ui .text-sky-600,
+:root:not([data-theme='light']) .night-ui .text-sky-700 {
+  color: #7dd3fc;
+}
+:root:not([data-theme='light']) .night-ui .border-sky-200 {
+  border-color: rgba(125, 211, 252, 0.26);
+}
+:root:not([data-theme='light']) .night-ui .border-sky-300 {
+  border-color: rgba(125, 211, 252, 0.48);
+}
+:root:not([data-theme='light']) .night-ui .bg-pink-50 {
+  background-color: rgba(244, 114, 182, 0.1);
+}
+:root:not([data-theme='light']) .night-ui .text-pink-600,
+:root:not([data-theme='light']) .night-ui .text-pink-700 {
+  color: #f9a8d4;
+}
+:root:not([data-theme='light']) .night-ui .border-pink-200 {
+  border-color: rgba(249, 168, 212, 0.26);
+}
+:root:not([data-theme='light']) .night-ui .border-pink-300 {
+  border-color: rgba(249, 168, 212, 0.48);
+}
+:root:not([data-theme='light']) .night-ui .bg-violet-50 {
+  background-color: rgba(167, 139, 250, 0.1);
+}
+:root:not([data-theme='light']) .night-ui .text-violet-600 {
+  color: #c4b5fd;
+}
+:root:not([data-theme='light']) .night-ui .border-violet-200 {
+  border-color: rgba(196, 181, 253, 0.26);
+}
+:root:not([data-theme='light']) .night-ui .border-violet-300 {
+  border-color: rgba(196, 181, 253, 0.48);
+}
+:root:not([data-theme='light']) .night-ui .border-rose-300 {
+  border-color: rgba(244, 114, 182, 0.48);
+}
+:root:not([data-theme='light']) .night-ui .border-emerald-300 {
+  border-color: rgba(127, 227, 161, 0.48);
+}
+:root:not([data-theme='light']) .night-ui .text-rose-700 {
+  color: #f7b8c8;
+}
+:root:not([data-theme='light']) .night-ui .text-emerald-700 {
+  color: var(--moss);
+}
 /* 湖蓝：漂流瓶、图片消息这类卡片的图标底色，暗色下不能留成亮白 */
 :root:not([data-theme='light']) .night-ui .bg-sky-50 {
   background-color: rgba(122, 166, 214, 0.12);
@@ -2359,32 +2412,31 @@ textarea.ff-field { resize: none; line-height: 1.6; }
   transition-duration: 110ms;
 }
 .ff-btn--primary {
-  background: linear-gradient(135deg, #f7d98b 0%, #f2c14e 52%, #dfa93b 100%);
-  color: #191207;
+  /* 干净的单色黄：不再用米黄→土黄的渐变，渐变在深底和灰按钮旁边会显脏 */
+  background: #f5c33b;
+  color: #231a04;
   font-weight: 600;
-  border-color: rgba(242, 193, 78, 0.5);
-  /* 浅黄压在白色弹窗上容易糊边，垫一道极轻的暗影把轮廓托住 */
-  box-shadow: 0 1px 2px rgba(90, 62, 6, 0.16);
+  border-color: #e3ad1c;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
 }
-/* hover 往下压一档，而不是原来的 brightness(1.05) 提亮：
-   越 hover 越浅的黄在白底上会糊成一块光斑，按钮边界和背景分不开。
-   改成加深 + 描边收紧，黄色饱和度上来，轮廓和文字同时变清楚。 */
 .ff-btn--primary:hover:not(:disabled) {
-  filter: saturate(1.08) brightness(0.96);
-  border-color: rgba(206, 150, 32, 0.9);
-  box-shadow: 0 10px 22px -14px rgba(140, 96, 8, 0.55), 0 1px 2px rgba(90, 62, 6, 0.2);
+  background: #ffd35c;
+  border-color: #e3ad1c;
+  filter: none;
+  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.14);
 }
-/* 浅色主题：白底上的浅黄本来就弱，底子再压深一档，hover 继续加深而不是提亮 */
+/* 浅色主题：白底上把黄再压低一点点饱和度，文字保持深墨色，边界靠描边站住 */
 html[data-theme='light'] .ff-btn--primary {
-  background: linear-gradient(135deg, #f2cb68 0%, #e6b23a 52%, #cd9622 100%);
-  color: #1b1204;
-  border-color: rgba(176, 122, 12, 0.55);
+  background: #f6c53a;
+  color: #241a03;
+  border-color: #d9a415;
+  box-shadow: 0 1px 2px rgba(120, 84, 0, 0.16);
 }
 html[data-theme='light'] .ff-btn--primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #ebbe50 0%, #d9a228 52%, #bd8614 100%);
+  background: #ffd15a;
   filter: none;
-  border-color: rgba(150, 103, 8, 0.78);
-  box-shadow: 0 10px 20px -14px rgba(140, 96, 8, 0.6), 0 1px 2px rgba(90, 62, 6, 0.22);
+  border-color: #c99612;
+  box-shadow: 0 6px 16px -12px rgba(120, 84, 0, 0.4), 0 1px 2px rgba(120, 84, 0, 0.14);
 }
 .ff-btn--ghost {
   background: transparent;
@@ -2485,12 +2537,13 @@ html[data-theme='light'] .ff-btn--quiet:hover:not(:disabled) {
 .ff-btn--cta {
   padding: 0.58rem 1.05rem;
   border-radius: 11px;
-  box-shadow: 0 6px 16px -12px rgba(242, 193, 78, 0.7);
+  /* 阴影走中性黑，别再用黄色光晕：黄光叠在深底上会发污 */
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
   transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
 }
 .ff-btn--cta:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px -14px rgba(242, 193, 78, 0.85);
+  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.5);
 }
 .ff-btn--cta:active:not(:disabled) {
   transform: translateY(0);
@@ -3487,6 +3540,16 @@ html[data-theme='light'] .ff-meet-chip--mint {
   background: rgba(16, 185, 129, 0.12);
   color: #047857;
 }
+/* 「我的」标记：只做描边、不上色，避免和公开 / 申请可见抢注意力 */
+.ff-meet-chip--mine {
+  padding: 0 5px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--meet-chip-ink);
+}
+html[data-theme='light'] .ff-meet-chip--mine {
+  border-color: rgba(24, 24, 27, 0.2);
+}
 .ff-meet-empty {
   color: var(--meet-meta);
   font-size: 12.5px;
@@ -3733,6 +3796,9 @@ html[data-theme='light'] .ff-side-entry {
 .ff-side-entry--rose {
   --ff-entry-accent: #dd5f86;
 }
+.ff-side-entry--violet {
+  --ff-entry-accent: #8b7bd8;
+}
 html[data-theme='light'] .ff-side-entry--sky {
   --ff-entry-accent: #1b7fa8;
 }
@@ -3741,6 +3807,9 @@ html[data-theme='light'] .ff-side-entry--amber {
 }
 html[data-theme='light'] .ff-side-entry--rose {
   --ff-entry-accent: #bd3f66;
+}
+html[data-theme='light'] .ff-side-entry--violet {
+  --ff-entry-accent: #6d5bbf;
 }
 
 /* 面板里的浮层（详情 / 发布表单）。

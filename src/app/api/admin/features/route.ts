@@ -17,7 +17,7 @@ export async function PATCH(req: NextRequest) {
 
   const body = (await req.json().catch(() => ({}))) as Partial<Record<keyof FeatureFlags, unknown>>;
   const patch: Partial<FeatureFlags> = {};
-  for (const key of ['drift', 'wish', 'dating'] as const) {
+  for (const key of ['drift', 'wish', 'dating', 'tacit'] as const) {
     if (typeof body[key] === 'boolean') patch[key] = body[key] as boolean;
   }
   if (!Object.keys(patch).length) {

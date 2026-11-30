@@ -60,6 +60,7 @@ import {
   AlertTriangle,
   HeartHandshake,
   Heart,
+  Puzzle,
   ScrollText,
   RotateCcw,
   Eye,
@@ -78,6 +79,7 @@ import {
   type FeatureFlags,
   type FeatureKey,
 } from '@/lib/features-shared';
+import { TACIT_CATEGORIES } from '@/lib/tacit-meta';
 import ThemeToggle from '@/components/ThemeToggle';
 import SystemToast, { type ToastItem, type ToastKind } from '@/components/SystemToast';
 import TodayBoard, { type TodaySnapshot } from '@/components/admin/TodayBoard';
@@ -118,6 +120,7 @@ type AdminTab =
   | 'drift'
   | 'wish'
   | 'dating'
+  | 'tacit'
   | 'words'
   | 'analytics'
   | 'bot'
@@ -150,6 +153,7 @@ const NAV_GROUPS: NavGroup[] = [
       { tab: 'drift', label: '漂流瓶', icon: Waves },
       { tab: 'wish', label: '许愿墙', icon: HeartHandshake },
       { tab: 'dating', label: '同频', icon: Heart },
+      { tab: 'tacit', label: '默契测验', icon: Puzzle },
     ],
   },
   {
@@ -181,6 +185,7 @@ const PAGE_META: Record<AdminTab, { title: string; subtitle: string }> = {
   drift: { title: '漂流瓶', subtitle: '投放与捞取记录，可下架或恢复' },
   wish: { title: '许愿墙', subtitle: '许愿内容与祝福记录' },
   dating: { title: '同频', subtitle: '资料审核与联系方式申请' },
+  tacit: { title: '默契测验', subtitle: '题量、分类开关与作答数据' },
   words: { title: '屏蔽词', subtitle: '系统词库与自定义词' },
   analytics: { title: '运营看板', subtitle: '活跃、漏斗与留存' },
   bot: { title: '景天小助手', subtitle: '自动回复、群内提示与每日提醒' },
@@ -1381,6 +1386,16 @@ export default function AdminPage() {
   // 个人设置里的开关一起消失，接口也会拒绝
   const [features, setFeatures] = useState<FeatureFlags>({ ...DEFAULT_FEATURE_FLAGS });
   const [featureBusy, setFeatureBusy] = useState<FeatureKey | null>(null);
+  // 默契测验设置：题量、分类开关与体量数据
+  type TacitAdminState = {
+    enabled: boolean;
+    questions: number;
+    categories: Record<string, boolean>;
+    stats: { total: number; completed: number; todayCreated: number; todayCompleted: number };
+  };
+  const [tacitAdmin, setTacitAdmin] = useState<TacitAdminState | null>(null);
+  const [loadingTacit, setLoadingTacit] = useState(false);
+  const [tacitBusy, setTacitBusy] = useState(false);
 
   // 漂流瓶监管：列表 + 统计，审核三态（待处理 / 已处理 / 全部）
   const [drift, setDrift] = useState<{ stats: DriftStats; items: DriftItem[]; page: number } | null>(
@@ -1942,6 +1957,7 @@ export default function AdminPage() {
     else if (next === 'drift') loadDrift(1);
     else if (next === 'wish') loadWish(1);
     else if (next === 'dating') loadDating(1);
+    else if (next === 'tacit') loadTacit();
     else if (next === 'reports') loadReports(1);
     else if (next === 'agreement') loadAgreements();
     else if (next === 'bot' || next === 'ambient') loadBot();
@@ -1985,6 +2001,97 @@ export default function AdminPage() {
       flash('error', '网络异常，开关未保存');
     } finally {
       setFeatureBusy(null);
+    }
+  }
+
+  async function loadTacit() {
+    setLoadingTacit(true);
+    try {
+      const res = await fetch('/api/admin/tacit');
+      if (handleUnauthorized(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        flash('error', data.error ?? '加载默契测验设置失败');
+        return;
+      }
+      setTacitAdmin({
+        enabled: !!data.enabled,
+        questions: Number(data.config?.questions ?? 8),
+        categories: (data.config?.categories ?? {}) as Record<string, boolean>,
+        stats: data.stats ?? { total: 0, completed: 0, todayCreated: 0, todayCompleted: 0 },
+      });
+    } catch {
+      flash('error', '网络异常，设置没加载出来');
+    } finally {
+      setLoadingTacit(false);
+    }
+  }
+
+  // 分类开关：至少留一个，全关掉等于功能不可用
+  async function toggleTacitCategory(key: string) {
+    if (!tacitAdmin || tacitBusy) return;
+    const next = !tacitAdmin.categories[key];
+    const enabledCount = Object.values(tacitAdmin.categories).filter(Boolean).length;
+    if (!next && enabledCount <= 1) {
+      flash('error', '至少留一个分类，否则就没有题可出了');
+      return;
+    }
+    setTacitBusy(true);
+    setTacitAdmin((prev) =>
+      prev ? { ...prev, categories: { ...prev.categories, [key]: next } } : prev,
+    );
+    try {
+      const res = await fetch('/api/admin/tacit', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categories: { [key]: next } }),
+      });
+      if (handleUnauthorized(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTacitAdmin((prev) =>
+          prev ? { ...prev, categories: { ...prev.categories, [key]: !next } } : prev,
+        );
+        flash('error', data.error ?? '保存失败');
+        return;
+      }
+      if (data.config?.categories) {
+        setTacitAdmin((prev) => (prev ? { ...prev, categories: data.config.categories } : prev));
+      }
+    } catch {
+      setTacitAdmin((prev) =>
+        prev ? { ...prev, categories: { ...prev.categories, [key]: !next } } : prev,
+      );
+      flash('error', '网络异常，开关未保存');
+    } finally {
+      setTacitBusy(false);
+    }
+  }
+
+  async function setTacitQuestions(count: number) {
+    if (!tacitAdmin || tacitBusy || tacitAdmin.questions === count) return;
+    setTacitBusy(true);
+    const prevCount = tacitAdmin.questions;
+    setTacitAdmin((prev) => (prev ? { ...prev, questions: count } : prev));
+    try {
+      const res = await fetch('/api/admin/tacit', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questions: count }),
+      });
+      if (handleUnauthorized(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTacitAdmin((prev) => (prev ? { ...prev, questions: prevCount } : prev));
+        flash('error', data.error ?? '保存失败');
+        return;
+      }
+      flash('success', `每卷改为 ${count} 道题`);
+    } catch {
+      setTacitAdmin((prev) => (prev ? { ...prev, questions: prevCount } : prev));
+      flash('error', '网络异常，设置未保存');
+    } finally {
+      setTacitBusy(false);
     }
   }
 
@@ -4934,7 +5041,7 @@ export default function AdminPage() {
                             {item.removedAt && (
                               <button
                                 onClick={() => reportAction(item, 'restore')}
-                                className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                                className="px-2.5 py-1.5 rounded-lg text-xs bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
                               >
                                 恢复展示
                               </button>
@@ -5178,7 +5285,7 @@ export default function AdminPage() {
                         {item.removedAt ? (
                           <button
                             onClick={() => driftAction(item.id, 'restore')}
-                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
                           >
                             恢复
                           </button>
@@ -5423,7 +5530,7 @@ export default function AdminPage() {
                         {item.removedAt ? (
                           <button
                             onClick={() => wishAction(item.id, 'restore')}
-                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
                           >
                             恢复
                           </button>
@@ -5472,6 +5579,111 @@ export default function AdminPage() {
                   </button>
                 </div>
               </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'tacit' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Puzzle className="w-4 h-4 text-violet-500" />
+                  <h3 className="font-bold text-gray-900">默契测验</h3>
+                  <span className="text-[11px] text-gray-400">
+                    一出一答，按答案一致数算默契分
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`text-[11px] ${features.tacit ? 'text-gray-500' : 'text-rose-500'}`}
+                    title="关闭后聊天页侧栏入口、个人设置里的开关以及相关接口一起失效"
+                  >
+                    {features.tacit ? '功能已开启' : '功能已关闭'}
+                  </span>
+                  <Toggle
+                    on={features.tacit}
+                    disabled={featureBusy === 'tacit'}
+                    label="默契测验功能开关"
+                    onToggle={() => toggleFeature('tacit')}
+                  />
+                  <button
+                    onClick={loadTacit}
+                    disabled={loadingTacit}
+                    className="px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-100 transition disabled:opacity-50"
+                  >
+                    {loadingTacit ? '刷新中…' : '刷新'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2">
+                {[
+                  ['测验总数', tacitAdmin?.stats.total ?? 0, 'text-violet-600'],
+                  ['已完成', tacitAdmin?.stats.completed ?? 0, 'text-emerald-600'],
+                  ['今日新建', tacitAdmin?.stats.todayCreated ?? 0, 'text-sky-600'],
+                  ['今日完成', tacitAdmin?.stats.todayCompleted ?? 0, 'text-rose-600'],
+                ].map(([label, value, tone]) => (
+                  <div key={label as string} className="rounded-xl bg-gray-50 px-3 py-2.5">
+                    <div className="text-[11px] text-gray-500">{label}</div>
+                    <div className={`text-xl font-bold ${tone}`}>{value}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <h3 className="font-bold text-gray-900">每卷题量</h3>
+              <p className="mt-1 text-[11px] text-gray-400">
+                只影响新生成的问卷，已经发出去的问卷仍按原来的题数结算。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {[6, 8, 10, 12].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setTacitQuestions(n)}
+                    disabled={tacitBusy}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition disabled:opacity-50 ${
+                      tacitAdmin?.questions === n
+                        ? 'bg-amber-400 text-indigo-950'
+                        : 'bg-white text-gray-600 border border-gray-200 hover:border-amber-300'
+                    }`}
+                  >
+                    {n} 道
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-gray-900">开放分类</h3>
+                <span className="text-[11px] text-gray-400">关掉的分类不再出现在出卷页</span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                {TACIT_CATEGORIES.map((meta) => (
+                  <div
+                    key={meta.key}
+                    className="flex items-center gap-3 rounded-xl border border-gray-200 px-3 py-2.5"
+                  >
+                    <span className="text-lg leading-none">{meta.emoji}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium text-gray-900">{meta.label}</div>
+                      <div className="truncate text-[11px] text-gray-400">{meta.desc}</div>
+                    </div>
+                    <Toggle
+                      on={tacitAdmin?.categories?.[meta.key] !== false}
+                      disabled={tacitBusy}
+                      label={`${meta.label}分类开关`}
+                      onToggle={() => toggleTacitCategory(meta.key)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {loadingTacit && !tacitAdmin && (
+              <div className="py-10 text-center text-sm text-gray-400">正在加载设置…</div>
             )}
           </div>
         )}
@@ -5722,7 +5934,7 @@ export default function AdminPage() {
                         {item.removedAt ? (
                           <button
                             onClick={() => datingAction(item.id, 'restore')}
-                            className="px-2.5 py-1.5 rounded-lg text-xs bg-gray-100 text-gray-700 hover:bg-gray-200 transition"
+                            className="px-2.5 py-1.5 rounded-lg text-xs bg-white text-gray-700 border border-gray-200 hover:bg-gray-50 transition"
                           >
                             恢复
                           </button>

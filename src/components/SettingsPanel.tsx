@@ -6,7 +6,7 @@
 // 被管理员整体关掉的功能，这里整项不出现——没有可操作的空间，摆一条灰的只会添乱。
 
 import { useState } from 'react';
-import { Heart, HeartHandshake, Loader2, Settings2, Sparkles, Waves } from 'lucide-react';
+import { Heart, HeartHandshake, Loader2, Puzzle, Settings2, Sparkles, Waves } from 'lucide-react';
 import Modal from './Modal';
 import type { UiPrefKey, UiPrefs } from '@/lib/ui-prefs';
 import type { FeatureFlags } from '@/lib/features-shared';
@@ -46,6 +46,13 @@ const ITEMS: {
     tone: 'from-rose-400 to-pink-500',
     icon: Heart,
   },
+  {
+    key: 'tacit',
+    title: '默契测验',
+    desc: '出一套题发给对方，各自答完就能看到你们的默契分。',
+    tone: 'from-violet-500 to-purple-600',
+    icon: Puzzle,
+  },
 ];
 
 export default function SettingsPanel({
@@ -63,8 +70,11 @@ export default function SettingsPanel({
 }) {
   const [savingKey, setSavingKey] = useState<UiPrefKey | null>(null);
 
-  // 随机密聊没有总开关；其余三个被后台关掉时，设置里就不出现这一项
-  const items = ITEMS.filter((item) => (item.key === 'speedChat' ? true : features[item.key]));
+  // 随机密聊与默契测验没有总开关；其余三个被后台关掉时，设置里就不出现这一项
+  const items = ITEMS.filter((item) => {
+    if (item.key === 'speedChat' || item.key === 'tacit') return true;
+    return features[item.key];
+  });
 
   async function toggle(key: UiPrefKey) {
     if (savingKey) return;

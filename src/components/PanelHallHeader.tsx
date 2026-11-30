@@ -19,10 +19,11 @@ export type HallAction = {
 };
 
 const TONE: Record<string, string> = {
-  // 色相只取本项目调色板里的：水青 / 萤火暖黄 / 相亲玫瑰
+  // 色相只取本项目调色板里的：水青 / 萤火暖黄 / 相亲玫瑰 / 默契紫
   sky: 'from-teal-500 to-emerald-600',
   amber: 'from-amber-400 to-orange-500',
   rose: 'from-rose-400 to-pink-500',
+  violet: 'from-violet-500 to-purple-600',
 };
 
 export default function PanelHallHeader({
@@ -35,7 +36,7 @@ export default function PanelHallHeader({
   onBack,
 }: {
   icon: LucideIcon;
-  tone: 'sky' | 'amber' | 'rose';
+  tone: 'sky' | 'amber' | 'rose' | 'violet';
   title: string;
   subtitle?: string;
   actions?: HallAction[];
