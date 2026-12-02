@@ -68,7 +68,7 @@ import {
   ExternalLink,
   CalendarClock,
 } from 'lucide-react';
-import { maskPhone } from '@/lib/utils';
+import { maskPhone, maskRealName } from '@/lib/utils';
 import FfSelect from '@/components/FfSelect';
 import { renderMarkdown } from '@/lib/markdown';
 import { AGREEMENT_META } from '@/lib/agreement-meta';
@@ -3948,7 +3948,10 @@ export default function AdminPage() {
                     <th className="text-left font-medium px-4 py-3">用户 ID</th>
                     <th className="text-left font-medium px-4 py-3">昵称</th>
                     <th className="text-left font-medium px-4 py-3">手机号</th>
-                    <th className="text-left font-medium px-4 py-3">真实姓名</th>
+                    <th className="text-left font-medium px-4 py-3">
+                      真实姓名
+                      <span className="ml-1 font-normal text-gray-400">（脱敏）</span>
+                    </th>
                     <th className="text-left font-medium px-4 py-3">类型</th>
                     <th className="text-left font-medium px-4 py-3">状态</th>
                     <th className="text-left font-medium px-4 py-3">注册时间</th>
@@ -3982,7 +3985,7 @@ export default function AdminPage() {
                           {user.name}
                         </td>
                         <td className="px-4 py-3 text-gray-600">{maskPhone(user.phone) ?? '—'}</td>
-                        <td className="px-4 py-3 text-gray-600">{user.realName ?? '—'}</td>
+                        <td className="px-4 py-3 text-gray-600">{maskRealName(user.realName) ?? '—'}</td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span
                             className={`inline-flex px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap ${

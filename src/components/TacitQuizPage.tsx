@@ -116,7 +116,18 @@ export function TacitQuizBody({
         setStage('answering');
       }
     } else if (next.role === 'partner') {
-      setStage('result');
+      // 被邀请的一方：还没交卷就直接进答题，交过卷才等对方
+      if (next.partnerDone) {
+        setStage('waiting');
+      } else {
+        setAnswers(
+          next.myAnswers.length === next.questions.length
+            ? next.myAnswers
+            : Array.from({ length: next.questions.length }, () => -1),
+        );
+        setIndex(0);
+        setStage('answering');
+      }
     } else {
       setStage('intro');
     }

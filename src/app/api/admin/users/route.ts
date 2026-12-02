@@ -4,6 +4,7 @@ import { isAdmin } from '@/lib/admin';
 import { banIpsOfUser, liftIpsOfUser, IP_BAN_DAYS } from '@/lib/ip-ban';
 import { isProtectedAdmin } from '@/lib/super-admin';
 import { publish } from '@/lib/realtime';
+import { maskRealName } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
 
@@ -67,7 +68,13 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  return NextResponse.json({ total, page, users });
+  // 真实姓名在这里就脱敏，前端拿到的只有「张**」这种形式；
+  // 搜索仍然按库里的完整姓名匹配，只是不把匹配到的全名回传。
+  return NextResponse.json({
+    total,
+    page,
+    users: users.map((u) => ({ ...u, realName: maskRealName(u.realName) })),
+  });
 }
 
 // 封禁 / 解封（封禁时同步限制该用户最近使用的 IP）

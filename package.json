@@ -1,6 +1,6 @@
 {
   "name": "firefly",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "NODE_ENV=development PORT=80 HTTPS_PORT=443 node server.js",

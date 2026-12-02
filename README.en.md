@@ -1,321 +1,292 @@
-# Firefly · 景天
+# Jingtian · Firefly
 
 > English · [中文](README.md)
 
-> A little leisure, a few words — a workplace chat corner that opens with the workday and closes after hours 🍃
+> A little corner for people at work: steal a quiet moment, say a few words 🍃
 >
-> Current version **v0.2.0**
+> Version **v0.3.0**
 
-A lightweight, minimal team chat application with a "Night Forest Firefly" dark theme and a switchable daylight theme, featuring group chats, direct messages, guest identities, message replies, image sharing, drift bottles and a wishing wall, user feedback and abuse reports, with a fully built-in admin dashboard.
+[![License](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19-149eca)](https://react.dev)
+[![Node](https://img.shields.io/badge/Node.js-20%2B-339933)](https://nodejs.org)
+[![Live demo](https://img.shields.io/badge/live-testauto.cn-ffcc00)](https://testauto.cn)
+
+A small, quiet team chat app: **group chat / direct messages / drift bottles / wish wall / same-frequency / tacit quiz**, a full admin console, and a working-hours schedule you can configure from the UI. The default look is a deep "night forest" theme, with a paper-white light theme one click away.
+
+## 🌐 Live demo
+
+| | URL | Notes |
+|---|---|---|
+| App | <https://testauto.cn> | Jump in as a guest, or register to try everything |
+| Admin | <https://testauto.cn/admin/login> | Password `firefly-admin` |
+
+> The demo runs on test data — click around freely.
+> The admin password is public on purpose so people can look around. **Change `ADMIN_PASSWORD` when you deploy your own copy** — a public password hands the console to everyone.
 
 ## ✨ Features
 
-- 🕯️ **Limited Availability** — Open on weekdays 8:30 – 17:30, automatically disabled after hours to keep you focused
-- 🎲 **Guest Mode** — Jump in instantly with a random generated identity, no registration required
-- 💬 **Groups + DMs** — Create public / private groups with join approvals; private chats auto-created with unique pair constraints
-- 🖼️ **Rich Messages** — Image sharing (PNG / JPG / GIF / WEBP, ≤ 5MB), threaded message replies
-- 📢 **Unread / Pin** — Conversation list shows unread count, supports pinning and hiding (auto-restore when the other side sends a new message)
-- 🍾 **Drift Bottles** — Drop one line into the sea; whoever fishes it out makes it vanish from the pool, and replies arrive asynchronously. You never fish out your own bottle, unclaimed bottles sink after 7 days, and the pool size is never shown
-- 🌠 **Wishing Wall** — Leave one small wish anonymously (a song, some encouragement, a bit of advice); passers-by answer voluntarily and the author can mark it fulfilled. Wishes sink after 14 days without a reply, and the wall size is never shown
-- 🎚️ **Optional Entries** — "Settings" in the avatar menu hides random speed chat, drift bottles or the wishing wall; the choice follows the account, and hidden entries disappear from both the sidebar and the toolbar
-- 📝 **Feedback & Reports** — Logged-in users can submit feedback or report abusive content; admins review and reply
-- 🤖 **In-Group Bot** — Firefly Assistant: send check-in, heist, points, idiom-chain and riddle commands directly without @-mentioning it; mention it for small talk, time reporting, feature guide, issue collection and daily tips
-- 🪙 **Points System** — Earn points from check-ins and word/riddle games, gift points, daily heist, personal rank & leaderboard
-- 🛡️ **Content Moderation** — Built-in plus admin-managed blocked words, auto-masked on match; severe violations trigger backend alerts
-- ↩️ **Message Recall** — Users can recall their own messages within 2 minutes; the super admin can recall any message
-- 👑 **Super Admin** — Recall any message and ban any user (with IP ban) right from the chat page; numeric user IDs in the admin dashboard
-- 📱 **Mobile Ready** — Fully responsive layout with iOS safe-area support and guest badges on avatars
-- 🔒 **Admin Dashboard** — Numeric user IDs, user management, bans/unbans, group moderation, message monitoring, login logs (with city), bot settings, blocked-word management, and an analytics board (funnel / retention / blocked speed-chat attempts)
-- 🌗 **Dark / Light Themes** — Default "Night Forest Firefly" dark green night, plus a paper-white daylight theme; one-click switch in the header, preference remembered
-- 🎨 **Interaction Details** — Unified easing curves, button press feedback, popovers expanding from their trigger, hover-only scrollbars, and reduced-motion support
+- 🕯️ **Configurable hours** — always open / fixed daily window / selected weekdays / per-day schedule, with overnight ranges (22:00–02:00) and statutory holidays; changes apply immediately, no restart
+- 🎲 **Guest mode** — a random identity in one click, no sign-up
+- 💬 **Group + direct messages** — public/private groups with join approval, member management; DMs are unique per pair
+- 🖼️ **Rich messages** — images (PNG / JPG / GIF / WEBP, ≤ 5MB), quoted replies; click any image to zoom in place, 1–5×, drag when zoomed
+- 📢 **Unread / pinned** — unread counts, pin and delete (a deleted conversation comes back when the other side writes again)
+- 🍾 **Drift bottles** — drop one line into the sea; whoever picks it up removes it from the pool. Replies arrive asynchronously, you never fish out your own bottle, untouched bottles sink after 7 days
+- 🌠 **Wish wall** — an anonymous wish (a song / encouragement / advice); passers-by reply if they want, the author marks it fulfilled; fades after 14 quiet days
+- ❤️ **Same-frequency** — post a profile (nickname, gender, city, height, education, job, one line about you). Contact details stay masked until you accept a request
+- 🧩 **Tacit quiz** — pick a relationship (friends / brothers / sisters / couple / online), generate 8 questions, share the link, answer separately, then compare answers and see a match percentage
+- 🎚️ **Choose your entries** — hide random chat, bottles, wish wall, same-frequency or the quiz from Settings; the preference follows the account
+- 📝 **Feedback & reports** — submit issues or report content; admins handle them in one place
+- 🤖 **In-chat bot** — check-in, points, idioms, riddles, time reports; just type the command, no @ needed
+- 🪙 **Points** — daily check-in, games, gifting and robbing; personal balance and leaderboard
+- 🛡️ **Moderation** — built-in plus custom blocked words, automatic masking, alerts for dangerous content
+- ↩️ **Recall** — users can recall their own messages within 2 minutes; the super admin can recall anything
+- 👑 **Super admin** — recall and ban straight from the chat, including IP bans
+- 📊 **Admin console** — overview, users, messages, feedback, reports, bottles, wishes, same-frequency, quiz, blocked words, bot, schedule, agreement, analytics; charts show values on hover
+- 🔒 **Privacy-friendly** — phone numbers and real names are masked in the console (`13****9001`, `Yang**`), while search still matches the full value
+- 🌗 **Two themes** — night forest by default, paper white on demand, remembered across visits
+- 📱 **Responsive** — proper mobile layout with iOS safe-area support
 
-## 🧱 Tech Stack
+## 📸 Screenshots
 
-| Category | Technology |
+### 🏠 Home
+
+Deep green night, drifting light points, a serif headline, and a "lantern" card on the right.
+
+![Home (dark)](public/screenshots/01-home.png)
+
+| Mobile | Light theme |
 |---|---|
-| Frontend | Next.js 16 (App Router) + React 19 |
+| ![Home (mobile)](public/screenshots/01-home-mobile.png) | ![Home (light)](public/screenshots/01-home-light.png) |
+
+### 🔐 Sign in / Sign up / Reset password
+
+A two-column brand + form layout that falls back to a single column on narrow screens.
+
+| Sign in | Sign up |
+|---|---|
+| ![Sign in](public/screenshots/02-login.png) | ![Sign up](public/screenshots/03-register.png) |
+
+| Reset password | Chat (light) |
+|---|---|
+| ![Reset password](public/screenshots/04-forgot.png) | ![Chat light](public/screenshots/05-chat-light.png) |
+
+### 💬 Chat
+
+Sidebar: avatar menu, conversations with unread counts and hover actions, plus four feature entries.
+Main area: conversation header, message list with date dividers and quotes, composer with mentions, emoji and image upload.
+
+![Chat](public/screenshots/05-chat.png)
+
+| Mobile | Settings |
+|---|---|
+| ![Chat mobile](public/screenshots/05-chat-mobile.png) | ![Settings](public/screenshots/15-settings.png) |
+
+Images open in place, never in a new window: scroll or pinch to zoom 1–5×, drag when zoomed, double-click toggles 1×/2×, Esc closes.
+
+![Image preview](public/screenshots/16-image-preview.png)
+
+### 🍾 Drift bottles · 🌠 Wish wall · ❤️ Same-frequency
+
+| Drift bottles | Wish wall |
+|---|---|
+| ![Bottles](public/screenshots/09-bottle.png) | ![Wishes](public/screenshots/10-wish.png) |
+
+Contact details are masked until you accept a request:
+
+![Same-frequency](public/screenshots/11-dating.png)
+
+### 🧩 Tacit quiz
+
+Pick a relationship → 8 questions → share the link → answer separately → compare.
+
+| Lobby | Answering |
+|---|---|
+| ![Quiz lobby](public/screenshots/12-tacit.png) | ![Quiz](public/screenshots/13-tacit-quiz.png) |
+
+![Quiz result](public/screenshots/14-tacit-result.png)
+
+### 🌙 Closed
+
+Outside the schedule, the chat is covered by a closing card. This is enforced server-side too: messages, speed chat and uploads all return 403, so calling the API directly does not help.
+
+![Closed](public/screenshots/07-closed.png)
+
+### 📊 Admin console
+
+| Admin sign in | Overview |
+|---|---|
+| ![Admin sign in](public/screenshots/06-admin-login.png) | ![Overview](public/screenshots/06-admin.png) |
+
+| Users | Group messages |
+|---|---|
+| ![Users](public/screenshots/17-admin-users.png) | ![Messages](public/screenshots/18-admin-messages.png) |
+
+| Reports | Bottles |
+|---|---|
+| ![Reports](public/screenshots/19-admin-reports.png) | ![Bottles admin](public/screenshots/20-admin-drift.png) |
+
+| Wish wall | Same-frequency |
+|---|---|
+| ![Wishes admin](public/screenshots/21-admin-wish.png) | ![Dating admin](public/screenshots/22-admin-dating.png) |
+
+| Tacit quiz | Analytics |
+|---|---|
+| ![Quiz admin](public/screenshots/23-admin-tacit.png) | ![Analytics](public/screenshots/24-admin-analytics.png) |
+
+| Schedule | Bot |
+|---|---|
+| ![Schedule](public/screenshots/25-admin-schedule.png) | ![Bot](public/screenshots/26-admin-bot.png) |
+
+| Blocked words | Feedback |
+|---|---|
+| ![Blocked words](public/screenshots/27-admin-words.png) | ![Feedback](public/screenshots/28-admin-feedback.png) |
+
+| Ambient chat | Agreement |
+|---|---|
+| ![Ambient](public/screenshots/29-admin-ambient.png) | ![Agreement](public/screenshots/30-admin-agreement.png) |
+
+## 🧱 Tech stack
+
+| Area | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router) + React 19 |
 | Styling | Tailwind CSS 4 |
 | Icons | Lucide React |
-| Database | SQLite (via Prisma ORM) |
-| Auth | bcryptjs password hashing + jose JWT |
+| Database | SQLite via Prisma |
+| Auth | bcryptjs + jose (JWT) |
+| Realtime | Native WebSocket on `/ws`; events only, message bodies stay on REST |
 | Runtime | Node.js 20+ |
 
-## 📁 Project Structure
+## 📁 Layout
 
 ```
 firefly/
-├── prisma/
-│   └── schema.prisma          # Database schema
-├── public/
-│   ├── icon.svg               # Firefly mascot logo
-│   └── screenshots/           # README screenshots
-├── scripts/
-│   └── server.sh              # start / restart / stop / status helper
-├── ssl/                       # HTTPS certificates (server.pem / server.key)
-├── uploads/                   # Runtime image uploads (not in git)
-├── server.js                  # Custom HTTP + HTTPS server entry
+├── prisma/schema.prisma       # data model
+├── public/screenshots/        # README screenshots
+├── scripts/server.sh          # start / restart / stop / status
+├── ssl/                       # HTTPS certificates
+├── uploads/                   # uploaded images (not in the repo)
+├── server.js                  # HTTP + HTTPS + WebSocket entry
 ├── src/
-│   ├── app/
-│   │   ├── page.tsx           # Landing page (brand intro + guest enter)
-│   │   ├── chat/page.tsx      # Chat page (core functionality)
-│   │   ├── login/page.tsx     # Sign in
-│   │   ├── register/page.tsx  # Sign up (phone + real name)
-│   │   ├── forgot/page.tsx    # Forgot password
-│   │   ├── change-password/   # Change password
-│   │   ├── admin/
-│   │   │   ├── login/page.tsx # Admin login
-│   │   │   └── page.tsx       # Admin dashboard
-│   │   └── api/               # All backend endpoints (Next.js Route Handlers)
-│   │       ├── auth/          # Sign-in / Register / Guest / Reset password
-│   │       ├── conversations/ # Conversation CRUD, messages, members, announcements
-│   │       ├── groups/        # Join approvals
-│   │       ├── private/       # DM creation
-│   │       ├── feedback/      # Feedback & report submission, image upload
-│   │       ├── upload/        # General image upload
-│   │       ├── work-status/   # Work-hours status query
-│   │       └── admin/         # Admin-only endpoints
-│   ├── components/            # Reusable components (UserAvatar, PasswordInput, ThemeToggle, etc.)
-│   └── lib/                   # Utilities + Prisma Client
-├── .env                        # Env vars (DATABASE_URL, AUTH_SECRET, WORK_*, etc.)
-├── package.json
-└── next.config.ts
+│   ├── app/                   # pages, admin console, route handlers
+│   ├── components/            # shared UI
+│   └── lib/                   # utils, prisma client, schedule & quiz logic
+├── .env
+└── package.json
 ```
 
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js ≥ 20
-- npm / pnpm
-- Modern browser (Chrome / Edge / Safari)
-
-### 1. Install dependencies
+## 🚀 Getting started
 
 ```bash
 npm install
 ```
 
-### 2. Configure environment variables
-
-Copy the `.env` file and fill in the values:
+`.env`:
 
 ```env
-# Database connection (SQLite; path is relative to the prisma/ directory)
 DATABASE_URL="file:./dev.db"
-
-# Session JWT secret (required, use a random string of 32+ characters)
 AUTH_SECRET="replace-with-a-random-string"
-
-# Public site URL (used for share links, etc.)
 NEXT_PUBLIC_APP_URL="http://localhost:3000"
-
-# Admin password (used at /admin/login; if unset, a one-time random password is printed on startup)
 ADMIN_PASSWORD="firefly-admin"
 
-# Work hours (decimals supported, 8.5 means 8:30)
+# initial schedule, used only until you save one in the admin console
 WORK_START_HOUR=8.5
 WORK_END_HOUR=17.5
 WORK_DAYS=1,2,3,4,5
 
-# ICP filing number (optional, hidden if not configured)
-NEXT_PUBLIC_ICP="陕ICP备xxxxx号"
+NEXT_PUBLIC_ICP=""
 ```
-
-### 3. Initialize the database
 
 ```bash
 npx prisma db push
 npx prisma generate
-```
 
-> This project syncs the schema with `prisma db push` (no migrations folder). The startup script runs both commands automatically before every start / restart, so you normally never run them by hand.
-
-### 4. Start the dev server
-
-```bash
-npm run dev        # HTTPS 80 / 443 (needs root)
+npm run dev        # HTTPS 80/443 (requires root)
 npm run dev:http   # HTTP 3000
-npm run dev:alt    # HTTPS 3000 / 3443 (no sudo)
+npm run dev:alt    # HTTPS 3000/3443 (no sudo)
 ```
 
-Access URLs (example: `dev:http`):
-
-- User app: http://localhost:3000
-- Admin dashboard: http://localhost:3000/admin/login
-
-### 5. Production
-
-Foreground (stops when the terminal closes):
+Production:
 
 ```bash
 npm run build
-npm run start        # HTTPS 80 / 443 (needs root)
-npm run start:http   # HTTP 80
-npm run start:alt    # HTTPS 3000 / 3443 (no sudo)
+npm start          # 80/443
+# or: npm run start:alt
 ```
 
-Background daemon (keeps running after the terminal closes):
+Or let the daemon script handle it:
 
 ```bash
-npm run start:daemon   # production HTTPS 3000 / 3443
-npm run restart        # restart, defaults to production HTTPS 80 / 443 (needs root)
-npm run stop           # stop
-npm run status         # show status and log path
+bash scripts/server.sh start prod
+bash scripts/server.sh status
+bash scripts/server.sh restart
 ```
 
-If the service runs on 3000 / 3443, pass the same port combo when restarting, otherwise it falls back to 80 / 443:
+## 🕒 Working hours
 
-```bash
-bash scripts/server.sh restart prod alt
-```
+Initial values come from `WORK_START_HOUR` / `WORK_END_HOUR` / `WORK_DAYS` and are written to the database on first boot. After that the admin console is the source of truth — editing `.env` no longer changes a running instance.
 
-Before every start / restart, [scripts/server.sh](scripts/server.sh) runs:
-
-1. `npx prisma db push --skip-generate` — sync the database schema
-2. `npx prisma generate` — regenerate Prisma Client
-3. `npm run build` — rebuild for production (prod mode only)
-
-You can also pass the mode and port combo explicitly:
-
-```bash
-bash scripts/server.sh start prod https   # default: HTTPS 80 / 443
-bash scripts/server.sh start prod alt     # HTTPS 3000 / 3443
-bash scripts/server.sh start prod http    # HTTP 80
-bash scripts/server.sh start dev alt      # dev HTTPS 3000 / 3443
-```
-
-Binds to `0.0.0.0` by default, accessible from the local network.
-
-### 6. Updating a deployment
-
-```bash
-git pull
-npm install      # only when dependencies change
-npm run restart
-```
-
-No manual migration or rebuild needed — the script handles both. If a change is destructive (dropping a column, altering a type), `db push` fails safely and aborts the start instead of wiping data.
-
-## 🖼️ Screenshots
-
-> Screenshots live under `public/screenshots/`. Replace them with your own builds.
-
-### 🏠 Landing Page
-
-A "Night Forest Firefly" brand page: deep forest-green night with drifting fireflies, serif headings paired with sans-serif body text, a lantern card on the right, and three feature notes — work-hours only, random guest identity, auto-close after hours. The theme toggle sits in the top-right corner.
-
-![Home (dark)](public/screenshots/01-home.png)
-
-Mobile:
-
-![Home (mobile)](public/screenshots/01-home-mobile.png)
-
-### 🌗 Dark / Light Themes
-
-Ships with the "Night Forest Firefly" dark theme by default; one click switches to a paper-white daylight theme. The preference is stored in localStorage and restored on reload, across the landing page, auth pages, chat and admin, with no flash on first paint.
-
-![Home (light)](public/screenshots/01-home-light.png) ![Chat (light)](public/screenshots/05-chat-light.png)
-
-### 🔐 Sign In / Sign Up / Forgot Password
-
-Consistent two-column layout (brand panel on the left, form on the right), collapsing to a single column on narrow screens. Inputs, buttons and error messages follow the active theme.
-
-![Login](public/screenshots/02-login.png) ![Register](public/screenshots/03-register.png) ![Forgot](public/screenshots/04-forgot.png)
-
-### 💬 Chat (Core Page)
-
-Left sidebar: avatar (hover to open the settings menu) / nickname, conversation list (unread counts, member counts, pinning, hover-only actions and scrollbar).
-Main area: conversation header (group name / description / today's speakers), message list with day dividers, high-contrast quote blocks, hover-reveal timestamp plus copy / quote buttons, and a composer supporting @-mentions, emoji picker, image upload and paste-to-send.
-
-**Desktop**
-
-![Chat (desktop)](public/screenshots/05-chat.png)
-
-**Mobile**
-
-Fully responsive on mobile: sidebar collapses, conversation list fills the screen, composer sits above the safe-area inset.
-
-![Chat (mobile)](public/screenshots/05-chat-mobile.png)
-
-### 🌙 Closed for the Night (No Chatting)
-
-Once the workday ends, the whole chat page is covered by a "fireflies have gone back to the forest" overlay: the composer, sending and image upload are all disabled. It is not just a visual layer: the message, speed-chat and upload APIs also return 403 on the server, so calling them directly gets you nowhere. Sign-in is gated the same way — outside working hours the login API is rejected with the next opening time.
-
-At the center sits a shareable "today's lanterns" card: how many people showed up, how many messages were sent, a daily one-liner that rotates by date, and when the lights come back on ("see you tomorrow at 8:00", "see you Monday at 8:00" after a Friday, or the day the holiday ends). The card saves as a 1200×1600 PNG in one click, ready for the group chat. The save button stays out of the way: it rises from the bottom center only while the pointer is over the card (it stays below the card on touch screens), and it never ends up in the exported image.
-
-Open hours come from `WORK_START_HOUR` / `WORK_END_HOUR` / `WORK_DAYS`, and both the overlay and its copy follow the configuration. Statutory holidays and make-up workdays live in `src/lib/work-hours.ts` (`HOLIDAY_RANGES` / `MAKEUP_WORKDAYS`, 2026-2027 covered): holidays are closed all day, make-up weekend workdays stay open, and holidays never break a check-in streak — the next working day continues it.
-
-![Closed for the night — no chatting](public/screenshots/07-closed.png)
-
-### 📊 Admin Dashboard
-
-The dark dashboard also supports light mode: user management (filters, ban/unban), group moderation, feedback & reports, risk alerts, login logs, blocked words and bot settings.
-
-The analytics board breaks the funnel apart: daily active users, new guests, guests who spoke, completed registrations, day-1 / day-7 retention and today's check-in rate — plus a dedicated count of blocked speed-chat attempts. Every one of those is a guest who wanted a random chat and hit the sign-up wall, i.e. registration volume you are losing. The numbers come from a lightweight `AnalyticsEvent` table that stores actions and sources only, never message content.
-
-![Admin](public/screenshots/06-admin.png)
-
-![Analytics board](public/screenshots/08-admin-analytics.png)
-
-## 🧩 Feature Overview
-
-### User App
-
-| Feature | Description |
+| Mode | Behaviour |
 |---|---|
-| Guest enter | No registration, random "adjective + 的 + noun" nickname, one-click join |
-| Sign in / up | Phone + real name sign-up, bcryptjs-hashed passwords. Guests can tick whether to keep their current identity; unticking creates a brand-new account |
-| Forgot password | Reset by matching phone + real name |
-| Group chats | Create public (visible to everyone) or private groups with join approvals; owners can edit name, description, visibility and approval, and publish announcements |
-| Direct messages | Click an avatar to start a DM; each user pair maps to exactly one conversation |
-| Messages | Text / image / reply-to; quote blocks stay legible in both themes; hover a message to see the full timestamp plus copy / quote buttons |
-| Message recall | Recall your own messages within 2 minutes; the super admin can recall any message |
-| Mentions | Highlighted @-mentions; typing @ suggests the assistant first |
-| Group bot | Check-in, heist, points, leaderboard, idiom chain, riddles and time reporting work without @-mentioning it; mention the assistant for small talk, feature guide and issue collection |
-| Points | Registered users start with 100 points; earn via check-ins/games/gifts, 5 heists per day; guests excluded |
-| Themes | One-click switch between "Night Forest Firefly" dark and daylight light; preference persisted with no first-paint flash |
-| Emoji & mentions | 88 built-in emojis; @-mention with member autocomplete |
-| Drift bottles | Registered users drop a one-liner into the sea; whoever fishes it out removes it from the pool and can reply asynchronously. You never fish your own bottle; uncaught bottles sink after 7 days. Neither the entry nor the panel reveals how many bottles are in the pool — only unread replies are badged |
-| Wishing wall | Registered users anonymously post a small wish (a song, encouragement, advice); anyone passing by may answer, once per wish per person. Authors can mark a wish fulfilled; unfulfilled wishes sink after 14 days. Neither the entry nor the panel reveals the total on the wall — only unread replies are badged |
-| Feedback & reports | Submit text + screenshots, view processing status in "My Records" |
-| Status indicator | Small dot next to the avatar shows work status; hover reveals countdown |
-| Profile | Edit nickname, avatar and gender (male / female / unknown, defaults to unknown) |
-| Settings | Hide the random speed-chat, drift-bottle and wishing-wall entries from the avatar menu; the preference is stored per account, and hidden entries disappear from the sidebar and toolbar |
+| Always open | 24/7 |
+| Fixed | Same window every day, weekends included |
+| Weekly | Pick weekdays + one window, optionally follow statutory holidays |
+| Per day | Seven rows, each with its own toggle and window |
 
-### Admin
+- **Overnight**: an end time earlier than the start rolls over to the next day (`22:00–02:00`)
+- **Holidays**: only in weekly mode; holidays closed, make-up workdays open (2026–2027 built in)
+- **Immediate**: saved changes apply on the next check; open pages catch up within 60 seconds
 
-| Feature | Description |
+Outside the window, chat, speed chat and uploads return 403 and sign-in is refused with the next opening time.
+
+## 🧩 Feature overview
+
+### For users
+
+| Feature | Notes |
 |---|---|
-| User management | Numeric user IDs in the first column, filters (guest / registered, normal / banned), ban / unban / delete (also bans the IP) |
-| Group moderation | Ban groups, inspect members, delete conversations, publish announcements |
-| Message monitoring | Only "extreme" content raises alerts; mild profanity is auto-filtered |
-| Drift moderation | Pool / today's drops, catches, replies and pending counts; filter by status or text; take down or restore a bottle, ban its author; three reports auto-hide a bottle |
-| Wishing-wall moderation | On-wall / today's wishes, replies, fulfilled and pending counts; filter by status or text; read anonymous replies; take down or restore a wish, ban its author; three reports auto-hide it |
-| Feedback & reports | List view, image thumbnails, admin replies |
-| Login logs | Multi-dimensional capture — browser, IP, device, screen resolution, **login city** |
-| Bot settings | Master switch plus per-feature toggles: chat, games, points, feature guide, time report, issue collection, daily hint |
-| Blocked words | System words are read-only; custom words can be added, edited and removed |
-| Security | Admin password from env, image captcha on login, rate limiting, 12-hour JWT sessions |
+| Guest entry | Random nickname, one click, no sign-up |
+| Accounts | Phone + real name, bcrypt-hashed; guests can keep their identity when registering |
+| Password reset | Phone + real name match |
+| Groups | Public/private, join approval, owner editing and announcements |
+| DMs | Unique conversation per pair |
+| Messages | Text / image / quote, copy & quote on hover |
+| Image viewer | In-place zoom 1–5×, drag, Esc to close |
+| IME safe | Enter while composing Chinese never sends the message |
+| Recall | 2 minutes for users, unlimited for the super admin |
+| Mentions | Member highlighting, bot suggested first |
+| Bot | Check-in, points, leaderboard, idioms, riddles, time |
+| Points | Sign-up bonus, check-ins, games, gifting, daily robbery |
+| Drift bottles | One line into the sea, asynchronous replies, 7-day sink |
+| Wish wall | Anonymous wishes, voluntary replies, 14-day fade |
+| Same-frequency | Masked contacts, request + accept to reveal |
+| Tacit quiz | 5 categories, 8 questions, per-question comparison |
+| Feedback | Text + screenshot, status visible |
+| Settings | Hide any of the four feature entries |
 
-## 🕒 Work-Hours Configuration
+### For admins
 
-Open by default on weekdays (Mon–Fri) 8:30 – 17:30. Adjust via environment variables and restart the service:
+| Feature | Notes |
+|---|---|
+| Overview | Totals, today at a glance, content ecosystem, user mix, safety, pending items |
+| Users | Filter, ban/unban/delete, IP bans; phone and real name masked |
+| Messages | Search, members, delete, announcements, alerts |
+| Feedback / reports | One inbox, thumbnails, replies, takedowns |
+| Bottles / wishes | Records, status filters, hide and restore |
+| Same-frequency | Profile review and contact requests |
+| Tacit quiz | Question count, category toggles, participation |
+| Analytics | Actives, guest funnel, sign-ups, retention, check-in rate, speed-chat blocks |
+| Charts | Hover for exact values, tooltip follows the pointer |
+| Schedule | Four modes with a 7-day preview |
+| Bot / ambient | Master switch plus per-feature toggles |
+| Blocked words | System list read-only, custom list editable |
+| Agreement | Privacy policy and terms versions |
+| Security | Env password, captcha, rate limiting, 12-hour sessions |
 
-```env
-WORK_START_HOUR=8.5   # Start hour, decimals supported (8.5 = 8:30)
-WORK_END_HOUR=17.5    # End hour
-WORK_DAYS=1,2,3,4,5   # Weekdays, 0 = Sunday
-```
+## 📝 Data model
 
-Outside work hours the message API rejects sends and the UI shows "The fireflies have gone home"; the login API is closed outside work hours too. Work status (including the end-of-day countdown) is served by `/api/work-status`.
-
-Statutory holidays and make-up workdays are listed in `HOLIDAY_RANGES` / `MAKEUP_WORKDAYS` inside `src/lib/work-hours.ts` (2026-2027 covered). The State Council publishes next year's schedule each November — add one entry then. Years not covered fall back to weekday checks from `WORK_DAYS` only.
-
-## 📝 Database Models
-
-Core tables: `User` (numeric auto-increment ID, gender / points / super-admin flag / UI preferences), `Conversation`, `GroupMember`, `Message`, `PrivateMessage`, `PointLog`, `UserBlock`, `BlockedWord`, `BotConfig`, `Feedback`, `LoginLog`, `IpBan`, `ModerationAlert`, `AnalyticsEvent`, `DriftBottle` / `DriftBottleReport`, `Wish` / `WishReply` / `WishReport`.
-
-> User IDs were upgraded from cuid strings to numeric auto-increment (ID 1 is the super admin). For production migration see `scripts/migrate-user-id.mjs`; always back up `dev.db` before running it.
+`User`, `Conversation` / `GroupMember` / `Message`, `PrivateMessage`, `PointLog`, `UserBlock`, `BlockedWord`, `BotConfig`, `Feedback`, `LoginLog`, `IpBan`, `ModerationAlert`, `AnalyticsEvent`, `DriftBottle` / `DriftBottleReport`, `Wish` / `WishReply` / `WishReport`, `DatingProfile` / `DatingContactRequest`, `TacitQuiz` / `TacitConfig`, `SystemConfig`, `Agreement`.
 
 ## 📜 License
 
