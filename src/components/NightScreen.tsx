@@ -2,6 +2,7 @@
 
 import ThemeToggle from './ThemeToggle';
 import NightCard from './NightCard';
+import IcpFooter from './IcpFooter';
 
 type CardData = {
   people: number;
@@ -95,6 +96,11 @@ export default function NightScreen({ card, nextLabel, workStart, workEnd }: Pro
             </p>
             <p>现在是下班时间，好好陪陪家人</p>
           </div>
+        </div>
+
+        {/* 下班屏同样是用户能看到的页面，备案号跟着一起展示 */}
+        <div className="mt-4 text-center">
+          <IcpFooter className="text-[11px] text-ash/70" />
         </div>
       </div>
     </div>
